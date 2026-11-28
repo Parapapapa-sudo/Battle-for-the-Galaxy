@@ -661,6 +661,9 @@ async def arrive_expedition(session: AsyncSession, payload: dict[str, Any]) -> N
     expedition.arrived_at = datetime.now(UTC)
     ship = await get_ship(session, expedition.character_id)
     ship.status = "dock"
+    # остаток топлива экспедиции — обратно в бак корабля (иначе заправка
+    # видела «полный» бак, а игрок — остаток с экспедиции)
+    ship.fuel = expedition.fuel_remaining
     if character is not None:
         character.hall = "main"  # после экспедиции игрок попадает в основной зал (ТЗ)
     await stores.add_outbox(
@@ -805,10 +808,16 @@ async def patch_complete(session: AsyncSession, payload: dict[str, Any]) -> None
     cap = max_hull(ship.base_max_hull, ship.malfunctions)
     ship.current_hull = cap
     expedition.patch_eta = None
+    status = (
+        await describe_ship_status(session, character)
+        if character is not None
+        else ""
+    )
     await stores.add_outbox(
         session,
         character_id=expedition.character_id,
-        text=t("patch_done", lang, hull=ship.current_hull, cap=cap),
+        text=t("patch_done", lang, hull=ship.current_hull, cap=cap)
+        + ("\n\n" + status if status else ""),
     )
     await session.flush()
 

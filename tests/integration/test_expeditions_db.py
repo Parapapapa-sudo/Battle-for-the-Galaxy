@@ -210,6 +210,8 @@ async def test_voluntary_return_scenario(session, seeded):
     assert expedition.arrived_at is not None
     ship = await session.get(Ship, character.id)
     assert ship is not None and ship.status == "dock"
+    # остаток топлива экспедиции возвращается в бак корабля (для заправки в Мастерской)
+    assert ship.fuel == expedition.fuel_remaining
     await session.refresh(character)
     assert character.hall == "main"
 

@@ -229,7 +229,11 @@ async def _finish_win(
             given = await characters.grant_items(
                 session, character, code=grant["code"], qty=grant["qty"], allow_loss=True
             )
-            gained.append(f"{given}× {grant['code']}")
+            loot_tpl = await session.scalar(
+                sa.select(ItemTemplate).where(ItemTemplate.code == grant["code"])
+            )
+            loot_name = loot_tpl.name if loot_tpl else grant["code"]
+            gained.append(f"📦 {given}× {loot_name}")
 
     character.xp_pool += loadout.xp
     # кванты за победу — всегда (ТЗ), диапазон из конфига
@@ -256,20 +260,24 @@ async def _finish_win(
             session, character, code=item_tpl.code, qty=qty, allow_loss=True
         )
         if given > 0:
-            gained.append(f"{given}× {item_tpl.code}")
+            gained.append(f"📦 {given}× {item_tpl.name}")
     # репутация за убийство врага: прибавка одним фракциям, минус другим (ТЗ)
     from app import reputation as reputation_app
 
     rep_lines = await reputation_app.apply_deltas(
         session, character, battle.enemy_snapshot.get("reputation") or {}, lang
     )
-    rewards = [f"+{loadout.xp} опыта", f"+{quant_reward} квантов"] + gained + rep_lines
+    rewards = (
+        [f"✨ +{loadout.xp} опыта", f"🪙 +{quant_reward} квантов"]
+        + gained
+        + [f"⭐ {line}" for line in rep_lines]
+    )
     ship_inv, inv_rows = await characters.list_inventory(session, character.id)
     free = (ship_inv.size_limit or 0) - len(inv_rows)
     final_message = "\n\n".join(
         [
             t("victory_title", lang),
-            t("victory_reward", lang, list=", ".join(rewards)),
+            t("victory_reward", lang, list="\n".join(rewards)),
             t("victory_space", lang, free=max(0, free), size=ship_inv.size_limit or 0),
         ]
     )
