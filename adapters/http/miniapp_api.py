@@ -314,11 +314,36 @@ async def journal(character: Character = Depends(current_character)) -> dict[str
             )
         ).all()
         from app import reputation as reputation_app
+        from app.models_game import Faction
 
+        # взаимоотношения фракции игрока с остальными ОСНОВНЫМИ фракциями
+        own = await session.get(Faction, character.faction_id)
+        faction_relations: list[dict[str, Any]] = []
+        if own is not None:
+            others = (
+                await session.scalars(
+                    sa.select(Faction).where(
+                        Faction.kind == "main", Faction.id != own.id
+                    ).order_by(Faction.code)
+                )
+            ).all()
+            for other in others:
+                value = await reputation_app.relation_value(session, own.id, other.id)
+                faction_relations.append(
+                    {
+                        "faction": other.name,
+                        "value": value,
+                        "stage": await reputation_app.relation_stage_label(
+                            session, value, character.lang
+                        ),
+                    }
+                )
         return {
             "quests": quests_out,
             "achievements": [{"code": t.title_code} for t in titles],
             "reputation": await reputation_app.list_reputations(session, character),
+            "own_faction": own.name if own else "?",
+            "faction_relations": faction_relations,
         }
 
 

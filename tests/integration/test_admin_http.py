@@ -147,6 +147,10 @@ async def test_miniapp_sections_api(http_seeded):
             j = r.json()
             assert any(q["name"] == "Первый вылет" for q in j["quests"])
             assert "achievements" in j and "reputation" in j
+            # взаимоотношения своей фракции с остальными основными
+            assert j["own_faction"] == "Вольная Лига"
+            assert len(j["faction_relations"]) == 3  # 4 основных − своя
+            assert all("stage" in rel for rel in j["faction_relations"])
 
             r = await client.get("/api/stats", headers=h)
             st = r.json()

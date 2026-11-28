@@ -436,7 +436,13 @@ async function viewJournal() {
   const rep = j.reputation.length
     ? j.reputation.map(r => row(r.faction, (r.value > 0 ? "+" : "") + r.value + " · " + r.stage)).join("")
     : `<div class="note">Репутация не заработана.</div>`;
-  return card("📜 Задания", quests) + card("🏅 Достижения", ach) + card("⭐ Репутация", rep);
+  const rel = (j.faction_relations && j.faction_relations.length)
+    ? j.faction_relations.map(r => row(r.faction, (r.value > 0 ? "+" : "") + r.value + " · " + r.stage)).join("")
+    : `<div class="note">Нет данных.</div>`;
+  return card("📜 Задания", quests)
+    + card("🏅 Достижения", ach)
+    + card("⭐ Репутация", rep)
+    + card("🤝 Отношения «" + (j.own_faction || "?") + "» с фракциями", rel);
 }
 
 // --- Статистика -------------------------------------------------------------------
