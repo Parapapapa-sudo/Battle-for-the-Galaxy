@@ -767,5 +767,5 @@ if ($("key").value) saveKey(); else renderTabs();
 
 
 @router.get("/admin-panel", response_class=HTMLResponse)
-async def admin_panel_page() -> str:
-    return PAGE
+async def admin_panel_page() -> HTMLResponse:
+    return HTMLResponse(PAGE, headers={"Cache-Control": "no-store, must-revalidate"})

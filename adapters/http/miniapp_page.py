@@ -485,5 +485,6 @@ render();
 
 
 @router.get("/app", response_class=HTMLResponse)
-async def miniapp_page() -> str:
-    return PAGE
+async def miniapp_page() -> HTMLResponse:
+    # no-store: вебвью VK агрессивно кэширует HTML — иначе игроки не видят обновлений
+    return HTMLResponse(PAGE, headers={"Cache-Control": "no-store, must-revalidate"})
