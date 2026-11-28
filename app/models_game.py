@@ -60,6 +60,8 @@ class Faction(Base, TimestampMixin):
     # main — игровые (игроки могут вступать), neutral — только репутация/торговля
     kind: Mapped[str] = mapped_column(String(16), default="main")
     bonuses: Mapped[dict[str, Any]] = mapped_column(MutDict, default=dict)
+    # товары торговца (нейтральные фракции): [{code, qty, price, min_rep}]
+    trader_offers: Mapped[list[Any]] = mapped_column(MutList, default=list)
     # {"ship_template": code, "items": [{"code": ..., "qty": ...}]}
     start_resources: Mapped[dict[str, Any]] = mapped_column(MutDict, default=dict)
 
@@ -131,6 +133,28 @@ class Reputation(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class FactionRelation(Base, TimestampMixin):
+    """Отношения между основными фракциями (основа глобальной войны фракций).
+
+    Одна строка на неупорядоченную пару; изменения — от действий игроков
+    (дельта личной репутации игрока транслируется в отношения его фракции).
+    """
+
+    __tablename__ = "faction_relations"
+    __table_args__ = (
+        UniqueConstraint("faction_a_id", "faction_b_id", name="uq_faction_relation_pair"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=new_uuid)
+    faction_a_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("factions.id", ondelete="CASCADE"), nullable=False
+    )
+    faction_b_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("factions.id", ondelete="CASCADE"), nullable=False
+    )
+    value: Mapped[int] = mapped_column(BigInteger, default=0)
 
 
 class CharacterTitle(Base):

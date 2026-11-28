@@ -27,6 +27,7 @@ from app.models_game import (
     Expedition,
     ExpeditionEvent,
     ItemTemplate,
+    Reputation,
     Ship,
 )
 from core.errors import DomainError
@@ -243,6 +244,13 @@ async def arrive_event(
         if offered is not None:
             return
 
+    # 1% (config): торговец нейтральной фракции (только при репутации > 0)
+    tr_chance = int(await stores.get_param(session, "expedition.trader_chance_pct", 1))
+    if rng.random() * 100 < tr_chance:
+        trader = await _offer_trader(session, character, expedition, rng, lang)
+        if trader is not None:
+            return
+
     expedition.fuel_remaining -= template.fuel_cost
     expedition.depth += 1
     expedition.next_event_at = None
@@ -276,6 +284,135 @@ async def arrive_event(
             text=describe_event(event, lang=lang),
         )
     await session.flush()
+
+
+async def _offer_trader(
+    session: AsyncSession,
+    character: Character,
+    expedition: Expedition,
+    rng: random.Random,
+    lang: str,
+) -> ExpeditionEvent | None:
+    """Торговец нейтральной фракции (ТЗ): появляется при репутации > 0; товары
+    требуют уровня репутации (чем реже товар, тем выше порог)."""
+    from app import reputation as reputation_app
+    from app.models_game import Faction, ItemTemplate
+
+    candidates = []
+    for faction in (
+        await session.scalars(
+            sa.select(Faction).where(
+                Faction.kind == "neutral", sa.func.jsonb_array_length(Faction.trader_offers) > 0
+            )
+        )
+    ).all():
+        rep_row = await session.get(Reputation, (character.id, faction.id))
+        rep = rep_row.value if rep_row else 0
+        if rep > 0:
+            candidates.append((faction, rep))
+    if not candidates:
+        return None
+    faction, _rep = rng.choice(candidates)
+    base = await session.scalar(
+        sa.select(EventTemplate).where(EventTemplate.code == "faction_quest_offer")
+    )
+    if base is None:
+        return None
+
+    choices: list[dict[str, Any]] = []
+    for idx, offer in enumerate(faction.trader_offers):
+        code = str(offer.get("code", ""))
+        item = await session.scalar(sa.select(ItemTemplate).where(ItemTemplate.code == code))
+        if item is None:
+            continue
+        qty = int(offer.get("qty", 1))
+        price = int(offer.get("price", 0))
+        min_rep = int(offer.get("min_rep", 0))
+        label = f"{item.name} ×{qty} — {price} 🪙"
+        if min_rep > 0:
+            stage = await reputation_app.stage_label(session, min_rep, lang)
+            label += f" (нужно: {stage})"
+        choices.append(
+            {
+                "key": str(idx + 1),
+                "text": label,
+                "outcome": {
+                    "message": f"Торговец «{faction.name}» рассматривает вашу сделку…",
+                    "trader": {
+                        "faction": faction.code,
+                        "code": code,
+                        "qty": qty,
+                        "price": price,
+                        "min_rep": min_rep,
+                    },
+                },
+            }
+        )
+    if not choices:
+        return None
+    snapshot = {
+        "code": "faction_trader",
+        "name": f"Торговец: {faction.name}",
+        "description": (
+            f"К вам подходит торговец фракции «{faction.name}». "
+            "Ваше имя здесь знают — взгляните на товар."
+        ),
+        "kind": "interactive",
+        "danger_min": 1,
+        "danger_max": 1,
+        "can_refuse": True,  # «Уйти» — без последствий
+        "script": {"choices": choices},
+    }
+    event = ExpeditionEvent(
+        expedition_id=expedition.id,
+        event_template_id=base.id,
+        seq=expedition.queue_pos,
+        snapshot=snapshot,
+    )
+    expedition.queue_pos += 1
+    expedition.next_event_at = None
+    session.add(event)
+    await session.flush()
+    await stores.add_outbox(
+        session, character_id=character.id, text=describe_event(event, lang=lang)
+    )
+    await session.flush()
+    return event
+
+
+async def _trader_purchase(
+    session: AsyncSession, character: Character, trader: dict[str, Any]
+) -> str:
+    """Покупка у торговца: проверка репутации и квантов, выдача товара."""
+    from app import economy
+    from app import reputation as reputation_app
+    from app.models_game import Faction, ItemTemplate
+
+    faction = await session.scalar(
+        sa.select(Faction).where(Faction.code == str(trader.get("faction", "")))
+    )
+    if faction is None:
+        return "Торговец исчез."
+    rep_row = await session.get(Reputation, (character.id, faction.id))
+    rep = rep_row.value if rep_row else 0
+    min_rep = int(trader.get("min_rep", 0))
+    if rep < min_rep:
+        stage = await reputation_app.stage_label(session, min_rep, character.lang)
+        return f"Торговец отказал: нужна репутация «{stage}» с фракцией «{faction.name}»."
+    price = int(trader.get("price", 0))
+    wallet = await economy.get_wallet(session, character.id, economy.QUANT)
+    if wallet.balance < price:
+        return f"Не хватает квантов: нужно {price}, есть {wallet.balance}."
+    await economy.debit(
+        session, character, economy.QUANT, price, reason="trader_purchase"
+    )
+    code, qty = str(trader.get("code", "")), int(trader.get("qty", 1))
+    given = await characters.grant_items(
+        session, character, code=code, qty=qty, allow_loss=True
+    )
+    item = await session.scalar(sa.select(ItemTemplate).where(ItemTemplate.code == code))
+    name = item.name if item else code
+    return f"Куплено: {given}× {name} за {price} 🪙."
 
 
 async def _offer_faction_quest(
@@ -375,6 +512,9 @@ async def _apply_outcome(
 ) -> list[str]:
     """Применяет исход: награды (прямой дроп при полном инвентаре — ТЗ), урон корпусу."""
     effects: list[str] = []
+    trader = outcome.get("trader")
+    if trader:
+        effects.append(await _trader_purchase(session, character, trader))
     faction_quest = outcome.get("faction_quest")
     if faction_quest:
         from app.quests import accept_faction_quest_offer
@@ -387,10 +527,19 @@ async def _apply_outcome(
         # исход события — начало боя (ТЗ: события могут запускать пошаговые бои)
         from app.battles import start_battle
 
+        enemy_code = str(battle_spec.get("enemy", ""))
+        pool = battle_spec.get("enemies")  # пул: выбор по репутации (враждебные чаще)
+        if not enemy_code and pool:
+            from app import reputation as reputation_app
+
+            picked = await reputation_app.pick_enemy_by_reputation(
+                session, character, [str(c) for c in pool], rng
+            )
+            enemy_code = picked or str(pool[0])
         battle = await start_battle(
             session,
             character,
-            enemy_code=str(battle_spec["enemy"]),
+            enemy_code=enemy_code,
             expedition=expedition if expedition.status == "active" else None,
         )
         from app.battles import describe_battle as _battle_intro

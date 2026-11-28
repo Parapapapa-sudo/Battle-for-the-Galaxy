@@ -157,7 +157,16 @@ FACTIONS: list[dict[str, Any]] = [
 
 # --- Нейтральные фракции (ТЗ): игроки вступать не могут, репутация/торговля ---
 NEUTRAL_FACTIONS: list[dict[str, Any]] = [
-    {"code": "pirates", "name": "Пираты"},
+    {
+        "code": "pirates",
+        "name": "Пираты",
+        # товары торговца: чем реже товар, тем выше требуемая репутация (ТЗ)
+        "trader_offers": [
+            {"code": "nano_patch", "qty": 3, "price": 150, "min_rep": 0},
+            {"code": "repair_kit", "qty": 2, "price": 300, "min_rep": 10000},
+            {"code": "trinium_ore", "qty": 5, "price": 2000, "min_rep": 50000},
+        ],
+    },
     {"code": "helios", "name": "Гелиос"},
     {"code": "dark_cartel", "name": "Тёмный картель"},
     {"code": "veil_keepers", "name": "Хранители завесы"},
@@ -641,10 +650,12 @@ async def ensure_seeds(session: AsyncSession) -> dict[str, int]:
             created["modules"] += 1
 
     for spec in NEUTRAL_FACTIONS:
+        offers = list(spec.get("trader_offers") or [])
         if spec["code"] not in existing_factions:
             faction = Faction(
                 code=spec["code"], name=spec["name"], description="",
                 kind="neutral", bonuses={}, start_resources={},
+                trader_offers=offers,
             )
             session.add(faction)
             faction_rows[spec["code"]] = faction
@@ -652,6 +663,8 @@ async def ensure_seeds(session: AsyncSession) -> dict[str, int]:
         else:
             row = await session.scalar(sa.select(Faction).where(Faction.code == spec["code"]))
             assert row is not None
+            if offers and row.trader_offers != offers:
+                row.trader_offers = offers  # сиды — авторитет для dev-контента
             faction_rows[spec["code"]] = row
 
     # базовый шаблон события-посланника (draft: в очередь событий не входит,

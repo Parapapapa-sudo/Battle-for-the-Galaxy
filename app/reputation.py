@@ -9,6 +9,7 @@
 Источники изменений: убийства врагов (enemy_templates.reputation),
 исходы событий (outcome.reputation), вступление во фракцию (штраф остальным main).
 """
+import uuid
 from typing import Any
 
 import sqlalchemy as sa
@@ -55,6 +56,16 @@ async def grant(
         row = Reputation(character_id=character.id, faction_id=faction.id, value=0, is_active=True)
         session.add(row)
     row.value += delta
+    # трансляция в отношения основных фракций (основа войны фракций, ТЗ):
+    # дельта личной репутации двигает отношения «своя фракция ↔ фракция цели»
+    own = await session.get(Faction, character.faction_id)
+    if (
+        own is not None
+        and own.kind == "main"
+        and faction.kind == "main"
+        and own.id != faction.id
+    ):
+        await adjust_relation(session, own.id, faction.id, delta)
     await session.flush()
     return faction.name, row.value
 
@@ -141,3 +152,112 @@ async def setup_faction_reputations(
             )
         )
     await session.flush()
+
+
+# --- веса встреч (враги/PvP) ----------------------------------------------------
+
+
+def hostility_weight(value: int, scale: int = 10000) -> float:
+    """Вес встречи по репутации: враги с отрицательной репутацией — чаще,
+    с положительной — реже. 0 → 1.0; −10000 → 2.0; +10000 → 0.5."""
+    if value >= 0:
+        return scale / (scale + value)
+    return 1 + (-value) / scale
+
+
+async def pick_enemy_by_reputation(
+    session: AsyncSession,
+    character: Character,
+    enemy_codes: list[str],
+    rng: Any,
+) -> str | None:
+    """Взвешенный выбор противника из пула по репутации игрока с фракциями врагов
+    (та же формула — основа будущего PvP-подбора по фракциям)."""
+    from app.models_game import EnemyTemplate
+
+    if not enemy_codes:
+        return None
+    scale = int(await stores.get_param(session, "reputation.weight_scale", 10000))
+    rows = (
+        await session.execute(
+            sa.select(EnemyTemplate.code, Faction.code)
+            .outerjoin(Faction, Faction.id == EnemyTemplate.faction_id)
+            .where(EnemyTemplate.code.in_(enemy_codes))
+        )
+    ).all()
+    if not rows:
+        return None
+    weights: list[float] = []
+    for _enemy_code, faction_code in rows:
+        rep = 0
+        if faction_code:
+            faction = await session.scalar(
+                sa.select(Faction).where(Faction.code == faction_code)
+            )
+            if faction is not None:
+                row = await session.get(Reputation, (character.id, faction.id))
+                rep = row.value if row else 0
+        weights.append(hostility_weight(rep, scale))
+    codes = [r[0] for r in rows]
+    return str(rng.choices(codes, weights=weights, k=1)[0])
+
+
+# --- отношения между основными фракциями -----------------------------------------
+
+
+async def _relation_row(
+    session: AsyncSession, a_id: uuid.UUID, b_id: uuid.UUID
+) -> Any:
+    from app.models_game import FactionRelation
+
+    lo, hi = (a_id, b_id) if str(a_id) < str(b_id) else (b_id, a_id)
+    row = await session.scalar(
+        sa.select(FactionRelation).where(
+            FactionRelation.faction_a_id == lo, FactionRelation.faction_b_id == hi
+        )
+    )
+    if row is None:
+        row = FactionRelation(faction_a_id=lo, faction_b_id=hi, value=0)
+        session.add(row)
+        await session.flush()
+    return row
+
+
+async def adjust_relation(
+    session: AsyncSession, a_id: uuid.UUID, b_id: uuid.UUID, delta: int
+) -> int:
+    """Изменить отношения пары основных фракций; возвращает новое значение."""
+    row = await _relation_row(session, a_id, b_id)
+    row.value += delta
+    await session.flush()
+    return int(row.value)
+
+
+async def relation_value(session: AsyncSession, a_id: uuid.UUID, b_id: uuid.UUID) -> int:
+    row = await _relation_row(session, a_id, b_id)
+    return int(row.value)
+
+
+async def relation_stage_label(session: AsyncSession, value: int, lang: str = "ru") -> str:
+    """Стадия межфракционных отношений (пороги — config relation.*)."""
+    trade = int(await stores.get_param(session, "relation.trade_from", 1_000_000))
+    partnership = int(await stores.get_param(session, "relation.partnership_from", 100_000_000))
+    trust = int(await stores.get_param(session, "relation.trust_from", 1_000_000_000))
+    alliance = int(await stores.get_param(session, "relation.alliance_from", 5_000_000_000))
+    feud = int(await stores.get_param(session, "relation.feud_below", -100_000_000))
+    war = int(await stores.get_param(session, "relation.war_below", -5_000_000_000))
+    if value < war:
+        return t("rel_war", lang)
+    if value < feud:
+        return t("rel_feud", lang)
+    if value < 0:
+        return t("rel_dislike", lang)
+    if value < trade:
+        return t("rel_neutral", lang)
+    if value < partnership:
+        return t("rel_trade", lang)
+    if value < trust:
+        return t("rel_partnership", lang)
+    if value < alliance:
+        return t("rel_trust", lang)
+    return t("rel_alliance", lang)

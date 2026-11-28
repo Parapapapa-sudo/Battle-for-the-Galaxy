@@ -4,9 +4,10 @@ import uuid
 
 import pytest
 import sqlalchemy as sa
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import battles, characters, expeditions, reputation
-from app.models_game import Character, Faction, Reputation, Ship
+from app.models_game import Character, Expedition, Faction, Reputation, Ship
 from core.errors import DomainError
 from tests.conftest import requires_db
 
@@ -25,6 +26,106 @@ async def _rep(session, character, faction_code: str) -> int | None:
     assert faction is not None
     row = await session.get(Reputation, (character.id, faction.id))
     return row.value if row else None
+
+
+@requires_db
+async def test_trader_offer_flow(session, seeded):
+    """Торговец: только при репутации > 0; товар с порогом репутации; покупка."""
+    character = await _character(session, seeded)
+    expedition = await _expedition(session, character)
+    # без репутации торговец не приходит
+    assert (
+        await expeditions._offer_trader(session, character, expedition, random.Random(1), "ru")
+        is None
+    )
+
+    # репутация с Пиратами > 0 → торговец появляется, товары с порогами в кнопках
+    await reputation.grant(session, character, "pirates", 100)
+    event = await expeditions._offer_trader(session, character, expedition, random.Random(1), "ru")
+    assert event is not None
+    assert "Торговец" in event.snapshot["name"]
+    choices = event.snapshot["script"]["choices"]
+    assert len(choices) == 3  # сиды пиратов: 3 товара
+    assert any("нужно" in c["text"] for c in choices)  # дорогие — с требованием стадии
+
+    # покупка доступного товара: списание квантов и выдача
+    from app import economy
+
+    await economy.credit(session, character, economy.QUANT, 500, reason="test")
+    cheap = next(c for c in choices if c["outcome"]["trader"]["min_rep"] == 0)
+    line = await expeditions._trader_purchase(session, character, cheap["outcome"]["trader"])
+    assert "Куплено" in line and "Нанопластырь" in line
+    wallet = await economy.get_wallet(session, character.id, economy.QUANT)
+    assert wallet.balance == 500 - 150
+
+    # дорогой товар (превознесение) — отказ по репутации
+    rare = next(c for c in choices if c["outcome"]["trader"]["min_rep"] == 50000)
+    line = await expeditions._trader_purchase(session, character, rare["outcome"]["trader"])
+    assert "отказал" in line and "Превознесение" in line
+
+
+async def _expedition(session: AsyncSession, character: Character) -> Expedition:
+    ship = await session.get(Ship, character.id)
+    assert ship is not None
+    ship.fuel = 50
+    await session.flush()
+    return await expeditions.launch_expedition(session, character)
+
+
+@requires_db
+async def test_hostility_weight_and_enemy_pool(session, seeded):
+    """Веса встреч: враждебная фракция — чаще, дружественная — реже (база PvP)."""
+    scale = 10000
+    assert reputation.hostility_weight(0, scale) == 1.0
+    assert reputation.hostility_weight(-10000, scale) == 2.0
+    assert reputation.hostility_weight(-50000, scale) == 6.0
+    assert reputation.hostility_weight(10000, scale) == 0.5
+    assert reputation.hostility_weight(50000, scale) < 0.2
+
+    # пул врагов: выбор идёт через веса (детерминированный rng)
+    character = await _character(session, seeded)
+    picked = await reputation.pick_enemy_by_reputation(
+        session, character, ["pirate_scout", "pirate_raider"], random.Random(1)
+    )
+    assert picked in ("pirate_scout", "pirate_raider")
+
+
+@requires_db
+async def test_faction_relations_propagation_and_stages(session, seeded):
+    """Действия игрока двигают отношения его фракции с другими ОСНОВНЫМИ фракциями."""
+    character = await _character(session, seeded, faction="helion")
+    helion = await session.scalar(sa.select(Faction).where(Faction.code == "helion"))
+    azimuth = await session.scalar(sa.select(Faction).where(Faction.code == "azimuth"))
+    assert helion is not None and azimuth is not None
+
+    # +репутация с azimuth → отношения helion↔azimuth растут
+    await reputation.grant(session, character, "azimuth", 500)
+    assert await reputation.relation_value(session, helion.id, azimuth.id) == 500
+    # ещё игрок той же пары — накапливается (глобальные отношения)
+    character2 = await _character(session, seeded, faction="helion")
+    await reputation.grant(session, character2, "azimuth", -200)
+    assert await reputation.relation_value(session, helion.id, azimuth.id) == 300
+
+    # нейтральные фракции отношений не создают
+    await reputation.grant(session, character, "pirates", -100)
+    pirates = await session.scalar(sa.select(Faction).where(Faction.code == "pirates"))
+    assert pirates is not None
+    assert await reputation.relation_value(session, helion.id, pirates.id) == 0
+
+    # стадии отношений
+    cases = [
+        (-5_000_000_001, "Война"),
+        (-5_000_000_000, "Вражда"),
+        (-100_000_000, "Неприязнь"),
+        (0, "Нейтралитет"),
+        (999_999, "Нейтралитет"),
+        (1_000_000, "Торговля"),
+        (100_000_000, "Партнёрство"),
+        (1_000_000_000, "Доверие"),
+        (5_000_000_000, "Союзничество"),
+    ]
+    for value, expected in cases:
+        assert await reputation.relation_stage_label(session, value) == expected, value
 
 
 @requires_db

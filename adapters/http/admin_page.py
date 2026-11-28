@@ -434,6 +434,7 @@ const CONTENT_FIELDS = {
     ["description", "Описание (лор, абзацы через пустую строку)", "textarea"],
     ["kind", "Вид фракции", "select", ["main", "neutral"]],
     ["bonuses", 'Бонусы JSON: {"hull_bonus_pct": 5} (пусто — без бонусов)', "json"],
+    ["trader_offers", 'Товары торговца JSON: [{"code":"nano_patch","qty":3,"price":150,"min_rep":0}]', "json"],
   ],
   enemy: [
     ["code", "Код (a-z, 0-9, _)", "text"],
@@ -462,7 +463,7 @@ const CONTENT_DEFAULTS = {
   quest: { kind: "tutorial", chain_order: 0, objectives: [{ type: "event_resolved", count: 1 }], rewards: { quant: 100 }, status: "published" },
   recipe: { result_qty: 1, materials: [{ code: "scrap_metal", qty: 1 }], duration_sec: 60, cancel_return_pct: 50, status: "published" },
   ship: { faction: "", max_hull: 100, fuel_capacity: 50, attack: 5, defense: 5, module_slots: 3 },
-  faction: { kind: "neutral", bonuses: {} },
+  faction: { kind: "neutral", bonuses: {}, trader_offers: [] },
   enemy: { category: "normal", faction: "", stats: { hull: 40, damage: 8, xp: 15 }, reputation: {}, abilities: [], passives: {}, weaknesses: {} },
 };
 let CONTENT = null;

@@ -457,6 +457,7 @@ def _content_to_dict(kind: str, row: Any, *, faction_code: str = "") -> dict[str
             "description": row.description,
             "kind": row.kind,
             "bonuses": row.bonuses or {},
+            "trader_offers": row.trader_offers or [],
         }
     if kind == "ship":  # у кораблей нет статуса — поля характеристик плоские
         stats = row.base_stats or {}
@@ -631,10 +632,22 @@ def _validate_content(kind: str, data: dict[str, Any], *, create: bool) -> dict[
         fkind = str(data.get("kind", "neutral")).strip()
         if fkind not in ("main", "neutral"):
             errors.append("вид фракции: main|neutral")
+        trader_offers = _json("trader_offers", [], list)
+        for offer in trader_offers:
+            if not isinstance(offer, dict) or not offer.get("code"):
+                errors.append('товары торговца: [{"code","qty","price","min_rep"}]')
+                break
+            for num_field, lo in (("qty", 1), ("price", 0), ("min_rep", 0)):
+                try:
+                    if int(offer.get(num_field, lo)) < lo:
+                        errors.append(f"товар {offer.get('code')}: {num_field} от {lo}")
+                except (TypeError, ValueError):
+                    errors.append(f"товар {offer.get('code')}: {num_field} — число")
         fields |= {
             "description": str(data.get("description", "")).strip(),
             "kind": fkind,
             "bonuses": _json("bonuses", {}, dict),
+            "trader_offers": trader_offers,
         }
     elif kind == "ship":
         fields |= {
@@ -888,6 +901,7 @@ CONFIG_SECTIONS: dict[str, tuple[str, list[tuple[str, str, str, int | None, int 
         ("defeat.loss_min_pct", "Потеря добычи при поражении: от, %", "int", 0, 100),
         ("defeat.loss_max_pct", "Потеря добычи при поражении: до, %", "int", 0, 100),
         ("expedition.faction_quest_chance_pct", "Шанс посланника нейтральной фракции, %", "int", 0, 100),
+        ("expedition.trader_chance_pct", "Шанс торговца нейтральной фракции, %", "int", 0, 100),
         ("danger.low_max", "Опасность «низкая»: до", "int", 1, 10),
         ("danger.high_min", "Опасность «высокая»: от", "int", 1, 10),
     ]),
@@ -898,6 +912,13 @@ CONFIG_SECTIONS: dict[str, tuple[str, list[tuple[str, str, str, int | None, int 
         ("reputation.friendly_from", "Дружелюбие: репутация от", "int", 0, 1000000),
         ("reputation.exalted_from", "Превознесение: репутация от", "int", 0, 10000000),
         ("quests.own_faction_rep", "Репутация со своей фракцией за задание цепочки", "int", 0, 100000),
+        ("reputation.weight_scale", "Масштаб влияния репутации на встречи (враги/PvP)", "int", 100, 1000000),
+        ("relation.trade_from", "Отношения фракций: Торговля от", "int", 0, 1000000000000),
+        ("relation.partnership_from", "Отношения фракций: Партнёрство от", "int", 0, 1000000000000),
+        ("relation.trust_from", "Отношения фракций: Доверие от", "int", 0, 1000000000000),
+        ("relation.alliance_from", "Отношения фракций: Союзничество от", "int", 0, 1000000000000),
+        ("relation.feud_below", "Отношения фракций: Вражда ниже", "int", -1000000000000, 0),
+        ("relation.war_below", "Отношения фракций: Война ниже", "int", -1000000000000, 0),
     ]),
     "workshop": ("Мастерская", [
         ("workshop.refuel_price_quant", "Цена заправки, Квантов", "int", 0, 1000000),
