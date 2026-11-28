@@ -201,6 +201,8 @@ async def test_tutorial_chain_progression(session, seeded, bus):
 
     # шаг 4: крафт (завершает цепочку) — нанопластырь крафтится МГНОВЕННО
     character.hall = "workshop"  # крафт — только в Мастерской
+    # запас лома: события экспедиции могли рандомно урезать стартовый запас
+    await characters.grant_items(session, character, code="scrap_metal", qty=10, allow_loss=True)
     await session.flush()
     job = await crafting.start_craft(session, character, "craft_nano_patch")
     assert job is None  # расходник: без таймера, прогресс засчитан сразу

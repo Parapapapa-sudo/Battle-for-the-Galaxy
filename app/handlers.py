@@ -346,7 +346,7 @@ async def _battle_message(
 ) -> str:
     """Экран боя. header=True — вступительный (характеристики сторон, ещё не ход 1);
     иначе — итог раунда: действия сверху, HP-блоки ниже. Финал — отдельное сообщение."""
-    if battle.status in ("won", "lost"):
+    if battle.status in ("won", "lost", "retreated"):
         return await battles.describe_battle_outcome(session, battle, lang)
     if header:
         return await battles.describe_battle(session, battle, lang=lang)

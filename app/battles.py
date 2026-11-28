@@ -584,11 +584,27 @@ async def describe_round_result(session: AsyncSession, battle: Battle, *, lang: 
 
 
 async def describe_battle_outcome(session: AsyncSession, battle: Battle, lang: str) -> str:
-    """Отдельное финальное сообщение: победа (награда + место) или поражение (ремонт)."""
+    """Отдельное финальное сообщение: победа (награда + место) или поражение (ремонт).
+
+    После финала боя всегда добавляем состояние корабля (как после событий) —
+    урон наносится в бою, а событие-источник завершилось ещё при его старте.
+    """
     outcome = battle.state.get("outcome_message")
     if outcome:
+        character = await session.get(Character, battle.character_id)
+        if character is not None:
+            from app.expeditions import describe_ship_status
+
+            return str(outcome) + "\n\n" + await describe_ship_status(session, character)
         return str(outcome)
-    return await describe_round_result(session, battle, lang=lang)
+    result = await describe_round_result(session, battle, lang=lang)
+    if battle.status != "active":  # отступление: сводка раунда + состояние корабля
+        character = await session.get(Character, battle.character_id)
+        if character is not None:
+            from app.expeditions import describe_ship_status
+
+            result += "\n\n" + await describe_ship_status(session, character)
+    return result
 
 
 async def battle_journal(session: AsyncSession, battle: Battle, *, limit: int = 5) -> list[BattleTurn]:
