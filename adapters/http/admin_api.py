@@ -77,6 +77,8 @@ async def put_config(
 ) -> dict[str, Any]:
     async with session_factory() as session, transactional(session):
         try:
+            if "value" not in body:
+                raise HTTPException(status_code=400, detail="value: не заполнено")
             return await admin.set_config(session, adm, key, body.get("value"))
         except DomainError as exc:
             _guard(exc)
@@ -90,9 +92,12 @@ async def ban_account(
 ) -> dict[str, str]:
     async with session_factory() as session, transactional(session):
         try:
+            hours = body.get("hours")
+            if hours in ("", None):
+                hours = None
             await admin.ban_account(
                 session, adm, account_id, reason=str(body.get("reason", "нарушение")),
-                hours=body.get("hours"),
+                hours=hours,
             )
             return {"status": "banned"}
         except DomainError as exc:
@@ -119,8 +124,11 @@ async def apply_effect(
 ) -> dict[str, str]:
     async with session_factory() as session, transactional(session):
         try:
+            effect_code = str(body.get("code", "")).strip()
+            if not effect_code:
+                raise HTTPException(status_code=400, detail="code: не заполнено")
             await admin.apply_effect(
-                session, adm, character_id, str(body["code"]),
+                session, adm, character_id, effect_code,
                 params=body.get("params"), duration_sec=body.get("duration_sec"),
             )
             return {"status": "applied"}
@@ -134,7 +142,7 @@ async def character_history(
 ) -> dict[str, Any]:
     async with session_factory() as session, transactional(session):
         try:
-            return await admin.character_history(session, character_id)
+            return await admin.character_history(session, adm, character_id)
         except DomainError as exc:
             _guard(exc)
 
@@ -188,8 +196,11 @@ async def set_content_status(
 ) -> dict[str, Any]:
     async with session_factory() as session, transactional(session):
         try:
+            status = body.get("status")
+            if not isinstance(status, str) or not status:
+                raise HTTPException(status_code=400, detail="status: draft|published|archived")
             return await admin.set_content_status(
-                session, adm, table, code, str(body.get("status", "published"))
+                session, adm, table, code, status
             )
         except DomainError as exc:
             _guard(exc)
@@ -302,10 +313,12 @@ async def create_admin(
     """Создать администратора/модератора/контент-менеджера. Ключ показывается один раз."""
     async with session_factory() as session, transactional(session):
         try:
+            login = str(body.get("login", "")).strip()
+            role = str(body.get("role", "")).strip()
             api_key = await admin.create_admin(
-                session, adm, login=str(body["login"]), role=str(body["role"])
+                session, adm, login=login, role=role
             )
-            return {"login": str(body["login"]), "api_key": api_key}
+            return {"login": login, "api_key": api_key}
         except DomainError as exc:
             _guard(exc)
 

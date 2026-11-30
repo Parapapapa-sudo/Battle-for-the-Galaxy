@@ -1,5 +1,6 @@
 """Этап 9: админ-панель — RBAC, аудит, модерация, конфигурация, контент, аналитика."""
 import uuid
+from typing import Any
 
 import pytest
 import sqlalchemy as sa
@@ -311,7 +312,14 @@ async def test_admin_faction_editor(session, seeded):
     """Редактор фракций: создание нейтральной, правка, удаление; занятая — защищена."""
     owner, _, cm = await _admins(session)
 
-    created = await admin.create_content(session, cm, "faction", {
+    # фракции — админская зона: контент-менеджеру запись запрещена
+    with pytest.raises(DomainError) as exc_info:
+        await admin.create_content(session, cm, "faction", {
+            "code": "cm_guild", "name": "Нельзя", "kind": "neutral",
+        })
+    assert exc_info.value.code == "forbidden"
+
+    created = await admin.create_content(session, owner, "faction", {
         "code": "test_guild", "name": "Тестовая гильдия", "kind": "neutral",
         "description": "Проверка", "bonuses": {"xp_bonus_pct": 3},
     })
@@ -420,9 +428,10 @@ async def test_content_editor_crud(session, seeded):
         })
     assert "не существует" in exc_info.value.message
 
-    # валидация: interactive без choices; опасность наоборот; дубль кода
+    # валидация: interactive с непустым сценарием без choices; опасность наоборот; дубль кода
     for bad in (
-        {"code": "e1", "name": "X", "kind": "interactive", "script": {}},
+        {"code": "e1", "name": "X", "kind": "interactive",
+         "script": {"variants": [{"weight": 1}]}},
         {"code": "e2", "name": "X", "kind": "automatic", "danger_min": 5, "danger_max": 2,
          "script": {"variants": [{"weight": 1}]}},
         {"code": "test_event", "name": "Дубль", "kind": "automatic",
@@ -503,3 +512,275 @@ async def test_analytics_mvp(session, seeded):
     data = await admin.analytics(session, owner)
     assert data["total_characters"] >= 1
     assert "tutorial_funnel" in data
+
+
+@requires_db
+async def test_update_preserves_omitted_json_and_optional_fields(session, seeded):
+    """Частичное обновление не должно молча стирать conditions/requirements/params."""
+    owner, _, _ = await _admins(session)
+
+    event = await admin.create_content(session, owner, "event", {
+        "code": "keep_conditions", "name": "С условиями", "kind": "automatic",
+        "script": {"variants": [{"message": "ок"}]},
+        "conditions": {"min_depth": 3},
+    })
+    assert event["conditions"] == {"min_depth": 3}
+    updated = await admin.update_content(
+        session, owner, "event", "keep_conditions", {"name": "Новое имя"}
+    )
+    assert updated["name"] == "Новое имя"
+    assert updated["conditions"] == {"min_depth": 3}  # не сброшено в {}
+    assert updated["script"]["variants"]
+
+    recipe = await admin.create_content(session, owner, "recipe", {
+        "code": "keep_requirements", "name": "Рецепт", "result_item_code": "scrap_metal",
+        "materials": [{"code": "nano_patch", "qty": 1}],
+        "requirements": {"workshop_level": 2},
+    })
+    assert recipe["requirements"] == {"workshop_level": 2}
+    updated = await admin.update_content(
+        session, owner, "recipe", "keep_requirements", {"name": "Рецепт v2"}
+    )
+    assert updated["requirements"] == {"workshop_level": 2}
+    assert updated["materials"] == [{"code": "nano_patch", "qty": 1}]
+
+    item = await admin.create_item(session, owner, {
+        "code": "keep_params", "name": "Предмет", "category": "consumable",
+        "description": "Описание", "params": {"heal": 15},
+    })
+    assert item["params"] == {"heal": 15}
+    updated_item = await admin.update_item(
+        session, owner, "keep_params", {"name": "Предмет v2"}
+    )
+    assert updated_item["params"] == {"heal": 15}
+    assert updated_item["description"] == "Описание"
+
+    faction = await admin.create_content(session, owner, "faction", {
+        "code": "keep_bonuses", "name": "Гильдия", "kind": "neutral",
+        "bonuses": {"xp_bonus_pct": 3},
+        "trader_offers": [{"code": "nano_patch", "qty": 1, "price": 10, "min_rep": 0}],
+    })
+    assert faction["bonuses"] == {"xp_bonus_pct": 3}
+    updated_faction = await admin.update_content(
+        session, owner, "faction", "keep_bonuses", {"name": "Гильдия v2"}
+    )
+    assert updated_faction["bonuses"] == {"xp_bonus_pct": 3}
+    assert updated_faction["trader_offers"][0]["code"] == "nano_patch"
+
+
+@requires_db
+async def test_content_manager_zone_and_character_history_roles(session, seeded):
+    """Контент-менеджер — только события/задания/рецепты; история — админ/модератор."""
+    owner, mod, cm = await _admins(session)
+
+    # Корабли/враги/фракции — админская зона: и создание, и правка, и удаление
+    for kind, _code, payload in (
+        ("ship", "cm_ship", {"code": "cm_ship", "name": "X"}),
+        ("enemy", "cm_enemy", {"code": "cm_enemy", "name": "X"}),
+        ("faction", "cm_faction", {"code": "cm_faction", "name": "X"}),
+    ):
+        with pytest.raises(DomainError) as exc_info:
+            await admin.create_content(session, cm, kind, payload)
+        assert exc_info.value.code == "forbidden"
+    with pytest.raises(DomainError) as exc_info:
+        await admin.update_content(session, cm, "ship", "azimuth_probe", {"name": "X"})
+    assert exc_info.value.code == "forbidden"
+    with pytest.raises(DomainError) as exc_info:
+        await admin.delete_content(session, cm, "ship", "azimuth_probe")
+    assert exc_info.value.code == "forbidden"
+
+    # История чужого персонажа не должна учитывать баны другого аккаунта
+    first = await _character(session, seeded)
+    second = await _character(session, seeded)
+    await admin.ban_account(session, mod, first.account_id, reason="тест")
+    history = await admin.character_history(session, mod, second.id)
+    assert history["bans_related"] == 0
+    history_first = await admin.character_history(session, owner, first.id)
+    assert history_first["bans_related"] == 1
+    with pytest.raises(DomainError) as exc_info:
+        await admin.character_history(session, cm, first.id)
+    assert exc_info.value.code == "forbidden"
+
+
+@requires_db
+async def test_content_validators_reject_malformed_values(session, seeded):
+    """Ошибки структуры — понятный DomainError, а не 500/ValueError."""
+    owner, _, _ = await _admins(session)
+
+    bad_events = [
+        {"code": "bad_script_1", "name": "X", "kind": "interactive",
+         "script": {"choices": [{"key": "1"}]}},  # нет text
+        {"code": "bad_script_2", "name": "X", "kind": "interactive",
+         "script": {"choices": [{"key": "1", "text": "ok"}]}},  # нет outcome/variants
+        {"code": "bad_script_3", "name": "X", "kind": "automatic",
+         "script": {"variants": []}},  # пустой variants
+        {"code": "bad_script_4", "name": "X", "kind": "automatic",
+         "script": {"variants": [{"grants": [{"code": "scrap_metal", "qty": "abc"}]}]}},
+    ]
+    for payload in bad_events:
+        with pytest.raises(DomainError) as exc_info:
+            await admin.create_content(session, owner, "event", payload)
+        assert exc_info.value.code == "bad_content"
+
+    with pytest.raises(DomainError) as exc_info:
+        await admin.create_content(session, owner, "quest", {
+            "code": "bad_objective", "name": "X",
+            "objectives": [{}], "rewards": {"items": [{"qty": 1}]},
+        })
+    assert exc_info.value.code == "bad_content"
+
+    with pytest.raises(DomainError) as exc_info:
+        await admin.create_content(session, owner, "faction", {
+            "code": "bad_bonus", "name": "X", "bonuses": {"hull_bonus_pct": "много"},
+        })
+    assert exc_info.value.code == "bad_content"
+
+    with pytest.raises(DomainError) as exc_info:
+        await admin.create_content(session, owner, "enemy", {
+            "code": "bad_ability", "name": "X", "abilities": [123],
+        })
+    assert exc_info.value.code == "bad_content"
+
+
+@requires_db
+async def test_empty_interactive_script_is_allowed(session, seeded):
+    """Служебная заготовка события (faction_quest_offer) хранит пустой сценарий:
+    варианты собираются в рантайме, поэтому админ-панель не должна их требовать."""
+    owner, _, manager = await _admins(session)
+
+    created = await admin.create_content(
+        session,
+        owner,
+        "event",
+        {"code": "empty_interactive", "name": "Заготовка", "kind": "interactive", "script": {}},
+    )
+    assert created["kind"] == "interactive"
+    assert created["script"] == {}
+
+    # непустой сценарий без choices по-прежнему отвергается
+    with pytest.raises(DomainError) as exc_info:
+        await admin.create_content(
+            session,
+            owner,
+            "event",
+            {"code": "bad_no_choices", "name": "X", "kind": "interactive",
+             "script": {"variants": [{"chance": 1}]}},
+        )
+    assert exc_info.value.code == "bad_content"
+
+    # правка реально посеянной заготовки не блокируется пустым сценарием
+    edited = await admin.update_content(
+        session, manager, "event", "faction_quest_offer", {"description": "Шаблон предложения."}
+    )
+    assert edited["description"] == "Шаблон предложения."
+    assert edited["script"] == {}
+
+
+@requires_db
+async def test_recipe_materials_are_validated_and_exist(session, seeded):
+    """Материалы рецепта: числовое количество и существующие коды предметов."""
+    owner, _, _ = await _admins(session)
+    with pytest.raises(DomainError) as exc_info:
+        await admin.create_content(session, owner, "recipe", {
+            "code": "bad_material_qty", "name": "X", "result_item_code": "scrap_metal",
+            "materials": [{"code": "nano_patch", "qty": "много"}],
+        })
+    assert exc_info.value.code == "bad_content"
+    with pytest.raises(DomainError) as exc_info:
+        await admin.create_content(session, owner, "recipe", {
+            "code": "missing_material", "name": "X", "result_item_code": "scrap_metal",
+            "materials": [{"code": "no_such_material", "qty": 1}],
+        })
+    assert "не существует" in exc_info.value.message
+
+
+@requires_db
+async def test_admin_input_guards(session, seeded):
+    """Пустые/граничные значения API-усей: 400-совместимые DomainError."""
+    owner, _, _ = await _admins(session)
+    character = await _character(session, seeded)
+
+    for login in ("", "ab", "bad login", "x" * 65):
+        with pytest.raises(DomainError) as exc_info:
+            await admin.create_admin(session, owner, login=login, role="moderator")
+        assert exc_info.value.code == "bad_login"
+    with pytest.raises(DomainError) as exc_info:
+        await admin.create_admin(session, owner, login="mod1", role="moderator")
+    assert exc_info.value.code == "admin_exists"
+    key = await admin.create_admin(session, owner, login="new_mod", role="moderator")
+    assert key.startswith("adm-")
+    assert (await admin.authenticate(session, key)).login == "new_mod"
+
+    bad_hours: list[Any] = ["abc", 0, -5]
+    for hours in bad_hours:
+        with pytest.raises(DomainError) as exc_info:
+            await admin.ban_account(session, owner, character.account_id, reason="x", hours=hours)
+        assert exc_info.value.code == "bad_hours"
+
+    with pytest.raises(DomainError) as exc_info:
+        await admin.apply_effect(
+            session, owner, character.id, "xp_boost", params=[]  # type: ignore[arg-type]
+        )
+    assert exc_info.value.code == "bad_effect"
+    with pytest.raises(DomainError) as exc_info:
+        await admin.apply_effect(session, owner, character.id, "xp_boost", duration_sec=-1)
+    assert exc_info.value.code == "bad_effect"
+
+    # generic-конфиг не должен молча менять тип существующего JSON-значения
+    with pytest.raises(DomainError) as exc_info:
+        await admin.set_config(session, owner, "module.level_thresholds", "oops")
+    assert exc_info.value.code == "bad_config"
+    with pytest.raises(DomainError) as exc_info:
+        await admin.set_config(session, owner, "inventory.base_size", "abc")
+    assert exc_info.value.code == "bad_config"
+
+
+@requires_db
+async def test_delete_event_with_history_archives(session, seeded):
+    """Событие с историей экспедиций архивируется, а не падает по FK."""
+    from app.models_game import EventTemplate, Expedition, ExpeditionEvent
+
+    owner, _, _ = await _admins(session)
+    character = await _character(session, seeded)
+    template = await session.scalar(
+        sa.select(EventTemplate).where(EventTemplate.code == "quiet_drift")
+    )
+    assert template is not None
+    expedition = Expedition(character_id=character.id, status="active")
+    session.add(expedition)
+    await session.flush()
+    session.add(ExpeditionEvent(
+        expedition_id=expedition.id, event_template_id=template.id, seq=1, snapshot={}
+    ))
+    await session.flush()
+
+    result = await admin.delete_content(session, owner, "event", "quiet_drift")
+    assert result["mode"] == "archived"
+    await session.refresh(template)
+    assert template.status == "archived"
+
+
+@requires_db
+async def test_lookup_partial_and_content_hints(session, seeded):
+    """Поиск по подстроке + справочники для подсказок в редакторе."""
+    owner, mod, cm = await _admins(session)
+    character = await characters.create_character(
+        session,
+        account_id=(await characters.get_or_create_account(
+            session, platform="console", platform_user_id=f"lookup-{uuid.uuid4().hex[:10]}"
+        ))[0].id,
+        name=f"Поиск{uuid.uuid4().hex[:6]}",
+        faction_code="azimuth",
+    )
+    results = await admin.lookup_character(session, mod, "Поиск")
+    assert any(r["character_id"] == str(character.id) for r in results)
+    with pytest.raises(DomainError) as exc_info:
+        await admin.lookup_character(session, owner, "   ")
+    assert exc_info.value.code == "bad_query"
+
+    catalog = await admin.list_content(session, cm)
+    assert catalog["faction_options"]
+    assert catalog["item_options"]
+    assert catalog["ability_options"]
+    assert catalog["bonus_options"]
+    assert catalog["enemies"] and catalog["enemys"] == catalog["enemies"]

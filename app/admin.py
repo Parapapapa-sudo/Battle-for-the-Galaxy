@@ -25,10 +25,13 @@ from app.models_game import (
     Character,
     CharacterEffect,
     CharacterQuest,
+    CraftJob,
     EffectTemplate,
+    EnemyAbility,
     EnemyTemplate,
     EventTemplate,
     Expedition,
+    ExpeditionEvent,
     Faction,
     ItemTemplate,
     QuestTemplate,
@@ -46,6 +49,17 @@ CONTENT_MANAGER_TABLES = {
     "recipe_templates": RecipeTemplate,
 }
 ADMIN_ONLY_TABLES = {"config_params", "formulas", "item_templates", "enemy_templates"}
+
+# Редактор контента: контент-менеджер публикует только события/задания/рецепты.
+# Корабли, фракции и враги — админская зона (README, ролевая матрица ТЗ).
+CONTENT_MANAGER_ZONE = ("event", "quest", "recipe")
+
+# Колонки шаблонов имеют ограничения длины: проверяем до записи, иначе БД
+# вернёт ошибку усечения и админ увидит 500 вместо понятного сообщения.
+_CODE_MAX = {"event": 64, "quest": 64, "recipe": 64, "ship": 64, "enemy": 64, "faction": 32}
+_NAME_MAX = 128
+_ITEM_NAME_MAX = 128
+_ITEM_CATEGORY_MAX = 32
 
 
 def hash_key(key: str) -> str:
@@ -66,6 +80,14 @@ async def authenticate(session: AsyncSession, api_key: str) -> AdminUser:
 def require_role(admin: AdminUser, *roles: str) -> None:
     if admin.role not in roles:
         raise DomainError("forbidden", f"Требуется роль: {'/'.join(roles)}.")
+
+
+def _require_content_role(admin: AdminUser, kind: str) -> None:
+    """Контент-менеджер — только события/задания/рецепты; остальное — админ."""
+    if kind in CONTENT_MANAGER_ZONE:
+        require_role(admin, "admin", "content_manager")
+    else:
+        require_role(admin, "admin")
 
 
 async def audit(
@@ -94,9 +116,15 @@ async def create_admin(
     session: AsyncSession, admin: AdminUser, *, login: str, role: str
 ) -> str:
     """Создание администратора/модератора/контент-менеджера. Возвращает API-ключ (один раз)."""
+    import re
     import secrets
 
     require_role(admin, "admin")
+    login = login.strip()
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{3,64}", login):
+        raise DomainError(
+            "bad_login", "Логин: 3–64 символа (латиница, цифры, точка, дефис, _)."
+        )
     if role not in ("admin", "moderator", "content_manager"):
         raise DomainError("bad_role", "Роль: admin|moderator|content_manager.")
     existing = await session.scalar(sa.select(AdminUser).where(AdminUser.login == login))
@@ -132,6 +160,16 @@ async def ban_account(
     account = await session.get(Account, account_id)
     if account is None:
         raise DomainError("no_account", "Аккаунт не найден.")
+    reason = (reason or "").strip() or "нарушение"
+    if len(reason) > 1000:
+        raise DomainError("bad_reason", "Причина бана слишком длинная (до 1000 символов).")
+    if hours is not None:
+        try:
+            hours = int(hours)
+        except (TypeError, ValueError):
+            raise DomainError("bad_hours", "Часы бана: целое число.") from None
+        if hours <= 0 or hours > 24 * 365 * 10:
+            raise DomainError("bad_hours", "Часы бана: от 1 до 87600 (10 лет).")
     before = {"status": account.status, "ban_until": str(account.ban_until)}
     account.status = "banned"
     account.ban_reason = reason
@@ -170,6 +208,18 @@ async def apply_effect(
 ) -> None:
     """Модератор применяет только существующий эффект (белый список — ТЗ)."""
     require_role(admin, "admin", "moderator")
+    effect_code = effect_code.strip()
+    if not effect_code:
+        raise DomainError("no_effect", "Код эффекта не указан.")
+    if params is not None and not isinstance(params, dict):
+        raise DomainError("bad_effect", "Параметры эффекта: JSON-объект.")
+    if duration_sec is not None:
+        try:
+            duration_sec = int(duration_sec)
+        except (TypeError, ValueError):
+            raise DomainError("bad_effect", "Длительность эффекта: целое число секунд.") from None
+        if not 0 <= duration_sec <= 365 * 24 * 3600:
+            raise DomainError("bad_effect", "Длительность эффекта: от 0 до 365 суток.")
     template = await session.scalar(
         sa.select(EffectTemplate).where(EffectTemplate.code == effect_code)
     )
@@ -195,14 +245,20 @@ async def apply_effect(
     await session.flush()
 
 
-async def character_history(session: AsyncSession, character_id: uuid.UUID) -> dict[str, Any]:
+async def character_history(
+    session: AsyncSession, admin: AdminUser, character_id: uuid.UUID
+) -> dict[str, Any]:
+    # История профиля — зона модератора/администратора (ТЗ), не контент-менеджера.
+    require_role(admin, "admin", "moderator")
     character = await session.get(Character, character_id)
     if character is None:
         raise DomainError("no_character", "Персонаж не найден.")
     bans = (
         await session.scalars(
             sa.select(AuditLog).where(
-                AuditLog.target_type == "account", AuditLog.action.like("%ban%")
+                AuditLog.target_type == "account",
+                AuditLog.target_id == str(character.account_id),
+                AuditLog.action.in_(["ban_account", "unban_account"]),
             )
         )
     ).all()
@@ -227,8 +283,21 @@ async def character_history(session: AsyncSession, character_id: uuid.UUID) -> d
 async def set_config(
     session: AsyncSession, admin: AdminUser, key: str, value: Any
 ) -> dict[str, Any]:
+    import re
+
     require_role(admin, "admin")
+    key = key.strip()
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", key):
+        raise DomainError(
+            "bad_config_key", "Ключ конфига: 1–128 символов (латиница, цифры, . _ -)."
+        )
+    if value is None:
+        raise DomainError("bad_config", f"«{key}»: значение не заполнено.")
     param = await session.get(ConfigParam, key)
+    if param is not None:
+        value = _coerce_config_type(param.value, value, key)
+        if param.value == value and type(param.value) is type(value):
+            return {"key": key, "value": param.value}  # без ложных записей в аудит
     before = None if param is None else {"value": param.value}
     if param is None:
         param = ConfigParam(key=key, value=value, updated_by=admin.login)
@@ -245,6 +314,36 @@ async def set_config(
     )
     await session.flush()
     return {"key": key, "value": value}
+
+
+def _coerce_config_type(current: Any, value: Any, key: str) -> Any:
+    """Не даёт generic-редактору незаметно испортить тип существующего параметра."""
+    if isinstance(current, bool):
+        if not isinstance(value, bool):
+            raise DomainError("bad_config", f"«{key}»: ожидается true/false.")
+        return value
+    if isinstance(current, int):
+        if isinstance(value, bool):
+            raise DomainError("bad_config", f"«{key}»: ожидается целое число.")
+        if isinstance(value, int):
+            return value
+        try:
+            return int(str(value).strip())
+        except (TypeError, ValueError):
+            raise DomainError("bad_config", f"«{key}»: ожидается целое число.") from None
+    if isinstance(current, dict):
+        if not isinstance(value, dict):
+            raise DomainError("bad_config", f"«{key}»: ожидается JSON-объект.")
+        return value
+    if isinstance(current, list):
+        if not isinstance(value, list):
+            raise DomainError("bad_config", f"«{key}»: ожидается JSON-список.")
+        return value
+    if isinstance(current, str):
+        if not isinstance(value, str):
+            raise DomainError("bad_config", f"«{key}»: ожидается строка.")
+        return value
+    return value
 
 
 # --- контент: публикация (контент-менеджер — в своей зоне) ----------------------------
@@ -321,26 +420,42 @@ async def list_items(session: AsyncSession, admin: AdminUser) -> dict[str, Any]:
     }
 
 
-def _validate_item(data: dict[str, Any], *, create: bool) -> dict[str, Any]:
-    """Проверка полей предмета; возвращает нормализованные значения."""
+def _validate_item(
+    data: dict[str, Any], *, create: bool, current: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """Проверка полей предмета; возвращает нормализованные значения.
+
+    current — текущие значения при правке: отсутствующее в запросе поле
+    сохраняется, а не сбрасывается в значение по умолчанию (защита от
+    потери params/описания при частичном обновлении).
+    """
     import re
 
+    base = current or {}
+
+    def pick(field: str, default: Any) -> Any:
+        return data[field] if field in data else base.get(field, default)
+
     errors: list[str] = []
-    code = str(data.get("code", "")).strip().lower()
+    code = str(pick("code", "")).strip().lower()
     if create and not re.fullmatch(r"[a-z0-9_]{2,64}", code):
         errors.append("код: 2–64 символа a-z, 0-9, _")
-    name = str(data.get("name", "")).strip()
+    name = str(pick("name", "")).strip()
     if not name:
         errors.append("название обязательно")
-    category = str(data.get("category", "")).strip()
+    elif len(name) > _ITEM_NAME_MAX:
+        errors.append(f"название: до {_ITEM_NAME_MAX} символов")
+    category = str(pick("category", "")).strip()
     if not category:
         errors.append("тип предмета обязателен")
-    rarity = str(data.get("rarity", "common")).strip()
+    elif not re.fullmatch(r"[a-z0-9_-]{2,32}", category):
+        errors.append(f"тип: до {_ITEM_CATEGORY_MAX} символов a-z, 0-9, _, -")
+    rarity = str(pick("rarity", "common")).strip()
     if rarity not in ITEM_RARITIES:
         errors.append(f"редкость: {'|'.join(ITEM_RARITIES)}")
 
     def _int(field: str, default: int, lo: int, hi: int) -> int:
-        raw = data.get(field, default)
+        raw = pick(field, default)
         try:
             value = int(raw)
         except (TypeError, ValueError):
@@ -357,7 +472,7 @@ def _validate_item(data: dict[str, Any], *, create: bool) -> dict[str, Any]:
     drop_qty_max = _int("drop_qty_max", 1, 1, 1_000_000)
     if drop_qty_max < drop_qty_min:
         errors.append("количество «до» меньше «от»")
-    params = data.get("params") or {}
+    params = pick("params", {}) or {}
     if not isinstance(params, dict):
         errors.append("параметры: JSON-объект")
         params = {}
@@ -366,14 +481,14 @@ def _validate_item(data: dict[str, Any], *, create: bool) -> dict[str, Any]:
     return {
         "code": code,
         "name": name,
-        "description": str(data.get("description", "")).strip(),
+        "description": str(pick("description", "")).strip(),
         "category": category,
         "rarity": rarity,
         "stack_limit": stack_limit,
-        "is_unique": bool(data.get("is_unique", False)),
-        "sellable": bool(data.get("sellable", True)),
-        "tradable": bool(data.get("tradable", True)),
-        "losable_on_defeat": bool(data.get("losable_on_defeat", False)),
+        "is_unique": bool(pick("is_unique", False)),
+        "sellable": bool(pick("sellable", True)),
+        "tradable": bool(pick("tradable", True)),
+        "losable_on_defeat": bool(pick("losable_on_defeat", False)),
         "drop_weight": drop_weight,
         "battle_drop_weight": battle_drop_weight,
         "drop_qty_min": drop_qty_min,
@@ -409,7 +524,9 @@ async def update_item(
     item = await session.scalar(sa.select(ItemTemplate).where(ItemTemplate.code == code))
     if item is None:
         raise DomainError("bad_item", f"Ошибка: предмет «{code}» не найден.")
-    fields = _validate_item({**data, "code": code}, create=False)
+    fields = _validate_item(
+        {**data, "code": code}, create=False, current=_item_to_dict(item)
+    )
     before = _item_to_dict(item)
     for key, value in fields.items():
         if key != "code":  # код — первичный идентификатор, не меняем
@@ -506,69 +623,243 @@ def _content_to_dict(kind: str, row: Any, *, faction_code: str = "") -> dict[str
 
 
 async def list_content(session: AsyncSession, admin: AdminUser) -> dict[str, Any]:
-    """Весь контент четырёх типов + фракции (для выпадающего списка кораблей)."""
+    """Весь контент + справочники для подсказок в формах редактора."""
     require_role(admin, "admin", "content_manager")
     faction_codes = {
         f.id: f.code for f in (await session.scalars(sa.select(Faction))).all()
     }
     result: dict[str, Any] = {
-        "factions": [
+        "faction_options": [
             {"code": code, "name": name}
             for code, name in (
                 await session.execute(
                     sa.select(Faction.code, Faction.name).order_by(Faction.code)
                 )
             ).all()
-        ]
+        ],
+        # Подсказки для JSON/списковых полей: коды предметов и способностей.
+        # Доступны контент-менеджеру, которому закрыт раздел «Предметы».
+        "item_options": [
+            {"code": code, "name": name}
+            for code, name in (
+                await session.execute(
+                    sa.select(ItemTemplate.code, ItemTemplate.name)
+                    .order_by(ItemTemplate.code)
+                )
+            ).all()
+        ],
+        "ability_options": list(
+            (await session.scalars(sa.select(EnemyAbility.code).order_by(EnemyAbility.code))).all()
+        ),
+        "bonus_options": [
+            {"key": key, "label": label}
+            for key, label in FACTION_BONUS_LABELS.items()
+        ],
+    }
+    plural = {
+        "event": "events",
+        "quest": "quests",
+        "recipe": "recipes",
+        "ship": "ships",
+        "faction": "factions",
+        "enemy": "enemies",
     }
     for kind, model in CONTENT_KINDS.items():
         rows = (await session.scalars(sa.select(model).order_by(model.code))).all()
         if kind in ("ship", "enemy"):
-            result[kind + "s"] = [
+            result[plural[kind]] = [
                 _content_to_dict(kind, row, faction_code=faction_codes.get(row.faction_id, ""))
                 for row in rows
             ]
         else:
-            result[kind + "s"] = [_content_to_dict(kind, row) for row in rows]
+            result[plural[kind]] = [_content_to_dict(kind, row) for row in rows]
+    # Совместимость со старым ответом API (опечатка "enemys"); новый UI читает "enemies".
+    result["enemys"] = result["enemies"]
     return result
 
 
-def _validate_content(kind: str, data: dict[str, Any], *, create: bool) -> dict[str, Any]:
+def _check_int(
+    raw: Any, label: str, lo: int, hi: int, errors: list[str], *, default: int | None = None
+) -> int:
+    """Мягкая проверка целого: ошибка в errors, возвращается безопасное значение."""
+    if raw is None and default is not None:
+        return default
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        errors.append(f"{label}: целое число")
+        return default if default is not None else lo
+    if not lo <= value <= hi:
+        errors.append(f"{label}: от {lo} до {hi}")
+    return value
+
+
+def _validate_grants(grants: Any, label: str, errors: list[str]) -> None:
+    if not isinstance(grants, list):
+        errors.append(f"{label}: список [{{'code', 'qty'}}]")
+        return
+    for idx, grant in enumerate(grants, 1):
+        if not isinstance(grant, dict):
+            errors.append(f"{label}[{idx}]: объект {{'code', 'qty'}}")
+            continue
+        code = str(grant.get("code", "")).strip()
+        if not code:
+            errors.append(f"{label}[{idx}]: код предмета обязателен")
+        elif len(code) > 64:
+            errors.append(f"{label}[{idx}]: код предмета до 64 символов")
+        _check_int(
+            grant.get("qty", 1), f"{label}[{idx}].qty", 1, 1_000_000, errors, default=1
+        )
+
+
+def _validate_reputation_map(raw: Any, label: str, errors: list[str]) -> None:
+    if not isinstance(raw, dict):
+        errors.append(f"{label}: JSON-объект {{код_фракции: число}}")
+        return
+    for code_, delta in raw.items():
+        if not str(code_).strip():
+            errors.append(f"{label}: пустой код фракции")
+        _check_int(delta, f"{label}.{code_}", -1_000_000, 1_000_000, errors)
+
+
+def _validate_outcome(outcome: Any, label: str, errors: list[str]) -> None:
+    """Исход события: message/grants/hull_damage/reputation/battle (поля необязательны)."""
+    if not isinstance(outcome, dict):
+        errors.append(f"{label}: объект исхода")
+        return
+    if "grants" in outcome:
+        _validate_grants(outcome["grants"], f"{label}.grants", errors)
+    if "hull_damage" in outcome:
+        _check_int(outcome["hull_damage"], f"{label}.hull_damage", 0, 1_000_000, errors)
+    if "reputation" in outcome:
+        _validate_reputation_map(outcome["reputation"], f"{label}.reputation", errors)
+    battle = outcome.get("battle")
+    if battle is not None:
+        if not isinstance(battle, dict):
+            errors.append(f"{label}.battle: объект {{'enemy': 'код'}}")
+            return
+        enemy = str(battle.get("enemy", "")).strip()
+        pool = battle.get("enemies")
+        if enemy:
+            return
+        if isinstance(pool, list) and pool and all(
+            isinstance(code_, str) and code_.strip() for code_ in pool
+        ):
+            return
+        errors.append(f"{label}.battle: нужен enemy или непустой список enemies")
+
+
+def _validate_variant(variant: Any, label: str, errors: list[str]) -> None:
+    if not isinstance(variant, dict):
+        errors.append(f"{label}: объект варианта")
+        return
+    if "chance" in variant:
+        try:
+            chance = float(variant["chance"])
+        except (TypeError, ValueError):
+            errors.append(f"{label}.chance: число от 0 до 1")
+        else:
+            if not 0 <= chance <= 1:
+                errors.append(f"{label}.chance: от 0 до 1")
+    # Сиды хранят исход «плоско» (message/grants/...), тесты/старый UI — во вложенном outcome.
+    _validate_outcome(variant, label, errors)
+    if isinstance(variant.get("outcome"), dict):
+        _validate_outcome(variant["outcome"], f"{label}.outcome", errors)
+
+
+def _validate_event_script(script: dict[str, Any], ekind: str, errors: list[str]) -> None:
+    if ekind == "interactive":
+        choices = script.get("choices")
+        # Служебное событие-заготовка (например faction_quest_offer) хранит пустой
+        # сценарий: варианты выбора собираются в рантайме под конкретную фракцию.
+        if not script:
+            return
+        if not isinstance(choices, list) or not choices:
+            errors.append("для interactive нужен непустой script.choices")
+            return
+        for idx, choice in enumerate(choices, 1):
+            label = f"choices[{idx}]"
+            if not isinstance(choice, dict):
+                errors.append(f"{label}: объект выбора")
+                continue
+            if not str(choice.get("key", "")).strip():
+                errors.append(f"{label}.key: обязателен")
+            if not str(choice.get("text", "")).strip():
+                errors.append(f"{label}.text: обязателен (текст кнопки)")
+            variants = choice.get("variants")
+            if variants is not None:
+                if not isinstance(variants, list) or not variants:
+                    errors.append(f"{label}.variants: непустой список")
+                else:
+                    for vidx, variant in enumerate(variants, 1):
+                        _validate_variant(variant, f"{label}.variants[{vidx}]", errors)
+            elif "outcome" in choice:
+                _validate_outcome(choice["outcome"], f"{label}.outcome", errors)
+            else:
+                errors.append(f"{label}: нужен outcome или variants")
+    elif ekind == "automatic":
+        variants = script.get("variants")
+        if not isinstance(variants, list) or not variants:
+            errors.append("для automatic нужен непустой script.variants")
+            return
+        for idx, variant in enumerate(variants, 1):
+            _validate_variant(variant, f"variants[{idx}]", errors)
+
+
+def _validate_quest_rewards(rewards: dict[str, Any], errors: list[str]) -> None:
+    for field in ("quant", "xp"):
+        if field in rewards:
+            _check_int(rewards[field], f"rewards.{field}", 0, 1_000_000_000, errors)
+    if "items" in rewards:
+        _validate_grants(rewards["items"], "rewards.items", errors)
+    if "reputation" in rewards:
+        _validate_reputation_map(rewards["reputation"], "rewards.reputation", errors)
+
+
+def _validate_content(
+    kind: str,
+    data: dict[str, Any],
+    *,
+    create: bool,
+    current: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Нормализация и валидация контента. current — для сохранения пропущенных полей."""
     import re
 
+    base = current or {}
+
+    def pick(field: str, default: Any) -> Any:
+        return data[field] if field in data else base.get(field, default)
+
     errors: list[str] = []
-    code = str(data.get("code", "")).strip().lower()
-    if create and not re.fullmatch(r"[a-z0-9_]{2,64}", code):
-        errors.append("код: 2–64 символа a-z, 0-9, _")
-    name = str(data.get("name", "")).strip()
+    code = str(pick("code", "")).strip().lower()
+    code_max = _CODE_MAX.get(kind, 64)
+    if create and not re.fullmatch(rf"[a-z0-9_]{{2,{code_max}}}", code):
+        errors.append(f"код: 2–{code_max} символа a-z, 0-9, _")
+    name = str(pick("name", "")).strip()
     if not name:
         errors.append("название обязательно")
+    elif len(name) > _NAME_MAX:
+        errors.append(f"название: до {_NAME_MAX} символов")
     fields: dict[str, Any] = {"code": code, "name": name}
     if kind not in ("ship", "faction", "enemy"):  # нет статуса публикации
-        status = str(data.get("status", "published")).strip()
+        status = str(pick("status", "published")).strip()
         if status not in _CONTENT_STATUSES:
             errors.append(f"статус: {'|'.join(_CONTENT_STATUSES)}")
         fields["status"] = status
 
     def _int(field: str, default: int, lo: int, hi: int) -> int:
-        try:
-            value = int(data.get(field, default))
-        except (TypeError, ValueError):
-            errors.append(f"{field}: целое число")
-            return default
-        if not lo <= value <= hi:
-            errors.append(f"{field}: от {lo} до {hi}")
-        return value
+        return _check_int(pick(field, default), field, lo, hi, errors, default=default)
 
     def _json(field: str, default: Any, expected: type) -> Any:
-        value = data.get(field, default)
+        value = pick(field, default)
         if not isinstance(value, expected):
             errors.append(f"{field}: {'список' if expected is list else 'объект'} JSON")
             return default
         return value
 
     if kind == "event":
-        ekind = str(data.get("kind", "")).strip()
+        ekind = str(pick("kind", "")).strip()
         if ekind not in _EVENT_KINDS:
             errors.append(f"тип события: {'|'.join(_EVENT_KINDS)}")
         danger_min = _int("danger_min", 1, 1, 10)
@@ -576,37 +867,49 @@ def _validate_content(kind: str, data: dict[str, Any], *, create: bool) -> dict[
         if danger_max < danger_min:
             errors.append("опасность «до» меньше «от»")
         script = _json("script", {}, dict)
-        if ekind == "interactive" and not script.get("choices"):
-            errors.append("для interactive нужен script.choices (непустой список)")
-        if ekind == "automatic" and not script.get("variants"):
-            errors.append("для automatic нужен script.variants (непустой список)")
+        if ekind in _EVENT_KINDS:
+            _validate_event_script(script, ekind, errors)
         fields |= {
-            "description": str(data.get("description", "")).strip(),
+            "description": str(pick("description", "")).strip(),
             "kind": ekind,
             "fuel_cost": _int("fuel_cost", 1, 0, 1000),
             "danger_min": danger_min,
             "danger_max": danger_max,
-            "can_refuse": bool(data.get("can_refuse", True)),
-            "is_unique_per_expedition": bool(data.get("is_unique_per_expedition", False)),
+            "can_refuse": bool(pick("can_refuse", True)),
+            "is_unique_per_expedition": bool(pick("is_unique_per_expedition", False)),
             "script": script,
             "conditions": _json("conditions", {}, dict),
         }
     elif kind == "quest":
-        qkind = str(data.get("kind", "tutorial")).strip()
+        qkind = str(pick("kind", "tutorial")).strip()
         if qkind not in _QUEST_KINDS:
             errors.append(f"тип задания: {'|'.join(_QUEST_KINDS)}")
         objectives = _json("objectives", [], list)
         if not objectives:
             errors.append("нужна хотя бы одна цель (objectives)")
+        else:
+            for idx, objective in enumerate(objectives, 1):
+                label = f"objectives[{idx}]"
+                if not isinstance(objective, dict):
+                    errors.append(f"{label}: объект {{'type', 'count'}}")
+                    continue
+                if not str(objective.get("type", "")).strip():
+                    errors.append(f"{label}.type: обязателен")
+                _check_int(
+                    objective.get("count", 1), f"{label}.count", 1, 1_000_000,
+                    errors, default=1,
+                )
+        rewards = _json("rewards", {}, dict)
+        _validate_quest_rewards(rewards, errors)
         fields |= {
-            "description": str(data.get("description", "")).strip(),
+            "description": str(pick("description", "")).strip(),
             "kind": qkind,
             "chain_order": _int("chain_order", 0, 0, 1000),
             "objectives": objectives,
-            "rewards": _json("rewards", {}, dict),
+            "rewards": rewards,
         }
     elif kind == "enemy":
-        ecat = str(data.get("category", "normal")).strip()
+        ecat = str(pick("category", "normal")).strip()
         if ecat not in ("normal", "dangerous", "elite", "boss"):
             errors.append("категория: normal|dangerous|elite|boss")
         stats = {
@@ -615,44 +918,59 @@ def _validate_content(kind: str, data: dict[str, Any], *, create: bool) -> dict[
             "xp": _int("xp", 0, 0, 1000000),
         }
         reputation = _json("reputation", {}, dict)
-        for code_, delta in reputation.items():
-            try:
-                int(delta)
-            except (TypeError, ValueError):
-                errors.append(f"reputation.{code_}: целое число")
+        _validate_reputation_map(reputation, "reputation", errors)
+        abilities = _json("abilities", [], list)
+        if abilities:
+            for idx, ability in enumerate(abilities, 1):
+                if not isinstance(ability, str) or not ability.strip():
+                    errors.append(f"abilities[{idx}]: код способности строкой")
+                elif len(ability) > 64:
+                    errors.append(f"abilities[{idx}]: до 64 символов")
+        faction = str(pick("faction", "")).strip()
+        if len(faction) > 32:
+            errors.append("фракция: код до 32 символов")
         fields |= {
-            "faction": str(data.get("faction", "")).strip(),  # код; в id — при записи
+            "faction": faction,  # код; в id — при записи
             "category": ecat,
             "stats": stats,
             "reputation": reputation,
-            "abilities": _json("abilities", [], list),
+            "abilities": abilities,
             "passives": _json("passives", {}, dict),
             "weaknesses": _json("weaknesses", {}, dict),
         }
     elif kind == "faction":
-        fkind = str(data.get("kind", "neutral")).strip()
+        fkind = str(pick("kind", "neutral")).strip()
         if fkind not in ("main", "neutral"):
             errors.append("вид фракции: main|neutral")
+        bonuses = _json("bonuses", {}, dict)
+        for bonus_key, bonus_value in bonuses.items():
+            if not str(bonus_key).strip():
+                errors.append("бонусы: пустой ключ")
+            _check_int(bonus_value, f"bonuses.{bonus_key}", -1000, 1_000_000, errors)
         trader_offers = _json("trader_offers", [], list)
-        for offer in trader_offers:
-            if not isinstance(offer, dict) or not offer.get("code"):
-                errors.append('товары торговца: [{"code","qty","price","min_rep"}]')
-                break
-            for num_field, lo in (("qty", 1), ("price", 0), ("min_rep", 0)):
-                try:
-                    if int(offer.get(num_field, lo)) < lo:
-                        errors.append(f"товар {offer.get('code')}: {num_field} от {lo}")
-                except (TypeError, ValueError):
-                    errors.append(f"товар {offer.get('code')}: {num_field} — число")
+        for idx, offer in enumerate(trader_offers, 1):
+            label = f"trader_offers[{idx}]"
+            if not isinstance(offer, dict) or not str(offer.get("code", "")).strip():
+                errors.append(f'{label}: {{"code","qty","price","min_rep"}}')
+                continue
+            _check_int(offer.get("qty", 1), f"{label}.qty", 1, 1_000_000, errors, default=1)
+            _check_int(offer.get("price", 0), f"{label}.price", 0, 1_000_000_000, errors, default=0)
+            _check_int(
+                offer.get("min_rep", 0), f"{label}.min_rep", 0, 1_000_000_000,
+                errors, default=0,
+            )
         fields |= {
-            "description": str(data.get("description", "")).strip(),
+            "description": str(pick("description", "")).strip(),
             "kind": fkind,
-            "bonuses": _json("bonuses", {}, dict),
+            "bonuses": bonuses,
             "trader_offers": trader_offers,
         }
     elif kind == "ship":
+        faction = str(pick("faction", "")).strip()
+        if len(faction) > 32:
+            errors.append("фракция: код до 32 символов")
         fields |= {
-            "faction": str(data.get("faction", "")).strip(),  # код; в id — при записи
+            "faction": faction,  # код; в id — при записи
             "base_stats": {
                 "max_hull": _int("max_hull", 100, 1, 100000),
                 "fuel_capacity": _int("fuel_capacity", 50, 0, 100000),
@@ -662,14 +980,23 @@ def _validate_content(kind: str, data: dict[str, Any], *, create: bool) -> dict[
             "module_slots": _int("module_slots", 3, 0, 20),
         }
     else:  # recipe
-        result_code = str(data.get("result_item_code", "")).strip()
+        result_code = str(pick("result_item_code", "")).strip()
         if not result_code:
             errors.append("код предмета результата обязателен")
+        elif len(result_code) > 64:
+            errors.append("код предмета результата: до 64 символов")
         materials = _json("materials", [], list)
-        for mat in materials:
-            if not isinstance(mat, dict) or not mat.get("code") or int(mat.get("qty", 0)) < 1:
-                errors.append('материалы: список вида [{"code": "...", "qty": N}]')
-                break
+        for idx, mat in enumerate(materials, 1):
+            label = f"materials[{idx}]"
+            if not isinstance(mat, dict):
+                errors.append(f"{label}: объект {{'code', 'qty'}}")
+                continue
+            mat_code = str(mat.get("code", "")).strip()
+            if not mat_code:
+                errors.append(f"{label}.code: код предмета обязателен")
+            elif len(mat_code) > 64:
+                errors.append(f"{label}.code: до 64 символов")
+            _check_int(mat.get("qty", 0), f"{label}.qty", 1, 1_000_000, errors)
         fields |= {
             "result_item_code": result_code,
             "result_qty": _int("result_qty", 1, 1, 1000),
@@ -684,30 +1011,35 @@ def _validate_content(kind: str, data: dict[str, Any], *, create: bool) -> dict[
         )
     return fields
 
-
-async def _validate_recipe_result(session: AsyncSession, fields: dict[str, Any]) -> None:
-    """Предмет результата рецепта должен существовать."""
-    exists = await session.scalar(
-        sa.select(ItemTemplate.id).where(ItemTemplate.code == fields["result_item_code"])
+async def _validate_recipe_items(session: AsyncSession, fields: dict[str, Any]) -> None:
+    """Предмет результата и материалы рецепта должны существовать (подсказки — в UI)."""
+    codes = {str(fields["result_item_code"])}
+    for material in fields.get("materials", []):
+        if isinstance(material, dict):
+            codes.add(str(material.get("code", "")))
+    codes.discard("")
+    existing = set(
+        (await session.scalars(sa.select(ItemTemplate.code).where(ItemTemplate.code.in_(codes)))).all()
     )
-    if exists is None:
+    missing = sorted(codes - existing)
+    if missing:
         raise DomainError(
             "bad_content",
             "Ошибка при сохранении. Некорректные значения полей: "
-            f"предмет результата «{fields['result_item_code']}» не существует",
+            f"предмет не существует: {', '.join(missing)}",
         )
 
 
 async def create_content(
     session: AsyncSession, admin: AdminUser, kind: str, data: dict[str, Any]
 ) -> dict[str, Any]:
-    require_role(admin, "admin", "content_manager")
     model = CONTENT_KINDS.get(kind)
     if model is None:
         raise DomainError("bad_kind", f"Тип контента: {'|'.join(CONTENT_KINDS)}.")
+    _require_content_role(admin, kind)
     fields = _validate_content(kind, data, create=True)
     if kind == "recipe":
-        await _validate_recipe_result(session, fields)
+        await _validate_recipe_items(session, fields)
     faction_code = (
         str(fields.pop("faction", "") or "") if kind in ("ship", "enemy") else ""
     )
@@ -745,31 +1077,45 @@ async def _resolve_faction(session: AsyncSession, faction_code: str) -> Any:
 async def update_content(
     session: AsyncSession, admin: AdminUser, kind: str, code: str, data: dict[str, Any]
 ) -> dict[str, Any]:
-    require_role(admin, "admin", "content_manager")
     model = CONTENT_KINDS.get(kind)
     if model is None:
         raise DomainError("bad_kind", f"Тип контента: {'|'.join(CONTENT_KINDS)}.")
+    _require_content_role(admin, kind)
     row = await session.scalar(sa.select(model).where(model.code == code))
     if row is None:
         raise DomainError("not_found", f"Контент «{code}» не найден.")
-    fields = _validate_content(kind, {**data, "code": code}, create=False)
+    faction_code = ""
+    if kind in ("ship", "enemy"):
+        faction_code = (
+            str(
+                await session.scalar(
+                    sa.select(Faction.code).where(Faction.id == row.faction_id)
+                )
+                or ""
+            )
+            if row.faction_id
+            else ""
+        )
+    before = _content_to_dict(kind, row, faction_code=faction_code)
+    fields = _validate_content(
+        kind, {**data, "code": code}, create=False, current=before
+    )
     if kind == "recipe":
-        await _validate_recipe_result(session, fields)
-    faction_code = (
+        await _validate_recipe_items(session, fields)
+    new_faction_code = (
         str(fields.pop("faction", "") or "") if kind in ("ship", "enemy") else ""
     )
     if kind in ("ship", "enemy"):
-        fields["faction_id"] = await _resolve_faction(session, faction_code)
-    before = _content_to_dict(kind, row)
+        fields["faction_id"] = await _resolve_faction(session, new_faction_code)
     for key, value in fields.items():
         if key != "code":
             setattr(row, key, value)
     await audit(
         session, admin, "update_content", target_type=kind, target_id=code,
-        before=before, after=_content_to_dict(kind, row, faction_code=faction_code),
+        before=before, after=_content_to_dict(kind, row, faction_code=new_faction_code),
     )
     await session.flush()
-    return _content_to_dict(kind, row, faction_code=faction_code)
+    return _content_to_dict(kind, row, faction_code=new_faction_code)
 
 
 async def delete_content(
@@ -777,21 +1123,21 @@ async def delete_content(
 ) -> dict[str, Any]:
     """Удаление: жёсткое, если контент нигде не используется; иначе — архив.
 
-    События/задания обычно связаны с историей игроков (FK) — тогда status
-    'archived': из игры контент исчезает, история сохраняется.
+    События/задания/рецепты обычно связаны с историей игроков (FK) — тогда
+    status='archived': из игры контент исчезает, история сохраняется. У кораблей,
+    фракций и врагов архива нет: занятый объект — понятная ошибка, не 500.
     """
-    require_role(admin, "admin", "content_manager")
     model = CONTENT_KINDS.get(kind)
     if model is None:
         raise DomainError("bad_kind", f"Тип контента: {'|'.join(CONTENT_KINDS)}.")
+    _require_content_role(admin, kind)
     row = await session.scalar(sa.select(model).where(model.code == code))
     if row is None:
         raise DomainError("not_found", f"Контент «{code}» не найден.")
+    name = str(row.name)
     before = _content_to_dict(kind, row)
     mode = "hard"
     if kind == "faction":
-        from app.models_game import EnemyTemplate
-
         players = int(
             await session.scalar(
                 sa.select(sa.func.count()).select_from(Character).where(
@@ -815,12 +1161,10 @@ async def delete_content(
                 f"(игроков: {players}, врагов: {enemies}) — удаление невозможно.",
             )
     if kind == "enemy":
-        from app.models_game import Battle as _Battle
-
         fights = int(
             await session.scalar(
-                sa.select(sa.func.count()).select_from(_Battle).where(
-                    _Battle.enemy_template_id == row.id
+                sa.select(sa.func.count()).select_from(Battle).where(
+                    Battle.enemy_template_id == row.id
                 )
             )
             or 0
@@ -831,8 +1175,6 @@ async def delete_content(
                 f"Ошибка: враг участвовал в боях ({fights}) — удаление невозможно.",
             )
     if kind == "ship":
-        # Ship.template_id → RESTRICT: корабль игрока не даёт удалить шаблон,
-        # а архива у кораблей нет — честная ошибка вместо удаления
         used = int(
             await session.scalar(
                 sa.select(sa.func.count()).select_from(Ship).where(Ship.template_id == row.id)
@@ -842,9 +1184,9 @@ async def delete_content(
         if used:
             raise DomainError(
                 "bad_content",
-                f"Ошибка: корабль «{row.name}» используется игроками ({used}) — удаление невозможно.",
+                f"Ошибка: корабль «{name}» используется игроками ({used}) — удаление невозможно.",
             )
-    elif kind == "quest":
+    if kind == "quest":
         # CharacterQuest → CASCADE: жёсткое удаление стёрло бы прогресс игроков
         used = int(
             await session.scalar(
@@ -856,13 +1198,45 @@ async def delete_content(
         )
         if used:
             mode = "archived"
+    if kind == "event":
+        # ExpeditionEvent → RESTRICT: история событий игроков не стирается
+        used = int(
+            await session.scalar(
+                sa.select(sa.func.count())
+                .select_from(ExpeditionEvent)
+                .where(ExpeditionEvent.event_template_id == row.id)
+            )
+            or 0
+        )
+        if used:
+            mode = "archived"
+    if kind == "recipe":
+        # CraftJob → RESTRICT: заказы крафта не должны ломаться
+        used = int(
+            await session.scalar(
+                sa.select(sa.func.count())
+                .select_from(CraftJob)
+                .where(CraftJob.recipe_id == row.id)
+            )
+            or 0
+        )
+        if used:
+            mode = "archived"
     if mode == "hard":
         try:
             async with session.begin_nested():
                 await session.delete(row)
                 await session.flush()
-        except sa.exc.IntegrityError:  # ExpeditionEvent → RESTRICT (история игроков)
+        except sa.exc.IntegrityError as exc:
+            if kind not in ("event", "recipe", "quest"):
+                raise DomainError(
+                    "bad_content",
+                    f"Ошибка: «{name}» используется в других данных — удаление невозможно.",
+                ) from exc
             mode = "archived"
+            row = await session.scalar(sa.select(model).where(model.code == code))
+            if row is None:  # параллельное удаление — считаем, что цель уже удалена
+                raise DomainError("not_found", f"Контент «{code}» не найден.") from exc
             row.status = "archived"
             await session.flush()
     else:
@@ -1054,9 +1428,15 @@ async def save_config_section(
     _, fields = spec
     coerced: dict[str, Any] = {}
     for key, label, ftype, lo, hi in fields:
-        if key not in values:
-            raise DomainError("bad_config", f"«{label}»: не заполнено")
-        coerced[key] = _coerce_config_value(key, label, ftype, lo, hi, values[key])
+        if key in values:
+            raw = values[key]
+        else:
+            # Частичное сохранение: пропущенное поле оставляем как есть.
+            current = await stores.get_param(session, key)
+            if current is None:
+                raise DomainError("bad_config", f"«{label}»: не заполнено")
+            raw = current
+        coerced[key] = _coerce_config_value(key, label, ftype, lo, hi, raw)
     for a, b, strict in _SECTION_PAIRS.get(section_id, []):
         if strict and not coerced[a] < coerced[b]:
             raise DomainError("bad_config", f"«{a}» должно быть строго меньше «{b}»")
@@ -1263,14 +1643,23 @@ async def whoami(admin: AdminUser) -> dict[str, Any]:
 async def lookup_character(
     session: AsyncSession, admin: AdminUser, name: str
 ) -> list[dict[str, Any]]:
-    """Поиск персонажей по имени (для банов/эффектов в UI)."""
+    """Поиск персонажей по имени: точное совпадение или подстрока (до 20)."""
+    from core.names import normalize_name
+
     require_role(admin, "admin", "moderator")
+    query = normalize_name(name).lower()
+    if not query:
+        raise DomainError("bad_query", "Введите имя персонажа для поиска.")
+    escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     rows = (
         await session.scalars(
-            sa.select(Character).where(
-                Character.name_normalized == name.strip().lower(),
+            sa.select(Character)
+            .where(
+                Character.name_normalized.ilike(f"%{escaped}%", escape="\\"),
                 Character.status == "active",
             )
+            .order_by(Character.name)
+            .limit(20)
         )
     ).all()
     return [

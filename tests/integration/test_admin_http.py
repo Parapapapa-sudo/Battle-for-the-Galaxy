@@ -268,3 +268,43 @@ async def test_miniapp_api_me(http_seeded):
                     Account.id.not_in(sa.select(Character.account_id))
                 )
             )
+
+
+@requires_db
+async def test_admin_api_bad_bodies_return_400_not_500(http_seeded):
+    """Пустые/некорректные тела — понятная 400, а не KeyError/TypeError → 500."""
+    async with await _client() as client:
+        h = {"X-Admin-Key": OWNER_KEY}
+        r = await client.post(f"/admin/characters/{uuid.uuid4()}/effects", json={}, headers=h)
+        assert r.status_code == 400
+        assert "code" in r.json()["detail"]
+
+        r = await client.post("/admin/admins", json={}, headers=h)
+        assert r.status_code == 400
+
+        r = await client.put("/admin/config/inventory.base_size", json={}, headers=h)
+        assert r.status_code == 400
+
+        r = await client.post(
+            "/admin/content/event",
+            json={"code": "bad_http_event", "name": "X", "kind": "automatic"},
+            headers=h,
+        )
+        assert r.status_code == 400
+        assert "script.variants" in r.json()["detail"]
+
+
+@requires_db
+async def test_admin_panel_page_has_safe_editors(http_seeded):
+    """Страница отдаётся без кеша; формы используют уникальные id и экранирование."""
+    async with await _client() as client:
+        r = await client.get("/admin-panel")
+        assert r.status_code == 200
+        assert "no-store" in r.headers["cache-control"]
+        page = r.text
+        assert 'id="ce-type"' in page
+        assert 'id="ce-kind"' not in page  # не конфликтует с полем «тип события»
+        assert "const esc = " in page
+        assert "function apiErrorText" in page  # 422 от FastAPI — читаемый текст, не [object Object]
+        assert 'data-json-template' in page
+        assert '<datalist id="dl-items">' in page
