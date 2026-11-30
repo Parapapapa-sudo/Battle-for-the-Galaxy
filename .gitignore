@@ -12,3 +12,4 @@ dist/
 *.log
 .idea/
 .vscode/
+.openclaw/
