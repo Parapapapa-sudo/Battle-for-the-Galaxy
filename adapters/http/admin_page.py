@@ -441,7 +441,9 @@ const CONTENT_FIELDS = {
     ["name", "Название", "text"],
     ["category", "Категория", "select", ["normal", "dangerous", "elite", "boss"]],
     ["faction", "Фракция", "faction"],
-    ["stats", 'Характеристики JSON: {"hull": 40, "damage": 8, "xp": 15}', "json"],
+    ["hull", "Здоровье (прочность корпуса)", "number"],
+    ["damage", "Урон", "number"],
+    ["xp", "Опыт за победу", "number"],
     ["reputation", 'Репутация за победу JSON: {"pirates": -25, "azimuth": 10}', "json"],
     ["abilities", 'Способности JSON: ["ионный_залп"] (коды)', "json"],
     ["passives", "Пассивы JSON (elite/boss)", "json"],
@@ -464,7 +466,7 @@ const CONTENT_DEFAULTS = {
   recipe: { result_qty: 1, materials: [{ code: "scrap_metal", qty: 1 }], duration_sec: 60, cancel_return_pct: 50, status: "published" },
   ship: { faction: "", max_hull: 100, fuel_capacity: 50, attack: 5, defense: 5, module_slots: 3 },
   faction: { kind: "neutral", bonuses: {}, trader_offers: [] },
-  enemy: { category: "normal", faction: "", stats: { hull: 40, damage: 8, xp: 15 }, reputation: {}, abilities: [], passives: {}, weaknesses: {} },
+  enemy: { category: "normal", faction: "", hull: 40, damage: 8, xp: 15, reputation: {}, abilities: [], passives: {}, weaknesses: {} },
 };
 let CONTENT = null;
 async function loadContentList() {

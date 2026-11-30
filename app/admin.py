@@ -439,12 +439,15 @@ _EVENT_KINDS = ("automatic", "interactive")
 
 def _content_to_dict(kind: str, row: Any, *, faction_code: str = "") -> dict[str, Any]:
     if kind == "enemy":  # у врагов нет статуса публикации
+        stats = row.stats or {}
         return {
             "code": row.code,
             "name": row.name,
             "category": row.category,
             "faction": faction_code,
-            "stats": row.stats or {},
+            "hull": int(stats.get("hull", 10)),
+            "damage": int(stats.get("damage", 5)),
+            "xp": int(stats.get("xp", 0)),
             "reputation": row.reputation or {},
             "abilities": row.abilities or [],
             "passives": row.passives or {},
@@ -606,13 +609,11 @@ def _validate_content(kind: str, data: dict[str, Any], *, create: bool) -> dict[
         ecat = str(data.get("category", "normal")).strip()
         if ecat not in ("normal", "dangerous", "elite", "boss"):
             errors.append("категория: normal|dangerous|elite|boss")
-        stats = _json("stats", {}, dict)
-        for field in ("hull", "damage"):
-            try:
-                if int(stats.get(field, 0)) < 1:
-                    errors.append(f"stats.{field}: целое число от 1")
-            except (TypeError, ValueError):
-                errors.append(f"stats.{field}: целое число от 1")
+        stats = {
+            "hull": _int("hull", 10, 1, 1000000),
+            "damage": _int("damage", 5, 1, 1000000),
+            "xp": _int("xp", 0, 0, 1000000),
+        }
         reputation = _json("reputation", {}, dict)
         for code_, delta in reputation.items():
             try:

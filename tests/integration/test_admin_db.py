@@ -265,6 +265,48 @@ async def test_content_editor_ships(session, seeded):
 
 
 @requires_db
+async def test_content_editor_enemies(session, seeded):
+    """Тип контента «Враг»: числовые поля характеристик (здоровье/урон/опыт) вместо JSON-строки."""
+    owner, _, cm = await _admins(session)
+
+    catalog = await admin.list_content(session, cm)
+    assert catalog["enemys"]  # сидовые враги
+    seeded_enemy = catalog["enemys"][0]
+    assert "hull" in seeded_enemy and "damage" in seeded_enemy and "xp" in seeded_enemy
+    assert "stats" not in seeded_enemy  # заменено на плоские числовые поля
+
+    # создание с явными числовыми полями
+    enemy = await admin.create_content(session, owner, "enemy", {
+        "code": "test_raider", "name": "Тестовый рейдер", "category": "normal",
+        "faction": "pirates", "hull": 45, "damage": 9, "xp": 20,
+    })
+    assert enemy["hull"] == 45 and enemy["damage"] == 9 and enemy["xp"] == 20
+    assert enemy["faction"] == "pirates"
+
+    # правка характеристик
+    updated = await admin.update_content(session, owner, "enemy", "test_raider", {
+        "name": "Рейдер v2", "category": "dangerous", "faction": "",
+        "hull": 60, "damage": 14, "xp": 35,
+    })
+    assert updated["hull"] == 60 and updated["damage"] == 14 and updated["xp"] == 35
+    assert updated["faction"] == ""
+
+    # валидация: здоровье и урон должны быть целыми числами от 1
+    with pytest.raises(DomainError) as exc_info:
+        await admin.create_content(session, owner, "enemy", {
+            "code": "bad_enemy", "name": "X", "hull": 0, "damage": 5,
+        })
+    assert "hull" in exc_info.value.message
+    with pytest.raises(DomainError):
+        await admin.update_content(session, owner, "enemy", "test_raider", {
+            "name": "X", "hull": 10, "damage": 0,
+        })
+
+    result = await admin.delete_content(session, owner, "enemy", "test_raider")
+    assert result["mode"] == "hard"
+
+
+@requires_db
 async def test_admin_faction_editor(session, seeded):
     """Редактор фракций: создание нейтральной, правка, удаление; занятая — защищена."""
     owner, _, cm = await _admins(session)

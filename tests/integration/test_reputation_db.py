@@ -227,7 +227,7 @@ async def test_admin_enemy_editor(session, seeded):
     created = await admin.create_content(session, owner, "enemy", {
         "code": "test_marauder", "name": "Тестовый мародёр", "category": "dangerous",
         "faction": "red_syndicate",
-        "stats": {"hull": 60, "damage": 10, "xp": 25},
+        "hull": 60, "damage": 10, "xp": 25,
         "reputation": {"red_syndicate": -40},
     })
     assert created["faction"] == "red_syndicate"
@@ -235,15 +235,15 @@ async def test_admin_enemy_editor(session, seeded):
 
     updated = await admin.update_content(session, owner, "enemy", "test_marauder", {
         "name": "Мародёр v2", "category": "elite", "faction": "pirates",
-        "stats": {"hull": 80, "damage": 12, "xp": 30},
+        "hull": 80, "damage": 12, "xp": 30,
         "reputation": {"pirates": -60},
     })
     assert updated["category"] == "elite" and updated["faction"] == "pirates"
 
     # валидация: кривая категория и stats без hull
     for bad in (
-        {"name": "X", "category": "godlike", "stats": {"hull": 1, "damage": 1}},
-        {"name": "X", "category": "normal", "stats": {"damage": 1}},
+        {"name": "X", "category": "godlike", "hull": 1, "damage": 1},
+        {"name": "X", "category": "normal", "hull": 0, "damage": 1},
     ):
         with pytest.raises(DomainError):
             await admin.create_content(session, owner, "enemy", {"code": "bad_e", **bad})
