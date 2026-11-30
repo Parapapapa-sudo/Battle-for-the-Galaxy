@@ -223,7 +223,7 @@ async function walletBar() {
   const me = await loadMe();
   return `<div class="walletbar">
     <span>Эоны: ${me.eon} 💎</span><span>Кванты: ${me.quant} 🪙</span>
-    <button class="btn ghost" style="padding:4px 10px;margin:0;width:auto;font-size:12px" onclick="openExchange()">⇄ Обменять</button>
+    <button class="btn ghost" style="padding:4px 10px;margin:0;width:auto;font-size:12px" onclick="openExchange()">⇄ Обмен</button>
   </div>`;
 }
 function row(k, v) { return `<div class="row"><span>${k}</span><span>${v}</span></div>`; }
@@ -265,7 +265,7 @@ async function viewExchange() {
     </div>
     <input id="exAmount" type="number" min="1" step="1" placeholder="Кол-во Эонов"
       style="width:100%;padding:10px;border-radius:8px;border:1px solid #35406e;background:#131a38;color:#e7ecf5;margin-top:8px">
-    <div class="note">Цена за 1 Эон: ${price} Квантов. Спред и дрейф курса настраиваются в админ-панели.</div>
+    <div class="note">Цена за 1 Эон: ${price} Квантов.</div>
     <button class="btn" onclick="doExchange()">${EXCHANGE_SIDE === 'buy' ? 'Купить' : 'Продать'}</button>
   </div>`;
   return html;
