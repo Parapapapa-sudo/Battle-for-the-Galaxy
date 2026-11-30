@@ -252,7 +252,51 @@ async def shop(character: Character = Depends(current_character)) -> dict[str, A
                 }
                 for o in offers
             ]
+
         }
+
+
+@router.get("/exchange")
+async def exchange_info(character: Character = Depends(current_character)) -> dict[str, Any]:
+    """Котировка мгновенного обмена Эонов/Квантов + дасборд курса за 24ч."""
+    from app import economy, market
+
+    async with session_factory() as session, transactional(session):
+        quote = await market.exchange_quote(session)
+        history = await market.exchange_rate_history(session, hours=24)
+        eon_wallet = await economy.get_wallet(session, character.id, economy.EON)
+        quant_wallet = await economy.get_wallet(session, character.id, economy.QUANT)
+        return {
+            "eon": eon_wallet.balance,
+            "quant": quant_wallet.balance,
+            "reference_price_quant": quote["reference_price_quant"],
+            "buy_price_quant": quote["buy_price_quant"],
+            "sell_price_quant": quote["sell_price_quant"],
+            "history_24h": history,
+        }
+
+
+@router.post("/exchange/swap")
+async def exchange_swap(
+    body: dict[str, Any], character: Character = Depends(current_character)
+) -> dict[str, Any]:
+    """Исполнение мгновенного обмена: {"side": "buy"|"sell", "amount": int} (в Эонах)."""
+    from app import market
+    from core.errors import DomainError
+
+    side = str(body.get("side", "")).strip()
+    try:
+        amount = int(body.get("amount", 0))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="amount должен быть числом") from exc
+    async with session_factory() as session, transactional(session):
+        character = await session.get(Character, character.id)  # type: ignore[assignment]
+        assert character is not None
+        try:
+            result = await market.exchange_eon(session, character, side=side, amount=amount)
+        except DomainError as exc:
+            raise HTTPException(status_code=400, detail=exc.message) from exc
+        return result
 
 
 @router.get("/recipes")

@@ -704,6 +704,22 @@ class EonMarketOrder(Base, TimestampMixin):
     )  # open|partial|matched|cancelled
 
 
+class EonRateHistory(Base, TimestampMixin):
+    """История курса внутреннего обмена Эонов/Квантов (для дашборда за 24 часа).
+
+    Точка пишется при каждой сделке мгновенного обмена (exchange_eon), side —
+    направление сделки (buy|sell Эонов пользователем), rate_quant — курс ДО
+    применения спреда (market.reference_price_quant на момент сделки).
+    """
+
+    __tablename__ = "eon_rate_history"
+    __table_args__ = (Index("ix_eon_rate_history_created", "created_at"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=new_uuid)
+    rate_quant: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    side: Mapped[str] = mapped_column(String(8), nullable=False)  # buy|sell
+
+
 class ShopOffer(Base):
     __tablename__ = "shop_offers"
 
@@ -933,6 +949,7 @@ __all__ = [
     "EffectTemplate",
     "CraftJob",
     "EonMarketOrder",
+    "EonRateHistory",
     "FactionEvent",
     "FactionEventParticipant",
     "Purchase",

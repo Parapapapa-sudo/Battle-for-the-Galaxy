@@ -221,10 +221,66 @@ function goShipTab(tab) { SHIP_TAB = tab; TOAST = ""; render(); }
 function toast() { return TOAST ? `<div class="toast">${TOAST}</div>` : ""; }
 async function walletBar() {
   const me = await loadMe();
-  return `<div class="walletbar"><span>Эоны: ${me.eon} 💎</span><span>Кванты: ${me.quant} 🪙</span></div>`;
+  return `<div class="walletbar">
+    <span>Эоны: ${me.eon} 💎</span><span>Кванты: ${me.quant} 🪙</span>
+    <button class="btn ghost" style="padding:4px 10px;margin:0;width:auto;font-size:12px" onclick="openExchange()">⇄ Обменять</button>
+  </div>`;
 }
 function row(k, v) { return `<div class="row"><span>${k}</span><span>${v}</span></div>`; }
 function card(title, html) { return `<div class="card"><h2>${title}</h2>${html}</div>`; }
+
+// --- Обмен Эонов/Квантов (аукцион/обмен) -----------------------------------------
+let EXCHANGE_SIDE = "buy";
+function sparkline(history) {
+  if (!history || history.length < 2) return `<div class="note">Сделок за 24ч пока не было 2 и более — движение курса появится здесь со второй сделкой.</div>`;
+  const rates = history.map(h => h.rate_quant);
+  const min = Math.min(...rates), max = Math.max(...rates);
+  const span = Math.max(1, max - min);
+  const w = 300, h = 60, step = w / (rates.length - 1);
+  const pts = rates.map((r, i) => `${(i * step).toFixed(1)},${(h - ((r - min) / span) * h).toFixed(1)}`).join(" ");
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="60" preserveAspectRatio="none">
+    <polyline points="${pts}" fill="none" stroke="#4d7cff" stroke-width="2"/>
+  </svg>
+  <div class="row"><span>мин. ${min}</span><span>макс. ${max}</span></div>`;
+}
+async function openExchange() {
+  SECTION = "exchange";
+  TOAST = "";
+  render();
+}
+async function viewExchange() {
+  const ex = await api("/api/exchange");
+  const price = EXCHANGE_SIDE === "buy" ? ex.buy_price_quant : ex.sell_price_quant;
+  let html = `<button class="back" onclick="go('ship')">← Назад</button>` + toast();
+  html += card("⇄ Обмен Эонов / Квантов",
+    row("Доступно", `💎 ${ex.eon} · 🪙 ${ex.quant}`) +
+    row("Ориентир курса", `${ex.reference_price_quant} 🪙 за 1 💎`) +
+    row("Покупка Эона (+5%)", `${ex.buy_price_quant} 🪙`) +
+    row("Продажа Эона (−5%)", `${ex.sell_price_quant} 🪙`));
+  html += card("📊 Движение курса за 24 часа", sparkline(ex.history_24h));
+  html += `<div class="card">
+    <div class="subtabs">
+      <button class="${EXCHANGE_SIDE === 'buy' ? 'active' : ''}" onclick="setExchangeSide('buy')">Купить Эоны</button>
+      <button class="${EXCHANGE_SIDE === 'sell' ? 'active' : ''}" onclick="setExchangeSide('sell')">Продать Эоны</button>
+    </div>
+    <input id="exAmount" type="number" min="1" step="1" placeholder="Кол-во Эонов"
+      style="width:100%;padding:10px;border-radius:8px;border:1px solid #35406e;background:#131a38;color:#e7ecf5;margin-top:8px">
+    <div class="note">Цена за 1 Эон: ${price} Квантов. Спред и дрейф курса настраиваются в админ-панели.</div>
+    <button class="btn" onclick="doExchange()">${EXCHANGE_SIDE === 'buy' ? 'Купить' : 'Продать'}</button>
+  </div>`;
+  return html;
+}
+function setExchangeSide(side) { EXCHANGE_SIDE = side; TOAST = ""; render(); }
+async function doExchange() {
+  const amount = parseInt(document.getElementById("exAmount").value, 10);
+  if (!amount || amount <= 0) { TOAST = "Укажите количество Эонов."; render(); return; }
+  try {
+    const r = await api("/api/exchange/swap", { method: "POST", body: JSON.stringify({ side: EXCHANGE_SIDE, amount }) });
+    TOAST = `Успешно: ${r.side === 'buy' ? 'куплено' : 'продано'} ${r.amount_eon} Эонов по ${r.price_quant} за штуку (всего ${r.total_quant} Квантов).`;
+  } catch (e) { TOAST = "Ошибка: " + e.message; }
+  ME = null;
+  render();
+}
 
 // --- Корабль: общая информация -------------------------------------------------
 async function viewShipInfo() {
@@ -471,6 +527,7 @@ async function render() {
     } else if (SECTION === "craft") html += await viewCraft();
     else if (SECTION === "shop") html += await viewShop();
     else if (SECTION === "journal") html += await viewJournal();
+    else if (SECTION === "exchange") html += await viewExchange();
     else html += await viewStats();
     $c().innerHTML = html;
   } catch (e) {

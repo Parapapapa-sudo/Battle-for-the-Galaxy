@@ -943,6 +943,8 @@ CONFIG_SECTIONS: dict[str, tuple[str, list[tuple[str, str, str, int | None, int 
         ("market.max_deviation_pct", "Макс. отклонение цены ордера, %", "int", 0, 100),
         ("market.order_min_eon", "Минимальный ордер, Эонов", "int", 1, 1000000),
         ("market.order_max_eon", "Максимальный ордер, Эонов", "int", 1, 1000000),
+        ("market.exchange_spread_pct", "Спред мгновенного обмена, %", "int", 0, 100),
+        ("market.exchange_drift_pct", "Дрейф курса за сделку, % от базовой цены", "int", 0, 100),
         ("auction.commission_pct", "Комиссия аукциона, %", "int", 0, 100),
         ("auction.duration_sec", "Длительность лота, сек", "int", 60, 604800),
         ("auction.max_lots", "Макс. лотов у игрока", "int", 1, 100),

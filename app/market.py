@@ -5,6 +5,15 @@
   отмена без ставок → возврат предмета через 20 минут; установленный модуль требует снятия;
 - ставки резервируют Кванты; перебитая ставка возвращается;
 - рынок Эонов: ордерная книга, сведение worker'ом, защита отклонением курса от ориентира;
+- мгновенный обмен (Mini App, кнопка «Обменять»): курс = market.reference_price_quant
+  (общий ориентир с ордерной книгой) ± спред market.exchange_spread_pct (по умолчанию 5%:
+  покупка Эонов дороже рынка, продажа дешевле); каждая сделка двигает reference_price_quant
+  на market.exchange_drift_pct (по умолчанию 1%) от ЗАФИКСИРОВАННОГО анкора
+  market.exchange_base_price_quant (не от текущего курса — иначе шаг дрейфа сам бы
+  экспоненциально рос/падал при серии сделок в одну сторону, что не было целью ТЗ);
+  анкор фиксируется равным текущему ориентиру при первой сделке, если не задан.
+  Денежные операции — только через app.economy (ledger); история курса — eon_rate_history
+  (дашборд 24ч в Mini App);
 - подписка 7/30 дней за Эоны: +50% инвентаря, +слот крафта; бонусы снимаются по истечении;
 - платежи: webhook идемпотентен по (provider, provider_payment_id) — ТЗ.
 """
@@ -16,12 +25,13 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import characters, economy, stores
-from app.models import Timer
+from app.models import ConfigParam, Timer
 from app.models_game import (
     AuctionBid,
     AuctionLot,
     Character,
     EonMarketOrder,
+    EonRateHistory,
     ItemTemplate,
     Purchase,
     ShopOffer,
@@ -385,6 +395,106 @@ async def cancel_eon_order(session: AsyncSession, character: Character, order_id
             await session.flush()
             return
     raise DomainError("no_order", f"Нет открытого ордера «{order_id}».")
+
+
+# --- мгновенный обмен (Mini App, кнопка «Обменять») -------------------------------
+
+
+async def _set_param(session: AsyncSession, key: str, value: Any) -> None:
+    """Внутренняя запись config_params (не через admin.set_config — нет AdminUser)."""
+    param = await session.get(ConfigParam, key)
+    if param is None:
+        session.add(ConfigParam(key=key, value=value, updated_by="market.exchange"))
+    else:
+        param.value = value
+        param.updated_by = "market.exchange"
+        param.version += 1
+
+
+async def _exchange_base_price(session: AsyncSession, reference: int) -> int:
+    """Анкор для шага дрейфа курса; фиксируется равным текущему ориентиру при первом обращении."""
+    base = await stores.get_param(session, "market.exchange_base_price_quant", None)
+    if base is None:
+        await _set_param(session, "market.exchange_base_price_quant", reference)
+        return reference
+    return int(base)
+
+
+async def exchange_quote(session: AsyncSession) -> dict[str, int]:
+    """Текущие цены мгновенного обмена: курс ориентира, цена покупки/продажи Эонов."""
+    reference = int(await stores.get_param(session, "market.reference_price_quant", 1000))
+    spread_pct = int(await stores.get_param(session, "market.exchange_spread_pct", 5))
+    buy_price = reference * (100 + spread_pct) // 100  # покупка Эонов дороже рынка
+    sell_price = reference * (100 - spread_pct) // 100  # продажа Эонов дешевле рынка
+    return {
+        "reference_price_quant": reference,
+        "buy_price_quant": max(1, buy_price),
+        "sell_price_quant": max(1, sell_price),
+    }
+
+
+async def exchange_eon(
+    session: AsyncSession, character: Character, *, side: str, amount: int
+) -> dict[str, Any]:
+    """Мгновенный обмен Эонов↔Кванты по курсу со спредом (минуя ордерную книгу).
+
+    side="buy" — персонаж покупает Эоны за Кванты (платит buy_price_quant за Эон);
+    side="sell" — персонаж продаёт Эоны за Кванты (получает sell_price_quant за Эон).
+    После сделки ориентир курса (market.reference_price_quant) двигается на
+    exchange_drift_pct от зафиксированного анкора: buy — вверх, sell — вниз.
+    """
+    if side not in ("buy", "sell"):
+        raise DomainError("bad_side", "Сторона: buy | sell.")
+    if amount <= 0:
+        raise DomainError("bad_amount", "Количество Эонов должно быть положительным.")
+    min_e = int(await stores.get_param(session, "market.order_min_eon", 1))
+    max_e = int(await stores.get_param(session, "market.order_max_eon", 1000))
+    if not min_e <= amount <= max_e:
+        raise DomainError("bad_amount", f"Размер обмена вне лимита ({min_e}..{max_e} Эонов).")
+
+    quote = await exchange_quote(session)
+    reference = quote["reference_price_quant"]
+    price = quote["buy_price_quant"] if side == "buy" else quote["sell_price_quant"]
+    quant_total = amount * price
+
+    if side == "buy":
+        await economy.debit(session, character, economy.QUANT, quant_total, reason="exchange_buy_eon")
+        await economy.credit(session, character, economy.EON, amount, reason="exchange_buy_eon")
+    else:
+        await economy.debit(session, character, economy.EON, amount, reason="exchange_sell_eon")
+        await economy.credit(session, character, economy.QUANT, quant_total, reason="exchange_sell_eon")
+
+    base_price = await _exchange_base_price(session, reference)
+    drift_pct = int(await stores.get_param(session, "market.exchange_drift_pct", 1))
+    step = max(1, base_price * drift_pct // 100)
+    new_reference = reference + step if side == "buy" else max(1, reference - step)
+    await _set_param(session, "market.reference_price_quant", new_reference)
+
+    session.add(EonRateHistory(rate_quant=new_reference, side=side))
+    await session.flush()
+    return {
+        "side": side,
+        "amount_eon": amount,
+        "price_quant": price,
+        "total_quant": quant_total,
+        "new_reference_price_quant": new_reference,
+    }
+
+
+async def exchange_rate_history(session: AsyncSession, hours: int = 24) -> list[dict[str, Any]]:
+    """История точек курса за последние `hours` часов — для дашборда Mini App."""
+    since = datetime.now(UTC) - timedelta(hours=hours)
+    rows = (
+        await session.scalars(
+            sa.select(EonRateHistory)
+            .where(EonRateHistory.created_at >= since)
+            .order_by(EonRateHistory.created_at.asc())
+        )
+    ).all()
+    return [
+        {"at": row.created_at.isoformat(), "rate_quant": row.rate_quant, "side": row.side}
+        for row in rows
+    ]
 
 
 # --- магазин и подписки ------------------------------------------------------------

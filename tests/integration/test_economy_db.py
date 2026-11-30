@@ -253,6 +253,79 @@ async def test_eon_market_settlement(session, seeded):
 
 
 @requires_db
+async def test_exchange_quote_spread(session, seeded):
+    """Котировка мгновенного обмена: покупка +5%, продажа −5% от ориентира."""
+    quote = await market.exchange_quote(session)
+    reference = quote["reference_price_quant"]
+    assert quote["buy_price_quant"] == reference * 105 // 100
+    assert quote["sell_price_quant"] == reference * 95 // 100
+
+
+@requires_db
+async def test_exchange_buy_sell_moves_rate_and_history(session, seeded):
+    """Покупка Эона списывает Кванты по цене со спредом, двигает курс вверх и пишет историю."""
+    character = await _character(session, seeded)
+    await economy.credit(session, character, economy.QUANT, 1_000_000, reason="mint")
+
+    quote_before = await market.exchange_quote(session)
+    reference_before = quote_before["reference_price_quant"]
+    buy_price = quote_before["buy_price_quant"]
+
+    result = await market.exchange_eon(session, character, side="buy", amount=10)
+    assert result["side"] == "buy"
+    assert result["price_quant"] == buy_price
+    assert result["total_quant"] == buy_price * 10
+
+    eon_balance, _ = await _balance(session, character, economy.EON)
+    quant_balance, _ = await _balance(session, character, economy.QUANT)
+    assert eon_balance == 10
+    assert quant_balance == 1_000_000 - buy_price * 10
+
+    # курс двинулся вверх на 1% от базовой цены (анкор = референс до сделки)
+    expected_step = max(1, reference_before * 1 // 100)
+    quote_after = await market.exchange_quote(session)
+    assert quote_after["reference_price_quant"] == reference_before + expected_step
+
+    history = await market.exchange_rate_history(session, hours=24)
+    assert len(history) == 1
+    assert history[0]["side"] == "buy"
+    assert history[0]["rate_quant"] == quote_after["reference_price_quant"]
+
+    # вторая сделка (продажа) двигает курс вниз, от того же зафиксированного анкора
+    sell_result = await market.exchange_eon(session, character, side="sell", amount=5)
+    assert sell_result["side"] == "sell"
+    quote_after_sell = await market.exchange_quote(session)
+    assert quote_after_sell["reference_price_quant"] == (
+        reference_before + expected_step - expected_step
+    )
+
+    eon_balance_2, _ = await _balance(session, character, economy.EON)
+    assert eon_balance_2 == 5
+
+    history2 = await market.exchange_rate_history(session, hours=24)
+    assert len(history2) == 2
+    assert history2[1]["side"] == "sell"
+
+
+@requires_db
+async def test_exchange_bad_input(session, seeded):
+    character = await _character(session, seeded)
+    await economy.credit(session, character, economy.QUANT, 1000, reason="mint")
+
+    with pytest.raises(DomainError) as exc_info:
+        await market.exchange_eon(session, character, side="swap", amount=1)
+    assert exc_info.value.code == "bad_side"
+
+    with pytest.raises(DomainError) as exc_info:
+        await market.exchange_eon(session, character, side="buy", amount=0)
+    assert exc_info.value.code == "bad_amount"
+
+    with pytest.raises(DomainError) as exc_info:
+        await market.exchange_eon(session, character, side="sell", amount=5)
+    assert exc_info.value.code == "insufficient_funds"  # нет Эонов
+
+
+@requires_db
 async def test_subscription_buy_and_expiry(session, seeded):
     character = await _character(session, seeded)
     await economy.credit(session, character, economy.EON, 500, reason="mint")
