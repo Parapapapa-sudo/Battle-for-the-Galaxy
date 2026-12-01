@@ -1279,6 +1279,7 @@ CONFIG_SECTIONS: dict[str, tuple[str, list[tuple[str, str, str, int | None, int 
         ("expedition.trader_chance_pct", "Шанс торговца нейтральной фракции, %", "int", 0, 100),
         ("danger.low_max", "Опасность «низкая»: до", "int", 1, 10),
         ("danger.high_min", "Опасность «высокая»: от", "int", 1, 10),
+        ("expedition.elite_unlock_wins", "Побед до элитных событий", "int", 0, 1000),
     ]),
     "reputation": ("Репутация и фракции", [
         ("reputation.start_value", "Стартовая репутация со своей фракцией", "int", -100000, 100000),
@@ -1298,6 +1299,8 @@ CONFIG_SECTIONS: dict[str, tuple[str, list[tuple[str, str, str, int | None, int 
     "workshop": ("Мастерская", [
         ("workshop.refuel_price_quant", "Цена заправки, Квантов", "int", 0, 1000000),
         ("workshop.refuel_cooldown_sec", "Кулдаун заправки, сек (подписка ÷2)", "int", 0, 604800),
+        ("repair.quant_per_hull", "Ремонт: Квантов за 1 прочности", "int", 0, 100000),
+        ("repair.quant_per_malfunction", "Ремонт: Квантов за 1 поломку", "int", 0, 1000000),
     ]),
     "combat": ("Бой", [
         ("combat.retreat_chance_pct", "Шанс отступления, %", "int", 0, 100),

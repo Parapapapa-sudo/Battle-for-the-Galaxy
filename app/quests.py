@@ -27,8 +27,14 @@ from core.errors import DomainError
 # --- цепочка заданий ---------------------------------------------------------------
 
 
-async def activate_first_quests(session: AsyncSession, character: Character) -> None:
-    """Обучение: первое задание цепочки становится ДОСТУПНЫМ (ждёт принятия)."""
+async def activate_first_quests(
+    session: AsyncSession, character: Character
+) -> QuestTemplate | None:
+    """Обучение: первое задание цепочки сразу АКТИВИРУЕТСЯ и отслеживается.
+
+    Игрок не должен догадываться, что задание нужно принять: новый капитан
+    выходит в первый вылет с уже принятым обучающим заданием.
+    """
     quest = await session.scalar(
         sa.select(QuestTemplate)
         .where(
@@ -43,9 +49,21 @@ async def activate_first_quests(session: AsyncSession, character: Character) -> 
         .limit(1)
     )
     if quest is None:
-        return
-    session.add(CharacterQuest(character_id=character.id, quest_id=quest.id, status="available"))
+        return None
+    existing = await session.scalar(
+        sa.select(CharacterQuest).where(
+            CharacterQuest.character_id == character.id,
+            CharacterQuest.quest_id == quest.id,
+        )
+    )
+    if existing is None:
+        session.add(
+            CharacterQuest(character_id=character.id, quest_id=quest.id, status="active")
+        )
+    if character.tracked_quest is None:
+        character.tracked_quest = quest.code
     await session.flush()
+    return quest
 
 
 async def active_quests(session: AsyncSession, character: Character) -> list[tuple[CharacterQuest, QuestTemplate]]:
@@ -112,6 +130,10 @@ async def accept_quest(session: AsyncSession, character: Character, code: str) -
     quest_state, quest = row
     quest_state.status = "active"
     character.tracked_quest = quest.code
+    # Подсказка «примите следующее задание» больше не нужна — кнопка нажата.
+    state = dict(character.tutorial_state or {})
+    if state.pop("quest_accept_next", None) is not None:
+        character.tutorial_state = state
     await session.flush()
     return quest
 
@@ -283,6 +305,11 @@ async def _complete_quest(
             session.add(
                 CharacterQuest(character_id=character.id, quest_id=nxt.id, status="available")
             )
+            # Кнопка «Принять» видна сразу после возвращения в космопорт, даже
+            # если игрок ни разу не открывал список заданий.
+            state = dict(character.tutorial_state or {})
+            state["quest_accept_next"] = nxt.code
+            character.tutorial_state = state
             await stores.add_outbox(
                 session,
                 character_id=character.id,

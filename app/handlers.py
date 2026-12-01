@@ -888,8 +888,41 @@ async def cmd_refuel(session: AsyncSession, ctx: CommandContext, args: dict[str,
     character = await _load(session, ctx)
     lang = character.lang
     price = int(await stores.get_param(session, "workshop.refuel_price_quant", 500))
+    ship, _template = await characters.get_ship(session, character.id)
+    wallet = await economy.get_wallet(session, character.id, economy.QUANT)
+    emergency = ship.fuel <= 0 and wallet.balance < price
     fuel, capacity = await crafting.refuel(session, character)
-    return CommandResult(message=t("refuel_ok", lang, fuel=fuel, cap=capacity, price=price))
+    key = "refuel_emergency_ok" if emergency else "refuel_ok"
+    return CommandResult(message=t(key, lang, fuel=fuel, cap=capacity, price=price))
+
+
+async def cmd_repair(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
+    """Ремонт корабля в порту: ремкомплект (kit) или кванты (quant)."""
+    from app import repair as repair_app
+
+    character = await _load(session, ctx)
+    lang = character.lang
+    method = str(args.get("rest", "")).strip().lower()
+    if method in ("ремент", "ремонт", "kit", "комплект", "ремкомплект"):
+        method = "kit"
+    elif method in ("quant", "кванты", "квант"):
+        method = "quant"
+    elif not method:
+        # Без аргумента — сначала ремкомплект (бесплатно), затем кванты.
+        _inv, rows = await characters.list_inventory(session, character.id)
+        method = "kit" if any(r.code == "repair_kit" and r.qty > 0 for r in rows) else "quant"
+    result = await repair_app.repair_ship(session, character, method)
+    key = "repair_ok_kit" if method == "kit" else "repair_ok_quant"
+    return CommandResult(
+        message=t(
+            key,
+            lang,
+            hull=result["hull"],
+            cap=result["max_hull"],
+            mal=result["malfunctions"],
+            price=result["price"],
+        )
+    )
 
 
 async def cmd_patch(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
@@ -1104,6 +1137,8 @@ CHARACTER_COMMANDS: dict[str, Any] = {
     "page": cmd_page,
     "refuel": cmd_refuel,
     "заправиться": cmd_refuel,
+    "repair": cmd_repair,
+    "ремонт": cmd_repair,
     "go": cmd_go,
     "дальше": cmd_go,
     "choice": cmd_choice,

@@ -21,7 +21,9 @@ from app import characters, stores
 from app.locale import t
 from app.models import Timer
 from app.models_game import (
+    Battle,
     Character,
+    EnemyTemplate,
     EventTableEntry,
     EventTemplate,
     Expedition,
@@ -55,15 +57,92 @@ async def get_ship(session: AsyncSession, character_id: uuid.UUID) -> Ship:
     return ship
 
 
-async def _table_entries(session: AsyncSession) -> list[QueueEntry]:
+def _battle_enemy_codes(script: dict[str, Any] | None) -> set[str]:
+    """Коды врагов, которых может запустить событие (choices/variants → outcome.battle)."""
+    codes: set[str] = set()
+    if not script:
+        return codes
+
+    def from_outcome(outcome: dict[str, Any] | None) -> None:
+        if not isinstance(outcome, dict):
+            return
+        battle = outcome.get("battle")
+        if not isinstance(battle, dict):
+            return
+        if battle.get("enemy"):
+            codes.add(str(battle["enemy"]))
+        for code in battle.get("enemies") or []:
+            codes.add(str(code))
+
+    for choice in script.get("choices") or []:
+        from_outcome(choice.get("outcome"))
+        for variant in choice.get("variants") or []:
+            from_outcome(variant)
+    for variant in script.get("variants") or []:
+        from_outcome(variant)
+    return codes
+
+
+async def _table_entries(
+    session: AsyncSession, character: Character
+) -> list[QueueEntry]:
+    """Очередь событий с гейтингом ранней сложности.
+
+    Элитные/боссовые противники не попадают в очередь новичку: порог — число
+    побед (config expedition.elite_unlock_wins). Гейт только на выдачу событий;
+    прямой вызов боя (админ/тесты) не ограничивается.
+    """
     rows = (
         await session.execute(
-            sa.select(EventTemplate.code, EventTemplate.is_unique_per_expedition, EventTableEntry.weight)
+            sa.select(
+                EventTemplate.code,
+                EventTemplate.is_unique_per_expedition,
+                EventTableEntry.weight,
+                EventTemplate.script,
+            )
             .join(EventTableEntry, EventTableEntry.event_template_id == EventTemplate.id)
             .where(EventTemplate.status == "published")
             .order_by(EventTemplate.code)
         )
     ).all()
+    enemy_codes: set[str] = set()
+    for row in rows:
+        enemy_codes |= _battle_enemy_codes(row.script)
+    if enemy_codes:
+        categories = dict(
+            (
+                await session.execute(
+                    sa.select(EnemyTemplate.code, EnemyTemplate.category).where(
+                        EnemyTemplate.code.in_(list(enemy_codes))
+                    )
+                )
+            ).all()
+        )
+        gated = {
+            str(row.code)
+            for row in rows
+            if any(
+                categories.get(code) in ("elite", "boss")
+                for code in _battle_enemy_codes(row.script)
+            )
+        }
+        if gated:
+            threshold = int(
+                await stores.get_param(session, "expedition.elite_unlock_wins", 3)
+            )
+            wins = int(
+                await session.scalar(
+                    sa.select(sa.func.count())
+                    .select_from(Battle)
+                    .where(
+                        Battle.character_id == character.id,
+                        Battle.status == "won",
+                    )
+                )
+                or 0
+            )
+            if wins < threshold:
+                rows = [row for row in rows if str(row.code) not in gated]
     return [
         QueueEntry(code=r.code, weight=r.weight, is_unique=r.is_unique_per_expedition) for r in rows
     ]
@@ -84,7 +163,7 @@ async def launch_expedition(session: AsyncSession, character: Character) -> Expe
         raise DomainError("no_fuel", "Недостаточно топлива для старта.")
 
     queue_length = int(await stores.get_param(session, "expedition.queue_length", 10))
-    entries = await _table_entries(session)
+    entries = await _table_entries(session, character)
     if not entries:
         raise DomainError("content_error", "Таблицы событий пусты (контент не засеян).")
 
@@ -119,7 +198,10 @@ async def _current_offered_event(
 
 
 async def _extend_queue_if_needed(
-    session: AsyncSession, expedition: Expedition, rng: random.Random
+    session: AsyncSession,
+    character: Character,
+    expedition: Expedition,
+    rng: random.Random,
 ) -> None:
     """Экспедиции бесконечны по структуре (ТЗ): очередь пополняется при исчерпании.
 
@@ -128,7 +210,7 @@ async def _extend_queue_if_needed(
     if expedition.queue_pos < len(expedition.event_queue):
         return
     queue_length = int(await stores.get_param(session, "expedition.queue_length", 10))
-    entries = await _table_entries(session)
+    entries = await _table_entries(session, character)
     used_uniques = {
         code
         for code in expedition.event_queue
@@ -220,7 +302,7 @@ async def arrive_event(
     assert character is not None
     lang = character.lang
 
-    await _extend_queue_if_needed(session, expedition, rng)
+    await _extend_queue_if_needed(session, character, expedition, rng)
     code = expedition.event_queue[expedition.queue_pos]
     template = await session.scalar(sa.select(EventTemplate).where(EventTemplate.code == code))
     if template is None:

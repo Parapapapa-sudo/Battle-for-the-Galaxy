@@ -356,3 +356,30 @@ async def test_store_frees_slots_and_flushes_waiting(session, seeded):
     _, ship_after = await characters.list_inventory(session, character.id)
     nano_ship = sum(r.qty for r in ship_after if r.code == "nano_patch")
     assert nano_ship > 0  # освободилось место — waiting вернулась автоматически
+
+
+@requires_db
+async def test_refuel_emergency_free_when_tank_empty_and_broke(session, seeded):
+    """Защита от стартового тупика: пустой бак и 0 квантов → бесплатная заправка."""
+    from app import economy
+
+    character = await _character(session, seeded, fuel=0)
+    # даже активный кулдаун не должен запирать новичка без топлива и денег
+    character.last_refuel_at = datetime.now(UTC)
+    await session.flush()
+    assert (await economy.get_wallet(session, character.id, economy.QUANT)).balance == 0
+
+    fuel, cap = await crafting.refuel(session, character)
+    assert (fuel, cap) == (50, 50)
+    assert (await economy.get_wallet(session, character.id, economy.QUANT)).balance == 0
+
+    # при наличии квантов обычная платная заправка не меняется
+    await economy.credit(session, character, economy.QUANT, 1000, reason="test")
+    ship = await session.get(Ship, character.id)
+    assert ship is not None
+    ship.fuel = 0
+    character.last_refuel_at = None
+    await session.flush()
+    fuel, _ = await crafting.refuel(session, character)
+    assert fuel == 50
+    assert (await economy.get_wallet(session, character.id, economy.QUANT)).balance == 500

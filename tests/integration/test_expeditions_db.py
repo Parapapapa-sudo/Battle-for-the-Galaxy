@@ -471,3 +471,39 @@ async def test_go_blocked_when_hull_too_low(session, seeded):
     assert ship.current_hull == 100
     event = await _go(session, character, expedition, rng=random.Random(1))
     assert event is not None  # go снова работает
+
+
+@requires_db
+async def test_elite_events_gated_until_enough_wins(session, seeded):
+    """P0: элитный враг не выпадает новичку — порог побед (config)."""
+    from app.models_game import Battle, EnemyTemplate, EventTemplate
+
+    character = await _character(session, seeded, fuel=50)
+    entries = await expeditions._table_entries(session, character)
+    codes = {e.code for e in entries}
+    assert "pirate_ambush" in codes  # обычные бои доступны
+    assert "pirate_captain_hunt" not in codes  # 0 побед — элитный капитан закрыт
+
+    # прямой вызов боя не ограничен, поэтому фиксируем три победы в журнале боёв
+    enemy = await session.scalar(
+        sa.select(EnemyTemplate).where(EnemyTemplate.code == "pirate_scout")
+    )
+    event_template = await session.scalar(
+        sa.select(EventTemplate).where(EventTemplate.code == "pirate_captain_hunt")
+    )
+    assert enemy is not None and event_template is not None
+    for _ in range(3):
+        session.add(
+            Battle(
+                character_id=character.id,
+                enemy_template_id=enemy.id,
+                enemy_snapshot={"code": enemy.code},
+                player_snapshot={"attack": 5},
+                state={"enemy_hull": 0},
+                status="won",
+            )
+        )
+    await session.flush()
+
+    entries = await expeditions._table_entries(session, character)
+    assert "pirate_captain_hunt" in {e.code for e in entries}

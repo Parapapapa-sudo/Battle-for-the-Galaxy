@@ -144,19 +144,68 @@ async def test_port_halls_navigation(session, seeded):
     assert kb is not None
     rows = [[b["action"]["label"] for b in row] for row in kb["buttons"]]
     assert rows[0] == ["📜 Задания", "🛒 Магазин"]
-    # до просмотра списка заданий кнопок «Принять» нет
+    # первое задание уже активно и отслеживается — «Принять» показывать нечего
     assert not any("Принять" in label for row in rows for label in row)
+    # но цепочка может сама предложить следующее задание: кнопка видна сразу,
+    # даже если игрок ещё не открывал список заданий
+    from app.models_game import CharacterQuest, QuestTemplate
+
+    template = await session.scalar(
+        sa.select(QuestTemplate).where(QuestTemplate.code == "tutorial_2")
+    )
+    assert template is not None
+    session.add(
+        CharacterQuest(character_id=character.id, quest_id=template.id, status="available")
+    )
+    character.tutorial_state = {
+        **(character.tutorial_state or {}),
+        "quest_accept_next": "tutorial_2",
+    }
+    await session.flush()
+    kb = await keyboard_for_character(session, character.id)
+    assert kb is not None
+    rows = [[b["action"]["label"] for b in row] for row in kb["buttons"]]
+    assert rows[1] == ["✅ Принять «Среди звёзд»"]
+
+    # после просмотра списка поведение прежнее
     character.tutorial_state = {**(character.tutorial_state or {}), "quests_viewed": True}
     await session.flush()
     kb = await keyboard_for_character(session, character.id)
     assert kb is not None
     rows = [[b["action"]["label"] for b in row] for row in kb["buttons"]]
-    assert rows[1] == ["✅ Принять «Первый вылет»"]
+    assert rows[1] == ["✅ Принять «Среди звёзд»"]
     # покупки — в мини-аппе: кнопок «Купить» в чате нет, «Магазин» открывает мини-апп
     assert not any(label.startswith("Купить: ") for row in rows for label in row)
     shop_action = kb["buttons"][0][1]["action"]
     assert shop_action.get("type") == "open_app" and shop_action.get("hash") == "shop"
     assert rows[-1] == ["🏢 В основной зал"]
+
+
+@requires_db
+async def test_next_quest_accept_button_in_main_hall(session, seeded):
+    """После экспедиции «Принять» доступно сразу в основном зале (без Штаба)."""
+    from app.models_game import CharacterQuest, QuestTemplate
+
+    character = await _character(session, seeded)
+    template = await session.scalar(
+        sa.select(QuestTemplate).where(QuestTemplate.code == "tutorial_2")
+    )
+    assert template is not None
+    session.add(
+        CharacterQuest(character_id=character.id, quest_id=template.id, status="available")
+    )
+    character.tutorial_state = {**(character.tutorial_state or {}), "quest_accept_next": "tutorial_2"}
+    await session.flush()
+
+    kb = await keyboard_for_character(session, character.id)
+    assert kb is not None
+    rows = [[b["action"]["label"] for b in row] for row in kb["buttons"]]
+    assert rows == [
+        ["🚀 Экспедиция"],
+        ["🔧 Мастерская", "🎖 Штаб"],
+        ["✅ Принять «Среди звёзд»"],
+        ["🚀 Осмотреть корабль"],
+    ]
 
 
 @requires_db

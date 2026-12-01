@@ -162,6 +162,9 @@ async def keyboard_for_character(
             ]
         else:  # без мини-аппа — прежние текстовые экраны
             ws_rows = [["refuel"], ["mods", "recipes"], ["inv"]]
+        repair_rows = await _repair_rows(session, character, lang)
+        if repair_rows:
+            ws_rows[1:1] = repair_rows
         ws_rows += transfer_rows
         ws_rows.append([("hall main", t("kb_hall_main", lang))])
         return vk_keyboard(ws_rows, lang)
@@ -184,8 +187,9 @@ async def keyboard_for_character(
         for _state, quest in await quests_mod.active_quests(session, character):
             if quest.code != character.tracked_quest:
                 pool.append([(f"track {quest.code}", t("kb_track_quest", lang, name=quest.name))])
-        # кнопки заданий — только после того, как игрок открыл список («Задания»)
-        if not (character.tutorial_state or {}).get("quests_viewed"):
+        # кнопки заданий — после того, как игрок открыл список («Задания»),
+        # либо сразу, если цепочка сама предложила следующее задание
+        if not _quest_buttons_visible(character):
             pool = [row for row in pool if not row[0][0].startswith(("accept ", "track "))]
         page_rows, page, total = _paginate(pool, character.hall_page)
         hq_rows += transfer_rows + page_rows
@@ -199,6 +203,13 @@ async def keyboard_for_character(
         ["launch"],
         [("hall workshop", t("kb_workshop", lang)), ("hall hq", t("kb_hq", lang))],
     ]
+    # Следующее обучающее задание уже доступно — кнопка «Принять» прямо в
+    # основном зале, чтобы после возвращения из экспедиции не искать Штаб.
+    if (character.tutorial_state or {}).get("quest_accept_next"):
+        from app import quests as quests_mod
+
+        for _state, quest in (await quests_mod.available_quests(session, character))[:2]:
+            main_rows.append([(f"accept {quest.code}", t("kb_accept_quest", lang, name=quest.name))])
     # «Осмотреть корабль» — нижняя строка по центру (одна кнопка на всю ширину)
     inspect_btn: Any = (
         ("app:ship", t("kb_inspect_ship", lang))
@@ -213,6 +224,26 @@ async def keyboard_for_character(
 # Сколько «действующих» кнопок показываем на одной странице зала
 # (с навигацией, пейджером и «В основной зал» укладываемся в лимит VK — 10 рядов)
 PAGE_SIZE = 4
+
+
+def _quest_buttons_visible(character: Any) -> bool:
+    """Кнопки заданий скрыты до первого просмотра — кроме автоподсказки цепочки."""
+    state = character.tutorial_state or {}
+    return bool(state.get("quests_viewed") or state.get("quest_accept_next"))
+
+
+async def _repair_rows(
+    session: AsyncSession, character: Any, lang: str
+) -> list[list[Any]]:
+    """Кнопки ремонта в Мастерской — только если корабль действительно повреждён."""
+    from app import repair
+
+    if not await repair.needs_repair(session, character):
+        return []
+    return [
+        [("repair kit", t("kb_repair_kit", lang))],
+        [("repair quant", t("kb_repair_quant", lang))],
+    ]
 
 
 def _paginate(

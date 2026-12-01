@@ -60,8 +60,8 @@ RU: dict[str, str] = {
     "start_created": (
         "Персонаж «{name}» создан. Фракция: {faction}.\n\n"
         "Ты в космопорту. Первый шаг — нажми «Экспедиция», чтобы отправиться "
-        "в первый вылет: задания (зал «Штаб» → «Задания») будут подсказывать, "
-        "что делать дальше.\n"
+        "в первый вылет: первое обучающее задание уже принято и отслеживается — "
+        "его прогресс будет приходить в чат.\n"
         "Если пропали кнопки — напиши ui."
     ),
     # profile / inventory / ship
@@ -190,7 +190,8 @@ RU: dict[str, str] = {
     "quest_completed": "🏆 Задание «{name}» выполнено! Награды начислены.",
     "quest_new_available": (
         "📜 Доступно новое задание: «{name}».\n{description}\n"
-        "Примите его: Штаб → «Задания» → кнопка «Принять»."
+        "Примите его кнопкой «Принять»: она появится в основном зале и в Штабе, "
+        "как только вернётесь в космопорт."
     ),
     "obj_expedition_start": "вылетов в экспедицию",
     "obj_event_resolved": "событий разрешено",
@@ -218,6 +219,12 @@ RU: dict[str, str] = {
     "kb_refuel": "⛽ Заправиться",
     "kb_inspect_ship": "🚀 Осмотреть корабль",
     "refuel_ok": "⛽ Корабль заправлен: топливо {fuel}/{cap} (−{price} Квантов).",
+    "refuel_emergency_ok": (
+        "⛽ Аварийная заправка: топливо {fuel}/{cap}. Бак был пуст, а квантов не хватало — "
+        "на этот раз бесплатно."
+    ),
+    "kb_repair_kit": "🔧 Ремкомплект",
+    "kb_repair_quant": "🪙 Ремонт за кванты",
     "kb_track_quest": "👁 Отслеживать «{name}»",
     "hall_main": "🏢 Основной зал космопорта.",
     "hall_workshop": "🔧 Мастерская: модули, крафт, инвентарь и корабль.",
@@ -229,6 +236,14 @@ RU: dict[str, str] = {
     "patch_started": "🔧 Ремонт начался: прочность будет восстановлена через {delay}с.",
     "patch_done": "🔧 Корабль залатан: прочность {hull}/{cap}.",
     "patch_eta_line": "🔧 Идёт ремонт корабля — осталось {wait}с.",
+    "repair_ok_kit": (
+        "🔧 Ремкомплект использован: прочность {hull}/{cap}, поломок {mal}. "
+        "Максимум прочности восстановлен."
+    ),
+    "repair_ok_quant": (
+        "🔧 Ремонт в доке завершён: прочность {hull}/{cap}, поломок {mal} "
+        "(−{price} Квантов)."
+    ),
     # сводка состояния после события
     "status_title": "📊 Состояние корабля",
     "status_hull": "🛡 Прочность: {cur}/{max}",
@@ -338,7 +353,8 @@ EN: dict[str, str] = {
     "start_created": (
         "Character «{name}» created. Faction: {faction}.\n\n"
         "You are at the spaceport. First step — press «Expedition» to set off "
-        "on your first flight: quests (HQ hall → «Quests») will guide you further.\n"
+        "on your first flight: the first tutorial quest is already accepted and "
+        "tracked — its progress will arrive in chat.\n"
         "If buttons disappear — type ui."
     ),
     "profile": "👤 {name} — {faction}\n\n✨ XP pool: {xp}",
@@ -460,7 +476,8 @@ EN: dict[str, str] = {
     "quest_completed": "🏆 Quest «{name}» completed! Rewards granted.",
     "quest_new_available": (
         "📜 New quest available: «{name}».\n{description}\n"
-        "Accept it: HQ → «Quests» → «Accept» button."
+        "Accept it with the «Accept» button: it appears in the main hall and HQ "
+        "as soon as you return to the spaceport."
     ),
     "obj_expedition_start": "expeditions launched",
     "obj_event_resolved": "events resolved",
@@ -487,6 +504,12 @@ EN: dict[str, str] = {
     "kb_refuel": "⛽ Refuel",
     "kb_inspect_ship": "🚀 Inspect ship",
     "refuel_ok": "⛽ Ship refueled: fuel {fuel}/{cap} (−{price} Quants).",
+    "refuel_emergency_ok": (
+        "⛽ Emergency refuel: fuel {fuel}/{cap}. The tank was empty and you had too few "
+        "Quants — this one is free."
+    ),
+    "kb_repair_kit": "🔧 Repair kit",
+    "kb_repair_quant": "🪙 Repair for Quants",
     "kb_track_quest": "👁 Track «{name}»",
     "hall_main": "🏢 Spaceport main hall.",
     "hall_workshop": "🔧 Workshop: modules, crafting, inventory and ship.",
@@ -498,6 +521,14 @@ EN: dict[str, str] = {
     "patch_started": "🔧 Repairs started: hull will be restored in {delay}s.",
     "patch_done": "🔧 Ship patched: hull {hull}/{cap}.",
     "patch_eta_line": "🔧 Repairing the ship — {wait}s left.",
+    "repair_ok_kit": (
+        "🔧 Repair kit used: hull {hull}/{cap}, malfunctions {mal}. "
+        "Maximum hull restored."
+    ),
+    "repair_ok_quant": (
+        "🔧 Dock repair complete: hull {hull}/{cap}, malfunctions {mal} "
+        "(−{price} Quants)."
+    ),
     "status_title": "📊 Ship status",
     "status_hull": "🛡 Hull: {cur}/{max}",
     "status_malfunctions": "⚙️ Malfunctions: {n}",

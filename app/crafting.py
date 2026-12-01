@@ -117,11 +117,17 @@ async def refuel(session: AsyncSession, character: Character) -> tuple[int, int]
     if ship.fuel >= capacity:
         raise DomainError("fuel_full", "Бак уже полон — заправка не нужна.")
 
+    price = int(await stores.get_param(session, "workshop.refuel_price_quant", 500))
+    wallet = await economy.get_wallet(session, character.id, economy.QUANT)
+    # Защита от стартового тупика: пустой бак + нет квантов = аварийная
+    # бесплатная заправка (иначе новичок навсегда заперт в порту без топлива).
+    emergency = ship.fuel <= 0 and wallet.balance < price
+
     cooldown = int(await stores.get_param(session, "workshop.refuel_cooldown_sec", 7200))
     if await market.has_active_subscription(session, character):
         cooldown //= 2  # подписка: заправка вдвое чаще (ТЗ)
     now = datetime.now(UTC)
-    if character.last_refuel_at is not None:
+    if not emergency and character.last_refuel_at is not None:
         elapsed = (now - character.last_refuel_at).total_seconds()
         if elapsed < cooldown:
             wait_min = int((cooldown - elapsed) // 60) + 1
@@ -131,8 +137,8 @@ async def refuel(session: AsyncSession, character: Character) -> tuple[int, int]
                 details={"wait_sec": int(cooldown - elapsed)},
             )
 
-    price = int(await stores.get_param(session, "workshop.refuel_price_quant", 500))
-    await economy.debit(session, character, economy.QUANT, price, reason="refuel")
+    if not emergency:
+        await economy.debit(session, character, economy.QUANT, price, reason="refuel")
     ship.fuel = capacity
     character.last_refuel_at = now
     await session.flush()

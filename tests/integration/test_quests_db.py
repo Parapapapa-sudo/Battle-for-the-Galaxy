@@ -68,27 +68,18 @@ async def _go(
 
 
 @requires_db
-async def test_first_quest_available_at_creation(session, seeded):
-    """ТЗ: первое сюжетное задание обязательно — предлагается при создании,
-    игрок принимает его кнопкой (available → active, оно же отслеживается)."""
+async def test_first_quest_auto_active_and_tracked(session, seeded):
+    """ТЗ: первое сюжетное задание обязательно — активируется само при создании
+    и сразу отслеживается (игрок не должен догадываться о кнопке «Принять»)."""
     character = await _character(session, seeded)
-    assert await quests.active_quests(session, character) == []
-    available = await quests.available_quests(session, character)
-    assert available and available[0][1].code == "tutorial_1"
-
-    quest = await quests.accept_quest(session, character, "tutorial_1")
-    assert quest.code == "tutorial_1"
     active = await quests.active_quests(session, character)
     assert active and active[0][1].code == "tutorial_1"
     assert character.tracked_quest == "tutorial_1"
+    assert await quests.available_quests(session, character) == []
 
-    # повторное принятие невозможно
-    import pytest
-
-    from core.errors import DomainError
-
-    with pytest.raises(DomainError):
-        await quests.accept_quest(session, character, "tutorial_1")
+    # повторная активация идемпотентна — второй записи не появляется
+    await quests.activate_first_quests(session, character)
+    assert len(await quests.active_quests(session, character)) == 1
 
 
 @requires_db
@@ -96,12 +87,13 @@ async def test_tutorial_chain_progression(session, seeded, bus):
     """Цепочка: принятие → вылет → события → победа → крафт; награды атомарны."""
     character = await _character(session, seeded)
 
-    # шаг 1: принять первое задание и вылететь
-    await quests.accept_quest(session, character, "tutorial_1")
+    # шаг 1: первое задание уже активно (автоактивация) — вылететь
     expedition = await expeditions.launch_expedition(session, character)
     # tutorial_1 завершено; следующее — ДОСТУПНО, принимаем
     assert await quests.active_quests(session, character) == []
+    assert (character.tutorial_state or {}).get("quest_accept_next") == "tutorial_2"
     await quests.accept_quest(session, character, "tutorial_2")
+    assert (character.tutorial_state or {}).get("quest_accept_next") is None
     assert character.xp_pool >= 10
 
     # шаг 2: два разрешённых события (отклонения не считаются — считаем resolved)
@@ -227,8 +219,7 @@ async def test_quest_tracking_sends_progress_to_chat(session, seeded):
     from core.errors import DomainError
 
     character = await _character(session, seeded)
-    await quests.accept_quest(session, character, "tutorial_1")
-    expedition = await expeditions.launch_expedition(session, character)  # tutorial_1 выполнено
+    expedition = await expeditions.launch_expedition(session, character)  # tutorial_1 (авто) выполнено
     assert character.tracked_quest is None  # с завершением отслеживание снялось
     await quests.accept_quest(session, character, "tutorial_2")  # оно же отслеживается
 
@@ -291,7 +282,8 @@ async def test_faction_event_common_goal_and_contributions(session, seeded):
         assert participant is not None
         assert participant.rewards_granted
         balance, _ = await _balances(session, character)
-        assert balance == 500  # награда события (обучение не принималось — без его наград)
+        # 500 за событие + 200 за авто-принятое первое обучающее задание (вылет)
+        assert balance == 700
 
 
 async def _balances(session, character) -> tuple[int, int]:

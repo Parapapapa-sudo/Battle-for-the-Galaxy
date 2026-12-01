@@ -56,7 +56,8 @@ async def test_trader_offer_flow(session, seeded):
     line = await expeditions._trader_purchase(session, character, cheap["outcome"]["trader"])
     assert "Куплено" in line and "Нанопластырь" in line
     wallet = await economy.get_wallet(session, character.id, economy.QUANT)
-    assert wallet.balance == 500 - 150
+    # 500 кредита + 200 за авто-принятое первое задание (вылет) − 150 покупка
+    assert wallet.balance == 500 + 200 - 150
 
     # дорогой товар (превознесение) — отказ по репутации
     rare = next(c for c in choices if c["outcome"]["trader"]["min_rep"] == 50000)
@@ -203,10 +204,7 @@ async def test_faction_quest_offer_flow(session, seeded):
 @requires_db
 async def test_chain_quest_grants_own_faction_reputation(session, seeded):
     """Задания цепочки (Штаб) улучшают репутацию со своей фракцией (+250)."""
-    from app import quests as quests_mod
-
     character = await _character(session, seeded, faction="helion")
-    await quests_mod.accept_quest(session, character, "tutorial_1")
     ship = await session.get(Ship, character.id)
     assert ship is not None
     ship.fuel = 50
