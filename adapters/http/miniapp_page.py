@@ -111,7 +111,7 @@ main { padding: 14px; max-width: 640px; margin: 0 auto; }
 .iname { text-align: center; font-size: 18px; font-weight: 700; }
 .rarity { text-align: center; font-size: 12px; margin-bottom: 8px; }
 .rar-common { color: #8b96ad; } .rar-rare { color: #6db3ff; }
-.rar-epic { color: #c07aff; } .rar-unique { color: #ffd479; }
+.rar-epic { color: #c07aff; } .rar-legendary { color: #ff9d5c; } .rar-unique { color: #ffd479; }
 .desc { color: #aeb8d0; font-size: 13px; text-align: center; margin-bottom: 8px; }
 .chip { display: inline-block; background: #223; border: 1px solid #35406e; border-radius: 12px;
   font-size: 11px; padding: 2px 8px; margin: 2px; color: #cdd7ee; }
@@ -174,8 +174,8 @@ const SECTIONS = [
   ["stats", "📊", "Статистика"],
 ];
 const SHIP_TABS = [["info", "Общая информация"], ["inv", "Инвентарь"], ["equip", "Оснащение"]];
-const ICONS = { resource: "⛏️", consumable: "💊", module: "🔩", repair_kit: "🧰", special: "💎" };
-const RAR = { common: "обычный", rare: "редкий", epic: "эпический", unique: "уникальный" };
+const ICONS = { resource: "⛏️", consumable: "💊", module: "🔩", repair_kit: "🧰", special: "💎", component: "🧩" };
+const RAR = { common: "обычный", rare: "редкий", epic: "эпический", legendary: "легендарный", unique: "уникальный" };
 const VK_HASH = (location.hash || "").replace(/^#/, "") || new URLSearchParams(LP).get("vk_hash") || "";
 let SECTION = "ship", SHIP_TAB = "info", TOAST = "", ME = null;
 if (["craft", "shop", "journal", "stats"].includes(VK_HASH)) SECTION = VK_HASH;
@@ -418,6 +418,7 @@ async function viewCraft() {
     ["module", "🔩 Модули"],
     ["repair_kit", "🧰 Ремонт"],
     ["resource", "⛏️ Ресурсы"],
+    ["component", "🧩 Компоненты"],
     ["special", "💎 Особое"],
   ];
   const INSTANT = new Set(["consumable"]);

@@ -362,7 +362,7 @@ async def craft_done_handler(session: AsyncSession, payload: dict[str, Any]) -> 
         result_template = await session.scalar(
             sa.select(ItemTemplate).where(ItemTemplate.code == recipe.result_item_code)
         )
-        if result_template is not None and result_template.rarity in ("rare", "epic", "unique"):
+        if result_template is not None and result_template.rarity in ("rare", "epic", "legendary", "unique"):
             important.append(line)
         else:
             finished.append(line)

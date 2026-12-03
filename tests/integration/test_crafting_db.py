@@ -80,6 +80,44 @@ async def test_craft_missing_materials_nothing_consumed(session, seeded):
 
 
 @requires_db
+async def test_craft_materials_tiers_and_component_chain(session, seeded):
+    """Материалы: градация дропа по редкости; компоненты крафтятся из базовых."""
+    from app import crafting
+    from app.models_game import ItemTemplate
+
+    # легендарные — самый редкий дроп (1%), обычные заметно чаще
+    async def dw(code: str) -> int:
+        tpl = await session.scalar(sa.select(ItemTemplate).where(ItemTemplate.code == code))
+        assert tpl is not None
+        return int(tpl.drop_weight)
+
+    assert await dw("null_metal") == 1
+    assert await dw("trinium_ore") == 1  # «особенно триниевая» — редчайшая
+    assert await dw("durastal") > await dw("titanostal") > await dw("null_metal")
+    assert await dw("cobalt_ore") > await dw("osmium_ore")
+
+    # цепочка компонентов: руда+кристалл → микросхемы; микросхемы+… → процессор
+    character = await _character(session, seeded)
+    character.hall = "workshop"
+    await session.flush()
+    await characters.grant_items(session, character, code="cobalt_ore", qty=8, allow_loss=True)
+    await characters.grant_items(session, character, code="energy_crystal", qty=4, allow_loss=True)
+    await characters.grant_items(session, character, code="psi_crystal", qty=1, allow_loss=True)
+    await characters.grant_items(session, character, code="osmium_ore", qty=1, allow_loss=True)
+
+    job = await crafting.start_craft(session, character, "craft_microchips", qty=3)
+    assert job is not None  # компоненты — за время (не мгновенный крафт)
+    await _backdate_job(session, job)
+    await _run_due(session)
+    _, items = await characters.list_inventory(session, character.id)
+    chips = sum(r.qty for r in items if r.code == "microchips")
+    assert chips == 3
+
+    job = await crafting.start_craft(session, character, "craft_quantum_processor")
+    assert job is not None
+
+
+@requires_db
 async def test_refuel_price_cooldown_and_subscription(session, seeded):
     """Заправка: полный бак за 500 квантов, кулдаун 2ч; подписка делит его на 2."""
     from datetime import UTC, datetime, timedelta

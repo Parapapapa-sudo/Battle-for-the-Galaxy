@@ -380,7 +380,7 @@ async def set_content_status(
 
 # --- предметы (админ): справочник + редактор -----------------------------------------
 
-ITEM_RARITIES = ("common", "rare", "epic", "unique")
+ITEM_RARITIES = ("common", "rare", "epic", "legendary", "unique")
 DEFAULT_ITEM_CATEGORIES = ("resource", "consumable", "module", "repair_kit", "special")
 
 

@@ -104,7 +104,7 @@ async def test_item_editor_create_update_validate(session, seeded):
     for bad in (
         {"name": "", "category": "resource"},
         {"name": "X", "category": "resource", "drop_qty_min": 5, "drop_qty_max": 2},
-        {"name": "X", "category": "resource", "rarity": "legendary"},
+        {"name": "X", "category": "resource", "rarity": "mythic"},
         {"name": "X", "category": "resource", "drop_weight": 150},
     ):
         with pytest.raises(DomainError) as exc_info:
