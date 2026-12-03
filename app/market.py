@@ -132,8 +132,209 @@ async def create_lot(
     return lot
 
 
-async def list_lots(session: AsyncSession) -> list[AuctionLot]:
-    return list(
+# --- маркет с фикс-ценой (Mini App): книга лотов, выкуп, продажа --------------------
+
+
+async def create_market_lot(
+    session: AsyncSession, seller: Character, *, item_code: str, qty: int, unit_price: int
+) -> AuctionLot:
+    """Лот с фиксированной ценой за единицу (ТЗ: кнопка «Продать» в карточке)."""
+    if unit_price <= 0:
+        raise DomainError("bad_args", "Цена за единицу должна быть положительной.")
+    lot = await create_lot(
+        session, seller, item_code=item_code, qty=qty, min_price=unit_price * qty
+    )
+    lot.unit_price_quant = unit_price
+    await session.flush()
+    return lot
+
+
+async def market_book(
+    session: AsyncSession,
+    item_code: str,
+    *,
+    limit: int = 5,
+    exclude_seller: uuid.UUID | None = None,
+) -> list[dict[str, Any]]:
+    """Книга предложений: самые дешёвые фикс-лоты по предмету (ТЗ: 5 штук)."""
+    query = (
+        sa.select(AuctionLot)
+        .where(
+            AuctionLot.item_code == item_code,
+            AuctionLot.status == "active",
+            AuctionLot.unit_price_quant.is_not(None),
+        )
+        .order_by(AuctionLot.unit_price_quant.asc(), AuctionLot.created_at.asc())
+        .limit(limit)
+    )
+    lots = (await session.scalars(query)).all()
+    return [
+        {
+            "lot_id": str(lot.id),
+            "qty": lot.qty,
+            "unit_price": int(lot.unit_price_quant or 0),
+            "total": int(lot.unit_price_quant or 0) * lot.qty,
+            "own": exclude_seller is not None and lot.seller_id == exclude_seller,
+        }
+        for lot in lots
+    ]
+
+
+async def cheapest_unit_price(session: AsyncSession, item_code: str) -> int | None:
+    return await session.scalar(
+        sa.select(AuctionLot.unit_price_quant)
+        .where(
+            AuctionLot.item_code == item_code,
+            AuctionLot.status == "active",
+            AuctionLot.unit_price_quant.is_not(None),
+        )
+        .order_by(AuctionLot.unit_price_quant.asc())
+        .limit(1)
+    )
+
+
+async def _record_sale(lot: AuctionLot, qty: int, total: int) -> None:
+    lot.sold_qty += qty
+    lot.sold_price_total += total
+    lot.sold_at = datetime.now(UTC)
+
+
+async def _pay_seller(
+    session: AsyncSession, seller_id: uuid.UUID, gross: int, lot_id: str
+) -> None:
+    commission_pct = int(await stores.get_param(session, "auction.commission_pct", 1))
+    commission = gross * commission_pct // 100
+    seller = await session.get(Character, seller_id)
+    if seller is not None:
+        await economy.credit(
+            session, seller, economy.QUANT, gross - commission,
+            reason="auction_sale", ref_id=lot_id,
+        )
+
+
+async def _grant_market_items(
+    session: AsyncSession, buyer: Character, item_code: str, qty: int
+) -> None:
+    try:
+        await characters.grant_items(session, buyer, code=item_code, qty=qty, allow_loss=False)
+    except DomainError:
+        await characters.grant_items(
+            session, buyer, code=item_code, qty=qty, kind="waiting", allow_loss=True
+        )
+
+
+async def buy_lot_fixed(
+    session: AsyncSession, buyer: Character, lot_id: str
+) -> dict[str, Any]:
+    """Выкуп лота целиком по фикс-цене (ТЗ: «Купить лот» в книге предложений)."""
+    await _require_port(session, buyer)
+    lot = await _find_lot(session, lot_id)
+    if lot.unit_price_quant is None:
+        raise DomainError("not_market_lot", "Это лот со ставками — используйте ставки.")
+    if lot.seller_id == buyer.id:
+        raise DomainError("own_lot", "Нельзя купить свой лот.")
+    unit = int(lot.unit_price_quant)
+    total = unit * lot.qty
+    await economy.debit(session, buyer, economy.QUANT, total, reason="auction_buy", ref_id=str(lot.id))
+    await _pay_seller(session, lot.seller_id, total, str(lot.id))
+    await _grant_market_items(session, buyer, lot.item_code, lot.qty)
+    await _record_sale(lot, lot.qty, total)
+    lot.status = "sold"
+    await stores.cancel_timer(
+        session, timer_type="auction_expiry", payload_id_key="lot_id", payload_id=str(lot.id)
+    )
+    await stores.add_outbox(
+        session,
+        character_id=lot.seller_id,
+        text=f"Лот «{lot.item_code}» выкуплен целиком за {total} Квантов.",
+    )
+    await session.flush()
+    return {"bought": lot.qty, "spent": total}
+
+
+async def market_buy(
+    session: AsyncSession, buyer: Character, item_code: str, qty: int
+) -> dict[str, Any]:
+    """Покупка «по рынку» (ТЗ): выкуп от самого дешёвого лота, неполные лоты можно."""
+    await _require_port(session, buyer)
+    if qty <= 0:
+        raise DomainError("bad_args", "Количество должно быть положительным.")
+    lots = (
+        await session.scalars(
+            sa.select(AuctionLot)
+            .where(
+                AuctionLot.item_code == item_code,
+                AuctionLot.status == "active",
+                AuctionLot.unit_price_quant.is_not(None),
+                AuctionLot.seller_id != buyer.id,
+            )
+            .order_by(AuctionLot.unit_price_quant.asc(), AuctionLot.created_at.asc())
+            .with_for_update()
+        )
+    ).all()
+    bought = 0
+    spent = 0
+    for lot in lots:
+        if bought >= qty:
+            break
+        take = min(qty - bought, lot.qty)
+        cost = take * int(lot.unit_price_quant or 0)
+        await economy.debit(
+            session, buyer, economy.QUANT, cost, reason="auction_buy", ref_id=str(lot.id)
+        )
+        await _pay_seller(session, lot.seller_id, cost, str(lot.id))
+        await _record_sale(lot, take, cost)
+        lot.qty -= take
+        bought += take
+        spent += cost
+        if lot.qty == 0:
+            lot.status = "sold"
+            await stores.cancel_timer(
+                session, timer_type="auction_expiry",
+                payload_id_key="lot_id", payload_id=str(lot.id),
+            )
+        await stores.add_outbox(
+            session,
+            character_id=lot.seller_id,
+            text=f"Маркет: продано {take}× «{item_code}» за {cost} Квантов.",
+        )
+    if bought == 0:
+        raise DomainError("no_offers", "Нет доступных лотов по этому предмету.")
+    await _grant_market_items(session, buyer, item_code, bought)
+    await session.flush()
+    return {"bought": bought, "spent": spent, "requested": qty}
+
+
+async def item_market_stats(
+    session: AsyncSession, item_code: str, *, hours: int = 24
+) -> dict[str, Any]:
+    """Статистика аукциона по предмету за период (ТЗ: блок в карточке предмета)."""
+    cutoff = datetime.now(UTC) - timedelta(hours=hours)
+    rows = (
+        await session.scalars(
+            sa.select(AuctionLot).where(
+                AuctionLot.item_code == item_code,
+                AuctionLot.sold_at.is_not(None),
+                AuctionLot.sold_at >= cutoff,
+                AuctionLot.sold_qty > 0,
+            )
+        )
+    ).all()
+    if not rows:
+        return {"deals": 0, "volume": 0, "min_unit": None, "avg_unit": None, "max_unit": None}
+    volume = sum(lot.sold_qty for lot in rows)
+    total = sum(int(lot.sold_price_total) for lot in rows)
+    units = [int(lot.sold_price_total) / lot.sold_qty for lot in rows if lot.sold_qty > 0]
+    return {
+        "deals": len(rows),
+        "volume": volume,
+        "min_unit": round(min(units), 2),
+        "avg_unit": round(total / volume, 2) if volume else None,
+        "max_unit": round(max(units), 2),
+    }
+
+
+async def list_lots(session: AsyncSession) -> list[AuctionLot]:    return list(
         (
             await session.scalars(
                 sa.select(AuctionLot)
@@ -229,6 +430,7 @@ async def _settle_lot(session: AsyncSession, lot: AuctionLot) -> None:
             session, bidder, code=lot.item_code, qty=lot.qty, kind="waiting", allow_loss=True
         )
     lot.status = "sold"
+    await _record_sale(lot, lot.qty, price)
     await stores.add_outbox(
         session, character_id=seller.id, text=f"Лот «{template.name}» продан за {price} Квантов."
     )
@@ -268,13 +470,14 @@ async def _return_lot_items(session: AsyncSession, lot: AuctionLot) -> None:
 
 
 async def _find_lot(session: AsyncSession, lot_id: str) -> AuctionLot:
+    needle = lot_id.lower().replace("-", "")  # полный UUID или короткий hex-префикс (бот)
     lots = (
         await session.scalars(
             sa.select(AuctionLot).where(AuctionLot.status == "active").order_by(AuctionLot.created_at.desc()).limit(50)
         )
     ).all()
     for lot in lots:
-        if lot.id.hex.startswith(lot_id.lower()):
+        if lot.id.hex.startswith(needle):
             return lot
     raise DomainError("no_lot", f"Нет активного лота «{lot_id}».")
 

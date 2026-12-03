@@ -188,8 +188,17 @@ async def item_detail(code: str, character: Character = Depends(current_characte
                 actions.append({"cmd": f"train {code} 10", "label": "Прокачать (+10 опыта)"})
             elif owned > 0:
                 actions.append({"cmd": f"install {code}", "label": "Установить на корабль"})
+        from app import market
         from app.images import icon_url
 
+        cheapest = await market.cheapest_unit_price(session, code)
+        market_block = {
+            "stats": await market.item_market_stats(session, code),
+            "lots": await market.market_book(session, code, exclude_seller=character.id),
+            # цена по умолчанию для продажи: на 1 Квант ниже самого дешёвого лота (ТЗ)
+            "default_sell_price": max(1, cheapest - 1) if cheapest else None,
+            "can_sell": template.sellable and not template.is_unique and owned > 0,
+        }
         return {
             "code": template.code,
             "icon": icon_url("items", template.code),
@@ -202,6 +211,7 @@ async def item_detail(code: str, character: Character = Depends(current_characte
             "tradable": template.tradable,
             "stack_limit": template.stack_limit,
             "owned": owned,
+            "market": market_block,
             "module": (
                 {"installed": mod["installed"], "level": mod["level"], "xp": mod["xp"]}
                 if mod
@@ -307,6 +317,72 @@ async def exchange_swap(
         except DomainError as exc:
             raise HTTPException(status_code=400, detail=exc.message) from exc
         return result
+
+
+@router.post("/market/buy-lot")
+async def market_buy_lot(
+    body: dict[str, Any], character: Character = Depends(current_character)
+) -> dict[str, Any]:
+    """Выкуп лота целиком: {"lot_id": str}."""
+    from app import market
+    from core.errors import DomainError
+
+    lot_id = str(body.get("lot_id", "")).strip()
+    async with session_factory() as session, transactional(session):
+        character = await session.get(Character, character.id)  # type: ignore[assignment]
+        assert character is not None
+        try:
+            return await market.buy_lot_fixed(session, character, lot_id)
+        except DomainError as exc:
+            raise HTTPException(status_code=400, detail=exc.message) from exc
+
+
+@router.post("/market/buy")
+async def market_buy(
+    body: dict[str, Any], character: Character = Depends(current_character)
+) -> dict[str, Any]:
+    """Покупка по рынку: {"item_code": str, "qty": int} — от дешёвых лотов, частично."""
+    from app import market
+    from core.errors import DomainError
+
+    item_code = str(body.get("item_code", "")).strip()
+    try:
+        qty = int(body.get("qty", 1))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="qty должно быть числом") from exc
+    async with session_factory() as session, transactional(session):
+        character = await session.get(Character, character.id)  # type: ignore[assignment]
+        assert character is not None
+        try:
+            return await market.market_buy(session, character, item_code, qty)
+        except DomainError as exc:
+            raise HTTPException(status_code=400, detail=exc.message) from exc
+
+
+@router.post("/market/sell")
+async def market_sell(
+    body: dict[str, Any], character: Character = Depends(current_character)
+) -> dict[str, Any]:
+    """Выставить лот: {"item_code": str, "qty": int, "unit_price": int}."""
+    from app import market
+    from core.errors import DomainError
+
+    item_code = str(body.get("item_code", "")).strip()
+    try:
+        qty = int(body.get("qty", 1))
+        unit_price = int(body.get("unit_price", 0))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="qty и цена должны быть числами") from exc
+    async with session_factory() as session, transactional(session):
+        character = await session.get(Character, character.id)  # type: ignore[assignment]
+        assert character is not None
+        try:
+            lot = await market.create_market_lot(
+                session, character, item_code=item_code, qty=qty, unit_price=unit_price
+            )
+        except DomainError as exc:
+            raise HTTPException(status_code=400, detail=exc.message) from exc
+        return {"lot_id": str(lot.id), "qty": lot.qty, "unit_price": unit_price}
 
 
 @router.get("/recipes")

@@ -689,6 +689,12 @@ class AuctionLot(Base, TimestampMixin):
         String(24), default="active"
     )  # active|sold|expired|cancelled_pending_return
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    # маркет с фикс-ценой (ТЗ): цена за единицу; NULL — классический лот со ставками
+    unit_price_quant: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # журнал продаж для статистики за 24ч: время последней продажи, сумма и объём
+    sold_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    sold_price_total: Mapped[int] = mapped_column(BigInteger, default=0)
+    sold_qty: Mapped[int] = mapped_column(default=0)
 
 
 class AuctionBid(Base):

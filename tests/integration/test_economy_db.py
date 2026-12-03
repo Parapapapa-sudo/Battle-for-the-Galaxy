@@ -350,3 +350,62 @@ async def test_subscription_buy_and_expiry(session, seeded):
     await market.subscription_expiry_handler(session, {"subscription_id": str(sub.id)})
 
 
+
+
+@requires_db
+async def test_market_lot_book_buyout_partial_and_stats(session, seeded):
+    """Маркет (ТЗ): книга из дешёвых лотов, выкуп целиком, частичный выкуп, статистика 24ч."""
+    seller = await _character(session, seeded)
+    buyer = await _character(session, seeded)
+    lot1 = await market.create_market_lot(session, seller, item_code="scrap_metal", qty=4, unit_price=100)
+    lot2 = await market.create_market_lot(session, seller, item_code="scrap_metal", qty=6, unit_price=200)
+
+    book = await market.market_book(session, "scrap_metal")
+    assert [b["unit_price"] for b in book] == [100, 200]  # от дешёвого
+    assert book[0]["qty"] == 4 and book[0]["total"] == 400
+
+    await economy.credit(session, buyer, economy.QUANT, 2000, reason="test")
+    res = await market.buy_lot_fixed(session, buyer, str(lot1.id))
+    assert res == {"bought": 4, "spent": 400}
+    await session.refresh(lot1)
+    assert lot1.status == "sold" and lot1.sold_qty == 4 and lot1.sold_price_total == 400
+
+    # маркет-покупка: дешёвых лотов нет → частичный выкуп следующего
+    res = await market.market_buy(session, buyer, "scrap_metal", 4)
+    assert res["bought"] == 4 and res["spent"] == 800
+    await session.refresh(lot2)
+    assert lot2.status == "active" and lot2.qty == 2  # неполный лот остался в продаже
+
+    stats = await market.item_market_stats(session, "scrap_metal")
+    assert stats["deals"] == 2 and stats["volume"] == 8
+    assert stats["min_unit"] == 100 and stats["max_unit"] == 200 and stats["avg_unit"] == 150
+
+    # продавец получил сумму за вычетом комиссии 1%: 400-4 и 800-8
+    wallet = await economy.get_wallet(session, seller.id, economy.QUANT)
+    assert wallet.balance == 396 + 792
+    # покупателю пришли предметы (10 стартовых + 4 целым лотом + 4 маркетом)
+    _, rows = await characters.list_inventory(session, buyer.id)
+    assert sum(r.qty for r in rows if r.code == "scrap_metal") == 18
+
+
+@requires_db
+async def test_market_buy_skips_own_lots(session, seeded):
+    seller = await _character(session, seeded)
+    lot = await market.create_market_lot(session, seller, item_code="scrap_metal", qty=2, unit_price=50)
+    book = await market.market_book(session, "scrap_metal", exclude_seller=seller.id)
+    assert book[0]["own"] is True
+    with pytest.raises(DomainError) as exc_info:
+        await market.market_buy(session, seller, "scrap_metal", 1)
+    assert exc_info.value.code == "no_offers"
+    with pytest.raises(DomainError) as exc_info:
+        await market.buy_lot_fixed(session, seller, str(lot.id))
+    assert exc_info.value.code == "own_lot"
+
+
+@requires_db
+async def test_market_default_sell_price_is_cheapest_minus_one(session, seeded):
+    seller = await _character(session, seeded)
+    assert await market.cheapest_unit_price(session, "scrap_metal") is None
+    await market.create_market_lot(session, seller, item_code="scrap_metal", qty=1, unit_price=77)
+    cheapest = await market.cheapest_unit_price(session, "scrap_metal")
+    assert cheapest == 77  # дефолт продажи в UI: 76

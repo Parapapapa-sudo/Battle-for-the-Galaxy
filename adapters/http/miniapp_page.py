@@ -403,12 +403,77 @@ async function openItem(code) {
     ${it.module ? row("Уровень модуля", it.module.level + " (" + it.module.xp + " опыта)") : ""}
     ${it.module ? row("Состояние", it.module.installed ? "установлен" : "в инвентаре") : ""}
   </div>`;
-  html += card("⚖️ Аукцион", `<div class="note">Лоты по этому предмету появятся здесь. Пока аукцион доступен в чате (команды lots / sell).</div>`);
+  html += marketCard(it);
   if (it.actions.length) {
     html += card("Действия", it.actions.map(a =>
       `<button class="btn" onclick="act('${a.cmd.replace(/'/g, "")}')">${a.label}</button>`).join(""));
   }
   $c().innerHTML = html;
+}
+
+// --- Аукцион в карточке предмета (маркет с фикс-ценой) ----------------------------
+function marketCard(it) {
+  if (!it.market) return "";
+  const m = it.market, st = m.stats;
+  let html = card("📊 Аукцион: статистика за 24 часа", st.deals
+    ? row("Сделок", st.deals) + row("Объём, шт.", st.volume) +
+      row("Мин / сред / макс за 1 шт.", st.min_unit + " / " + st.avg_unit + " / " + st.max_unit)
+    : `<div class="note">За последние 24 часа сделок не было.</div>`);
+  let btns = `<div class="formrow">
+    <button class="btn" onclick="toggleBlock('mBook')">Купить лот</button>
+    <button class="btn" onclick="toggleBlock('mBuy')">Купить по рынку</button>`;
+  if (m.can_sell) btns += `<button class="btn" onclick="toggleBlock('mSell')">Продать</button>`;
+  btns += `</div>`;
+  const book = `<div id="mBook" style="display:none">` + (m.lots.length
+    ? m.lots.map(l => `<div class="quest"><div class="qn">${l.qty} шт. × ${l.unit_price} 🪙 = <b>${l.total} 🪙</b></div>
+        ${l.own ? `<span class="note">ваш лот</span>`
+                : `<button class="btn" onclick="marketBuyLot('${l.lot_id}', '${it.code}')">Купить лот</button>`}</div>`).join("")
+    : `<div class="note">Сейчас лотов нет.</div>`) + `</div>`;
+  const buy = `<div id="mBuy" style="display:none"><div class="formrow">
+      <span class="lbl">Количество</span>
+      <input id="mbQty" type="number" min="1" step="1" value="1" style="flex:1"></div>
+    <button class="btn" onclick="marketBuy('${it.code}')">Подтвердить покупку</button>
+    <div class="note">Выкуп идёт от самого дешёвого лота; неполный лот — можно.</div></div>`;
+  const sell = m.can_sell ? `<div id="mSell" style="display:none">
+      <div class="formrow"><span class="lbl">Цена за 1 шт., 🪙</span>
+        <input id="msPrice" type="number" min="1" step="1" value="${m.default_sell_price ?? ""}" style="flex:1"></div>
+      <div class="formrow"><span class="lbl">Количество в лоте</span>
+        <input id="msQty" type="number" min="1" step="1" value="1" style="flex:1"></div>
+      <button class="btn" onclick="marketSell('${it.code}')">Выставить на аукцион</button></div>` : "";
+  html += card("⚖️ Аукцион", btns + book + buy + sell);
+  return html;
+}
+function toggleBlock(id) {
+  const el = document.getElementById(id);
+  el.style.display = el.style.display === "none" ? "block" : "none";
+}
+async function marketBuyLot(lotId, code) {
+  try {
+    const r = await api("/api/market/buy-lot", { method: "POST", body: JSON.stringify({ lot_id: lotId }) });
+    TOAST = `Куплен лот: ${r.bought} шт. за ${r.spent} 🪙`;
+  } catch (e) { TOAST = "Ошибка: " + e.message; }
+  ME = null;
+  await openItem(code);
+}
+async function marketBuy(code) {
+  const qty = Number(document.getElementById("mbQty").value) || 1;
+  try {
+    const r = await api("/api/market/buy", { method: "POST", body: JSON.stringify({ item_code: code, qty }) });
+    TOAST = `Куплено ${r.bought} шт. за ${r.spent} 🪙` +
+      (r.bought < r.requested ? ` (запрошено ${r.requested} — лотов не хватило)` : "");
+  } catch (e) { TOAST = "Ошибка: " + e.message; }
+  ME = null;
+  await openItem(code);
+}
+async function marketSell(code) {
+  const unit_price = Number(document.getElementById("msPrice").value) || 0;
+  const qty = Number(document.getElementById("msQty").value) || 1;
+  try {
+    await api("/api/market/sell", { method: "POST", body: JSON.stringify({ item_code: code, qty, unit_price }) });
+    TOAST = `Лот выставлен: ${qty} шт. × ${unit_price} 🪙`;
+  } catch (e) { TOAST = "Ошибка: " + e.message; }
+  ME = null;
+  await openItem(code);
 }
 
 // --- Крафт -----------------------------------------------------------------------
