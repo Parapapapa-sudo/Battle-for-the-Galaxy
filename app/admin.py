@@ -1295,6 +1295,7 @@ CONFIG_SECTIONS: dict[str, tuple[str, list[tuple[str, str, str, float | None, fl
         ("fuel_empty.malfunctions", "Поломки при пустом баке", "int", 0, 100),
         ("malfunction.negative_chance_pct", "Шанс поломки при негативном исходе события/боя, %", "int", 0, 100),
         ("patch.ambush_chance_pct", "Шанс засады во время «Залатать», %", "int", 0, 100),
+        ("messages.status_delay_sec", "Задержка сообщения о состоянии корабля после боя, сек", "int", 0, 60),
         ("defeat.malfunctions", "Поломки при поражении", "int", 0, 100),
         ("defeat.loss_min_pct", "Потеря добычи при поражении: от, %", "int", 0, 100),
         ("defeat.loss_max_pct", "Потеря добычи при поражении: до, %", "int", 0, 100),

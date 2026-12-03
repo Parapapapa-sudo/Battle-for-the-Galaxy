@@ -146,21 +146,23 @@ async def keyboard_for_character(
     expedition = await get_ongoing_expedition(session, character_id)
     if expedition is not None:
         if expedition.status == "returning":
-            return vk_keyboard([["exp", "sync"]], lang)
+            return vk_keyboard([[("app:inv", t("kb_inv", lang)), "sync"]], lang)
         offered = await _current_offered_event(session, expedition)
         if offered is not None and offered.snapshot.get("kind") == "interactive":
             return vk_keyboard(_event_choice_rows(offered.snapshot, lang), lang)
         from datetime import UTC, datetime
 
         now = datetime.now(UTC)
-        # идёт ремонт («Залатать») — только «Инфо»
+        # идёт ремонт («Залатать») — только инвентарь (мини-апп)
         if expedition.patch_eta is not None:
-            return vk_keyboard([["exp"]], lang)
-        # в пути между событиями — только «Инфо»
+            return vk_keyboard([[("app:inv", t("kb_inv", lang))]], lang)
+        # в пути между событиями — только инвентарь (мини-апп)
         if expedition.next_event_at is not None and expedition.next_event_at > now:
-            return vk_keyboard([["exp"]], lang)
-        # свободное плавание: [Исследовать][Залатать корабль] / [Инфо][В космопорт]
-        return vk_keyboard([["go", "patch"], ["exp", "return"]], lang)
+            return vk_keyboard([[("app:inv", t("kb_inv", lang))]], lang)
+        # свободное плавание: [Исследовать][Залатать] / [Инвентарь (мини-апп)][В космопорт]
+        return vk_keyboard(
+            [["go", "patch"], [("app:inv", t("kb_inv", lang)), "return"]], lang
+        )
 
     # космопорт: залы (ТЗ заказчика). Основной — точка входа после экспедиции.
     hall = character.hall or "main"

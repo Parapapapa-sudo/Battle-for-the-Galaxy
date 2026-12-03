@@ -739,27 +739,35 @@ async def describe_round_result(session: AsyncSession, battle: Battle, *, lang: 
     return "\n\n".join(blocks)
 
 
+async def _queue_status_delayed(session: AsyncSession, character: Character) -> None:
+    """Состояние корабля — отдельным сообщением с задержкой после финала боя (ТЗ)."""
+    from app import stores
+    from app.expeditions import describe_ship_status
+
+    delay = float(await stores.get_param(session, "messages.status_delay_sec", 2))
+    await stores.add_outbox(
+        session,
+        character_id=character.id,
+        text=await describe_ship_status(session, character),
+        delay_sec=delay,
+    )
+
+
 async def describe_battle_outcome(session: AsyncSession, battle: Battle, lang: str) -> str:
     """Отдельное финальное сообщение: победа (награда + место) или поражение (ремонт).
 
-    После финала боя всегда добавляем состояние корабля (как после событий) —
-    урон наносится в бою, а событие-источник завершилось ещё при его старте.
+    Состояние корабля уходит отдельным сообщением с задержкой (ТЗ) — не сливается
+    с наградами; урон наносится в бою, а событие-источник завершилось при его старте.
     """
+    character = await session.get(Character, battle.character_id)
     outcome = battle.state.get("outcome_message")
     if outcome:
-        character = await session.get(Character, battle.character_id)
         if character is not None:
-            from app.expeditions import describe_ship_status
-
-            return str(outcome) + "\n\n" + await describe_ship_status(session, character)
+            await _queue_status_delayed(session, character)
         return str(outcome)
     result = await describe_round_result(session, battle, lang=lang)
-    if battle.status != "active":  # отступление: сводка раунда + состояние корабля
-        character = await session.get(Character, battle.character_id)
-        if character is not None:
-            from app.expeditions import describe_ship_status
-
-            result += "\n\n" + await describe_ship_status(session, character)
+    if battle.status != "active" and character is not None:  # отступление
+        await _queue_status_delayed(session, character)
     return result
 
 

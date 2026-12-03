@@ -1,7 +1,7 @@
 """Хранилища для инфраструктурных сущностей (config, outbox, timers, audit)."""
 import uuid
 from collections.abc import Callable, Coroutine
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import sqlalchemy as sa
@@ -35,6 +35,7 @@ async def add_outbox(
     text: str,
     platform: str | None = None,
     payload: Params | None = None,
+    delay_sec: float = 0,
 ) -> None:
     # next_attempt_at — с клиентских часов: на Windows datetime.now() грубее
     # часов PostgreSQL на тик (~15 мс), и свежее сообщение с server_default
@@ -46,7 +47,7 @@ async def add_outbox(
             text=text,
             platform=platform,
             payload=payload,
-            next_attempt_at=datetime.now(UTC),
+            next_attempt_at=datetime.now(UTC) + timedelta(seconds=delay_sec),
         )
     )
 

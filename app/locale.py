@@ -149,7 +149,7 @@ RU: dict[str, str] = {
     "take_bad": "Формат: take <код> <количество>",
     "take_ok": "Взято со склада: {qty}× {code}.",
     # economy
-    "wallet": "💰 Эоны: {eon} (зарезервировано {eon_r})\n\n🪙 Кванты: {quant} (зарезервировано {quant_r})",
+    "wallet": "💎 Эоны: {eon} (зарезервировано {eon_r})\n\n🪙 Кванты: {quant} (зарезервировано {quant_r})",
     "send_bad": "Формат: send <имя> <кванты>",
     "send_pending": "Предложение отправлено «{name}» — ждёт подтверждения.",
     "send_ok": "Отправлено {amount} Квантов игроку «{name}».",
@@ -462,7 +462,7 @@ EN: dict[str, str] = {
     "store_ok": "Moved to warehouse: {qty}× {code}.",
     "take_bad": "Format: take <code> <qty>",
     "take_ok": "Taken from warehouse: {qty}× {code}.",
-    "wallet": "💰 Eons: {eon} (reserved {eon_r})\n\n🪙 Quants: {quant} (reserved {quant_r})",
+    "wallet": "💎 Eons: {eon} (reserved {eon_r})\n\n🪙 Quants: {quant} (reserved {quant_r})",
     "send_bad": "Format: send <name> <quants>",
     "send_pending": "Offer sent to «{name}» — awaiting confirmation.",
     "send_ok": "Sent {amount} Quants to «{name}».",

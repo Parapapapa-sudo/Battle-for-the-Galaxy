@@ -219,11 +219,11 @@ async def test_expedition_menu_and_battle_keyboard(session, seeded):
     expedition = await expeditions.launch_expedition(session, character)
     kb = await keyboard_for_character(session, character.id)
     assert kb is not None
-    # свободное плавание: [Исследовать][Залатать] / [Инфо][В космопорт]
+    # свободное плавание: [Исследовать][Залатать] / [Инвентарь (мини-апп)][В космопорт]
     rows = [[b["action"]["label"] for b in row] for row in kb["buttons"]]
-    assert rows == [["🧭 Исследовать", "🔧 Залатать"], ["ℹ️ Инфо", "🛬 В космопорт"]]
+    assert rows == [["🧭 Исследовать", "🔧 Залатать"], ["📦 Инвентарь", "🛬 В космопорт"]]
 
-    # во время ремонта — только «Инфо»
+    # во время ремонта — только «Инвентарь»
     from app.models_game import Ship
 
     ship = await session.get(Ship, character.id)
@@ -233,7 +233,7 @@ async def test_expedition_menu_and_battle_keyboard(session, seeded):
     await expeditions.start_patch(session, character)
     kb = await keyboard_for_character(session, character.id)
     assert kb is not None
-    assert _labels(kb) == ["ℹ️ Инфо"]
+    assert _labels(kb) == ["📦 Инвентарь"]
     # завершаем ремонт напрямую — снова полное меню
     expedition.patch_eta = datetime.now(UTC) - timedelta(seconds=1)
     await session.flush()
@@ -241,13 +241,13 @@ async def test_expedition_menu_and_battle_keyboard(session, seeded):
     kb = await keyboard_for_character(session, character.id)
     assert kb is not None
     rows = [[b["action"]["label"] for b in row] for row in kb["buttons"]]
-    assert rows == [["🧭 Исследовать", "🔧 Залатать"], ["ℹ️ Инфо", "🛬 В космопорт"]]
+    assert rows == [["🧭 Исследовать", "🔧 Залатать"], ["📦 Инвентарь", "🛬 В космопорт"]]
 
-    # в пути между событиями — только «Инфо»
+    # в пути между событиями — только «Инвентарь»
     await expeditions.proceed(session, character, rng=random.Random(1))
     kb = await keyboard_for_character(session, character.id)
     assert kb is not None
-    assert _labels(kb) == ["ℹ️ Инфо"]
+    assert _labels(kb) == ["📦 Инвентарь"]
     expedition.next_event_at = datetime.now(UTC) - timedelta(seconds=1)
     await session.flush()
     await expeditions.arrive_event(session, {"expedition_id": str(expedition.id)})
@@ -265,7 +265,7 @@ async def test_expedition_menu_and_battle_keyboard(session, seeded):
     assert kb is not None
     rows = [[b["action"]["label"] for b in row] for row in kb["buttons"]]
     if expedition.status == "active":
-        assert rows == [["🧭 Исследовать", "🔧 Залатать"], ["ℹ️ Инфо", "🛬 В космопорт"]]
+        assert rows == [["🧭 Исследовать", "🔧 Залатать"], ["📦 Инвентарь", "🛬 В космопорт"]]
 
     # кнопка способности появляется, только если модуль установлен
     await battles.start_battle(
