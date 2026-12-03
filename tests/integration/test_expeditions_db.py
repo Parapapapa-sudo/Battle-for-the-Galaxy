@@ -777,3 +777,37 @@ async def test_tip_shown_during_travel(session, seeded):
         sa.select(Outbox).where(Outbox.character_id == character.id)
     )).all()
     assert len([m for m in rows if "💡 Подсказка" in m.text]) == 1  # новых нет
+
+
+@requires_db
+async def test_battle_start_flow_two_messages_no_status(session, seeded):
+    """Старт боя из события (ТЗ): «Вы вступили в бой» + отдельный HP-блок (враг первым),
+    без повтора события и без «Состояния корабля»."""
+    from app.models import Outbox
+
+    character = await _character(session, seeded, fuel=100)
+    expedition = await expeditions.launch_expedition(session, character)
+    expedition.event_queue = ["patrol_cinder"]
+    expedition.queue_pos = 0
+    await session.flush()
+    event = await _go(session, character, expedition, rng=random.Random(1))
+    assert event is not None and event.snapshot["code"] == "patrol_cinder"
+
+    before = len((await session.scalars(
+        sa.select(Outbox).where(Outbox.character_id == character.id)
+    )).all())
+    await expeditions.resolve_choice(session, character, "1", rng=random.Random(1))
+
+    effects = (event.resolution or {}).get("effects") or []
+    assert any("Вы вступили в бой:" in str(e) for e in effects)
+    assert not any("Бой начался" in str(e) for e in effects)
+
+    rows = (await session.scalars(
+        sa.select(Outbox).where(Outbox.character_id == character.id)
+    )).all()
+    new_msgs = [m.text for m in rows][before:]
+    # HP-блок отдельным сообщением, противник — первым
+    hp_msg = next(t for t in new_msgs if "HP противника" in t)
+    assert hp_msg.index("HP противника") < hp_msg.index("HP игрока")
+    # «Состояние корабля» в бою не приходит
+    assert not any("Состояние корабля" in t for t in new_msgs)

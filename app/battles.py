@@ -710,8 +710,13 @@ async def _battle_loadout(session: AsyncSession, battle: Battle) -> EnemyLoadout
 # --- представление --------------------------------------------------------------
 
 
-async def _hp_block(session: AsyncSession, battle: Battle, lang: str) -> str:
-    """HP игрока и противника с графическими полосами (порядок: игрок, противник)."""
+async def _hp_block(
+    session: AsyncSession, battle: Battle, lang: str, *, enemy_first: bool = False
+) -> str:
+    """HP игрока и противника с графическими полосами.
+
+    Порядок: игрок → противник; enemy_first=True — противник первым
+    (стартовое сообщение боя, ТЗ)."""
     snap = battle.enemy_snapshot
     state = battle.state
     ship = await expeditions.get_ship(session, battle.character_id)
@@ -727,7 +732,16 @@ async def _hp_block(session: AsyncSession, battle: Battle, lang: str) -> str:
         t("hp_enemy", lang, cur=int(state.get("enemy_hull", 0)), max=int(snap.get("max_hull", 0)))
         + f"\n{bar_e} {pct_e}%"
     )
+    if enemy_first:
+        return enemy + "\n\n" + player
     return player + "\n\n" + enemy
+
+
+async def describe_hp_block(
+    session: AsyncSession, battle: Battle, lang: str, *, enemy_first: bool = False
+) -> str:
+    """Публичная обёртка HP-блока (отдельное сообщение при старте боя, ТЗ)."""
+    return await _hp_block(session, battle, lang, enemy_first=enemy_first)
 
 
 async def describe_battle(session: AsyncSession, battle: Battle, *, lang: str = "ru") -> str:

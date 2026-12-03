@@ -80,6 +80,7 @@ RU: dict[str, str] = {
     "effect_luck_gain": "🍀 Вам повезло! Удача повысилась (+1).",
     "evade_ok": "Вы проскочили мимо — погоня отстала.",
     "evade_fail": "Проскочить не удалось — они перехватили вас!",
+    "battle_join": "— ⚔ Вы вступили в бой: {name}",
     "effect_fuel_restore": "⛽ Топливный тайник: +{qty} топлива.",
     "effect_malfunction": "🔧 Поломка! Максимальная прочность корабля снижена.",
     "patch_ambush": (
@@ -398,6 +399,7 @@ EN: dict[str, str] = {
     "effect_luck_gain": "🍀 Lucky you! Luck increased (+1).",
     "evade_ok": "You slipped past — the pursuit fell behind.",
     "evade_fail": "No slipping past — they intercepted you!",
+    "battle_join": "— ⚔ You engaged in battle: {name}",
     "effect_fuel_restore": "⛽ Fuel cache: +{qty} fuel.",
     "effect_malfunction": "🔧 Malfunction! Ship's max hull is reduced.",
     "patch_ambush": (

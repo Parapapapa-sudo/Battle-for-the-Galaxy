@@ -330,11 +330,16 @@ async def cmd_choice(session: AsyncSession, ctx: CommandContext, args: dict[str,
     from app.battles import battle_image_pack, get_active_battle
 
     active_battle = await get_active_battle(session, character.id)
-    pack = (
-        await battle_image_pack(session, active_battle) if active_battle is not None else None
-    )
+    if active_battle is not None:
+        # бой начался: без повтора названия/описания события и «Исхода» (ТЗ) —
+        # только строки исхода («Вы вступили в бой…»); HP — отдельным сообщением
+        effects = (event.resolution or {}).get("effects") or []
+        message = "\n".join(str(e) for e in effects) or t("battle_join", character.lang, name="?")
+        return CommandResult(
+            message=message, image_pack=await battle_image_pack(session, active_battle)
+        )
     return CommandResult(
-        message=expeditions.describe_event(event, lang=character.lang), image_pack=pack
+        message=expeditions.describe_event(event, lang=character.lang), image_pack=None
     )
 
 

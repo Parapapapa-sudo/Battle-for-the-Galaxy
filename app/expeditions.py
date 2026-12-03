@@ -400,7 +400,9 @@ async def arrive_event(
             text=describe_event(event, lang=lang),
             payload={"image_pack": pack} if pack else None,
         )
-        await _queue_status(session, character)  # состояние — после исхода события
+        if active_battle is None:
+            # состояние — после исхода события; в бою оно неуместно (ТЗ)
+            await _queue_status(session, character)
     else:
         await stores.add_outbox(
             session,
@@ -705,9 +707,16 @@ async def _apply_outcome(
             enemy_code=enemy_code,
             expedition=expedition if expedition.status == "active" else None,
         )
-        from app.battles import describe_battle as _battle_intro
+        from app.battles import describe_hp_block
 
-        effects.append(await _battle_intro(session, battle, lang=character.lang))
+        enemy_name = str(battle.enemy_snapshot.get("name", "?"))
+        effects.append(t("battle_join", character.lang, name=enemy_name))
+        # HP сторон — отдельным сообщением сразу после «вступили в бой» (ТЗ)
+        await stores.add_outbox(
+            session,
+            character_id=character.id,
+            text=await describe_hp_block(session, battle, character.lang, enemy_first=True),
+        )
         event.status = "resolved"
         event.resolution = {
             "outcome": outcome,
@@ -906,7 +915,10 @@ async def resolve_choice(
         else choice["outcome"]
     )
     await _apply_outcome(session, character, expedition, event, outcome, rng)
-    await _queue_status(session, character)  # отдельное сообщение о состоянии
+    from app.battles import get_active_battle
+
+    if await get_active_battle(session, character.id) is None:
+        await _queue_status(session, character)  # состояние — только вне боя (ТЗ)
     return event
 
 
