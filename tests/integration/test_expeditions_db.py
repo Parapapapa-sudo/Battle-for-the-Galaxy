@@ -351,7 +351,7 @@ async def test_travel_between_events(session, seeded):
     event, note = await expeditions.proceed(session, character, rng=random.Random(1))
     assert event is None
     assert "путешествие" in note
-    assert "Топливо: 50/50" in note
+    assert "Топливо: 50/100" in note  # максимум шкалы — ёмкость бака (баг 93/93)
     await session.refresh(expedition)
     assert expedition.next_event_at is not None
     assert expedition.next_event_at > datetime.now(UTC)
@@ -693,3 +693,49 @@ async def test_fuel_cache_not_offered_on_high_fuel(session, seeded):
 
     event = await _go(session, character, expedition, rng=random.Random(1))
     assert event is not None and event.snapshot["code"] != "fuel_cache"
+
+
+@requires_db
+async def test_travel_fuel_bar_uses_tank_capacity(session, seeded):
+    """Баг 93/93: максимум шкалы топлива — ёмкость бака, а не топливо на старте."""
+    character = await _character(session, seeded, fuel=93)
+    expedition = await expeditions.launch_expedition(session, character)
+    text = await expeditions.describe_travel(session, character, expedition)
+    assert "93/100" in text and "93/93" not in text
+
+
+@requires_db
+async def test_negative_outcome_malfunction_chance(session, seeded):
+    """Негативный исход события: шанс поломки (форсим 100%) (ТЗ)."""
+    from app.models_game import Ship
+
+    character = await _character(session, seeded, fuel=100)
+    expedition = await expeditions.launch_expedition(session, character)
+    template = await session.scalar(
+        sa.select(EventTemplate).where(EventTemplate.code == "patrol_cinder")
+    )
+    assert template is not None
+    await session.execute(
+        sa.text("UPDATE config_params SET value='100' WHERE key='malfunction.negative_chance_pct'")
+    )
+    ship = await session.get(Ship, character.id)
+    assert ship is not None
+    before = ship.malfunctions
+    event = ExpeditionEvent(
+        expedition_id=expedition.id,
+        event_template_id=template.id,
+        seq=950,
+        snapshot={"code": "patrol_cinder", "kind": "interactive", "script": {}},
+    )
+    session.add(event)
+    await session.flush()
+    effects = await expeditions._apply_outcome(
+        session, character, expedition, event,
+        {"polarity": "negative", "message": "Беда."}, random.Random(1),
+    )
+    await session.refresh(ship)
+    assert ship.malfunctions == before + 1
+    assert any("Поломка" in e for e in effects)
+    await session.execute(
+        sa.text("UPDATE config_params SET value='33' WHERE key='malfunction.negative_chance_pct'")
+    )

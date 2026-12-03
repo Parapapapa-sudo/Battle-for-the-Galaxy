@@ -323,11 +323,7 @@ async def arrive_event(
     code = expedition.event_queue[expedition.queue_pos]
 
     # топливный тайник (ТЗ): <50% запаса — 1%, <25% — 10%; заменяет очередное событие
-    ship = await get_ship(session, character.id)
-    ship_template = await session.get(ShipTemplate, ship.template_id)
-    capacity = (
-        int((ship_template.base_stats or {}).get("fuel_capacity", 100)) if ship_template else 100
-    )
+    capacity = await _fuel_capacity(session, character)
     fuel_pct = expedition.fuel_remaining * 100 / max(1, capacity)
     crit_below = float(await stores.get_param(session, "expedition.fuel_cache_critical_below_pct", 25))
     low_below = float(await stores.get_param(session, "expedition.fuel_cache_low_below_pct", 50))
@@ -648,6 +644,13 @@ async def _apply_outcome(
         session, character, rng
     ):
         effects.append(t("effect_luck_gain", character.lang))
+    # негативный исход события: шанс поломки (ТЗ)
+    if str(outcome.get("polarity")) == "negative":
+        mal_chance = int(await stores.get_param(session, "malfunction.negative_chance_pct", 33))
+        if rng.random() * 100 < mal_chance:
+            ship = await get_ship(session, character.id)
+            ship.malfunctions += 1
+            effects.append(t("effect_malfunction", character.lang))
     trader = outcome.get("trader")
     if trader:
         effects.append(await _trader_purchase(session, character, trader))
@@ -755,13 +758,7 @@ async def _apply_outcome(
     # восстановление топлива (% от максимального запаса) — топливный тайник (ТЗ)
     fuel_restore_pct = float(outcome.get("fuel_restore_pct", 0))
     if fuel_restore_pct > 0:
-        ship = await get_ship(session, character.id)
-        ship_template = await session.get(ShipTemplate, ship.template_id)
-        capacity = (
-            int((ship_template.base_stats or {}).get("fuel_capacity", 100))
-            if ship_template
-            else 100
-        )
+        capacity = await _fuel_capacity(session, character)
         added = max(1, round(capacity * fuel_restore_pct / 100))
         before_fuel = expedition.fuel_remaining
         expedition.fuel_remaining = min(capacity, expedition.fuel_remaining + added)
@@ -1072,6 +1069,13 @@ async def _queue_status(session: AsyncSession, character: Character) -> None:
     )
 
 
+async def _fuel_capacity(session: AsyncSession, character: Character) -> int:
+    """Максимальный запас топлива из шаблона корабля (не путать с fuel_at_start)."""
+    ship = await get_ship(session, character.id)
+    template = await session.get(ShipTemplate, ship.template_id)
+    return int((template.base_stats or {}).get("fuel_capacity", 100)) if template else 100
+
+
 async def describe_travel(
     session: AsyncSession, character: Character, expedition: Expedition
 ) -> str:
@@ -1079,9 +1083,11 @@ async def describe_travel(
     from core.battle import hp_bar
 
     lang = character.lang
-    bar, pct = hp_bar(expedition.fuel_remaining, max(1, expedition.fuel_at_start))
+    # максимум шкалы — ёмкость бака; fuel_at_start — лишь точка старта (баг 93/93)
+    capacity = await _fuel_capacity(session, character)
+    bar, pct = hp_bar(expedition.fuel_remaining, max(1, capacity))
     fuel_block = (
-        t("fuel_line", lang, cur=expedition.fuel_remaining, max=expedition.fuel_at_start)
+        t("fuel_line", lang, cur=expedition.fuel_remaining, max=capacity)
         + f"\n{bar} {pct}%"
     )
     return "\n\n".join([t("travel_started", lang), fuel_block])

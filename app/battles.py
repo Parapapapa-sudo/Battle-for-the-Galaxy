@@ -397,7 +397,14 @@ async def _finish_loss(
 
     await adaptive.on_player_death(session, character)  # адаптивная сложность (ТЗ)
     repair_delay = int(await stores.get_param(session, "expedition.return_delay_sec", 30))
-    battle.state["outcome_message"] = t("defeat_title", lang, delay=repair_delay)
+    outcome_message = t("defeat_title", lang, delay=repair_delay)
+    # негативный исход боя: шанс дополнительной поломки (ТЗ)
+    mal_chance = int(await stores.get_param(session, "malfunction.negative_chance_pct", 33))
+    if rng.random() * 100 < mal_chance:
+        ship = await expeditions.get_ship(session, character.id)
+        ship.malfunctions += 1
+        outcome_message += "\n\n" + t("effect_malfunction", lang)
+    battle.state["outcome_message"] = outcome_message
     summary = t("sum_defeat", lang)
     await _write_turn(
         session, battle, actor="enemy", action={"kind": "defeat"},

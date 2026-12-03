@@ -1293,6 +1293,7 @@ CONFIG_SECTIONS: dict[str, tuple[str, list[tuple[str, str, str, float | None, fl
         ("expedition.queue_length", "Длина очереди событий", "int", 1, 100),
         ("expedition.return_delay_sec", "Задержка возвращения в космопорт, сек", "int", 0, 86400),
         ("fuel_empty.malfunctions", "Поломки при пустом баке", "int", 0, 100),
+        ("malfunction.negative_chance_pct", "Шанс поломки при негативном исходе события/боя, %", "int", 0, 100),
         ("defeat.malfunctions", "Поломки при поражении", "int", 0, 100),
         ("defeat.loss_min_pct", "Потеря добычи при поражении: от, %", "int", 0, 100),
         ("defeat.loss_max_pct", "Потеря добычи при поражении: до, %", "int", 0, 100),

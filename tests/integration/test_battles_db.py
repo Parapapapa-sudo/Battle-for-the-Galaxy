@@ -315,3 +315,25 @@ async def test_second_battle_cannot_start_while_active(session, seeded):
     with pytest.raises(DomainError) as exc_info:
         await battles.start_battle(session, character, enemy_code="pirate_raider")
     assert exc_info.value.code == "battle_active"
+
+
+@requires_db
+async def test_defeat_malfunction_chance(session, seeded):
+    """Негативный исход боя: шанс поломки 33% (форсим 100%) — сверх defeat.malfunctions."""
+    from app.models_game import Ship
+
+    character = await _character(session, seeded)
+    await session.execute(
+        sa.text("UPDATE config_params SET value='100' WHERE key='malfunction.negative_chance_pct'")
+    )
+    battle = await battles.start_battle(session, character, enemy_code="pirate_scout")
+    ship = await session.get(Ship, character.id)
+    assert ship is not None
+    before = ship.malfunctions
+    await battles._finish_loss(session, character, battle, random.Random(1))
+    await session.refresh(ship)
+    assert ship.malfunctions == before + 1
+    assert "Поломка" in battle.state["outcome_message"]
+    await session.execute(
+        sa.text("UPDATE config_params SET value='33' WHERE key='malfunction.negative_chance_pct'")
+    )
