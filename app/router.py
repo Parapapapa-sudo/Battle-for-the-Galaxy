@@ -32,7 +32,7 @@ async def _ability_handler(
 
         return CommandResult(
             message=await battles.describe_battle_outcome(session, battle, character.lang),
-            image_pack=_battle_pack(battle),
+            image_pack=await _battle_pack(session, battle),
         )
     return CommandResult(
         message=await battles.describe_round_result(session, battle, lang=character.lang)

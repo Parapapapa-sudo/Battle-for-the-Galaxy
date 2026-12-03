@@ -67,13 +67,14 @@ def _battle_enemy_codes(script: dict[str, Any] | None) -> set[str]:
     def from_outcome(outcome: dict[str, Any] | None) -> None:
         if not isinstance(outcome, dict):
             return
-        battle = outcome.get("battle")
-        if not isinstance(battle, dict):
-            return
-        if battle.get("enemy"):
-            codes.add(str(battle["enemy"]))
-        for code in battle.get("enemies") or []:
-            codes.add(str(code))
+        for spec_key in ("battle", "evade"):
+            spec = outcome.get(spec_key)
+            if not isinstance(spec, dict):
+                continue
+            if spec.get("enemy"):
+                codes.add(str(spec["enemy"]))
+            for code in spec.get("enemies") or []:
+                codes.add(str(code))
 
     for choice in script.get("choices") or []:
         from_outcome(choice.get("outcome"))
@@ -110,20 +111,34 @@ async def _table_entries(
     for row in rows:
         enemy_codes |= _battle_enemy_codes(row.script)
     if enemy_codes:
-        categories = dict(
-            (
+        info = {
+            str(code): (category, faction_id)
+            for code, category, faction_id in (
                 await session.execute(
-                    sa.select(EnemyTemplate.code, EnemyTemplate.category).where(
-                        EnemyTemplate.code.in_(list(enemy_codes))
-                    )
+                    sa.select(
+                        EnemyTemplate.code, EnemyTemplate.category, EnemyTemplate.faction_id
+                    ).where(EnemyTemplate.code.in_(list(enemy_codes)))
                 )
             ).all()
-        )
+        }
+        # противника своей фракции встретить нельзя (ТЗ): событие, где ВСЕ враги —
+        # союзники игрока, не попадает в его очередь
+        rows = [
+            row
+            for row in rows
+            if not (
+                (codes := _battle_enemy_codes(row.script))
+                and all(
+                    info.get(code, (None, None))[1] == character.faction_id
+                    for code in codes
+                )
+            )
+        ]
         gated = {
             str(row.code)
             for row in rows
             if any(
-                categories.get(code) in ("elite", "boss")
+                info.get(code, (None, None))[0] in ("elite", "boss")
                 for code in _battle_enemy_codes(row.script)
             )
         }
@@ -354,9 +369,12 @@ async def arrive_event(
             luck=await luck_app.effective_luck(session, character),
         )
         await _apply_outcome(session, character, expedition, event, variant, rng)
-        from app.battles import get_active_battle
+        from app.battles import battle_image_pack, get_active_battle
 
-        pack = "battle" if await get_active_battle(session, character.id) is not None else None
+        active_battle = await get_active_battle(session, character.id)
+        pack = (
+            await battle_image_pack(session, active_battle) if active_battle is not None else None
+        )
         await stores.add_outbox(
             session,
             character_id=character.id,
@@ -621,19 +639,40 @@ async def _apply_outcome(
         if line:
             effects.append(line)
     battle_spec = outcome.get("battle")
+    evade = outcome.get("evade")
+    if isinstance(evade, dict):
+        # уйти с курса можно не всегда: та же вероятность, что и побег из боя (ТЗ)
+        chance = int(await stores.get_param(session, "combat.retreat_chance_pct", 60))
+        if rng.uniform(0, 100) < chance:
+            effects.append(str(evade.get("message_ok") or t("evade_ok", character.lang)))
+        else:
+            effects.append(str(evade.get("message_fail") or t("evade_fail", character.lang)))
+            battle_spec = {
+                "enemy": evade.get("enemy"),
+                "enemies": evade.get("enemies"),
+                "weights": evade.get("weights"),
+            }
     if battle_spec:
         # исход события — начало боя (ТЗ: события могут запускать пошаговые бои)
         from app.battles import start_battle
 
-        enemy_code = str(battle_spec.get("enemy", ""))
-        pool = battle_spec.get("enemies")  # пул: выбор по репутации (враждебные чаще)
+        enemy_code = str(battle_spec.get("enemy") or "")
+        pool = [str(c) for c in battle_spec.get("enemies") or []]  # пул: враждебные чаще
         if not enemy_code and pool:
             from app import reputation as reputation_app
 
+            weights = [float(w) for w in battle_spec.get("weights") or []] or None
             picked = await reputation_app.pick_enemy_by_reputation(
-                session, character, [str(c) for c in pool], rng
+                session, character, pool, rng, base_weights=weights
             )
-            enemy_code = picked or str(pool[0])
+            if picked is None:
+                # все противники пула — своей фракции: боя нет (ТЗ)
+                event.status = "resolved"
+                event.resolution = {"outcome": outcome, "effects": effects}
+                event.resolved_at = datetime.now(UTC)
+                await session.flush()
+                return effects
+            enemy_code = picked
         battle = await start_battle(
             session,
             character,

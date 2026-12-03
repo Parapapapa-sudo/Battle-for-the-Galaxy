@@ -313,9 +313,12 @@ async def cmd_choice(session: AsyncSession, ctx: CommandContext, args: dict[str,
     if not key:
         raise DomainError("bad_choice", t("choice_missing_arg", character.lang))
     event = await expeditions.resolve_choice(session, character, key)
-    from app.battles import get_active_battle
+    from app.battles import battle_image_pack, get_active_battle
 
-    pack = "battle" if await get_active_battle(session, character.id) is not None else None
+    active_battle = await get_active_battle(session, character.id)
+    pack = (
+        await battle_image_pack(session, active_battle) if active_battle is not None else None
+    )
     return CommandResult(
         message=expeditions.describe_event(event, lang=character.lang), image_pack=pack
     )
@@ -355,13 +358,15 @@ async def _battle_message(
     return await battles.describe_round_result(session, battle, lang=lang)
 
 
-def _battle_pack(battle: Battle) -> str | None:
-    """Пак картинки финала боя: победа/поражение (раунды — без картинки)."""
+async def _battle_pack(session: AsyncSession, battle: Battle) -> str | None:
+    """Пак картинки боя: финал — победа/поражение, раунды — картинка противника."""
     if battle.status == "won":
         return "victory"
     if battle.status == "lost":
         return "defeat"
-    return None
+    from app.battles import battle_image_pack
+
+    return await battle_image_pack(session, battle)
 
 
 async def cmd_attack(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
@@ -369,7 +374,7 @@ async def cmd_attack(session: AsyncSession, ctx: CommandContext, args: dict[str,
     battle = await battles.player_attack(session, character)
     return CommandResult(
         message=await _battle_message(session, battle, lang=character.lang),
-        image_pack=_battle_pack(battle),
+        image_pack=await _battle_pack(session, battle),
     )
 
 
@@ -381,7 +386,7 @@ async def cmd_use(session: AsyncSession, ctx: CommandContext, args: dict[str, An
     battle = await battles.player_use_item(session, character, code)
     return CommandResult(
         message=await _battle_message(session, battle, lang=character.lang),
-        image_pack=_battle_pack(battle),
+        image_pack=await _battle_pack(session, battle),
     )
 
 
@@ -390,7 +395,7 @@ async def cmd_retreat(session: AsyncSession, ctx: CommandContext, args: dict[str
     battle = await battles.player_retreat(session, character)
     return CommandResult(
         message=await _battle_message(session, battle, lang=character.lang),
-        image_pack=_battle_pack(battle),
+        image_pack=await _battle_pack(session, battle),
     )
 
 

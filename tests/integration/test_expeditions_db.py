@@ -507,3 +507,80 @@ async def test_elite_events_gated_until_enough_wins(session, seeded):
 
     entries = await expeditions._table_entries(session, character)
     assert "pirate_captain_hunt" in {e.code for e in entries}
+
+
+@requires_db
+async def test_own_faction_patrol_not_in_queue(session, seeded):
+    """Противника своей фракции встретить нельзя (ТЗ): патруль Лиги недоступен игроку Лиги."""
+    character = await _character(session, seeded)  # azimuth
+    await session.execute(
+        sa.text("UPDATE config_params SET value='0' WHERE key='expedition.elite_unlock_wins'")
+    )
+    entries = await expeditions._table_entries(session, character)
+    codes = {e.code for e in entries}
+    assert "patrol_azimuth" not in codes
+    assert {"patrol_helion", "patrol_cinder", "patrol_dark_cartel"} <= codes
+
+
+@requires_db
+async def test_pick_enemy_excludes_own_faction(session, seeded):
+    from app import reputation
+
+    character = await _character(session, seeded)  # azimuth
+    pool = ["league_corsair", "corporate_guard", "solar_scout"]
+    for seed in range(10):
+        picked = await reputation.pick_enemy_by_reputation(
+            session, character, pool, random.Random(seed)
+        )
+        assert picked == "solar_scout"  # враги Лиги исключены из пула
+    assert (
+        await reputation.pick_enemy_by_reputation(
+            session, character, ["league_corsair"], random.Random(1)
+        )
+        is None
+    )
+
+
+@requires_db
+async def test_patrol_evade_chance_and_forced_battle(session, seeded):
+    """«Уйти с курса» — с шансом побега из боя: 100% — ушли, 0% — бой (ТЗ)."""
+    from app.battles import get_active_battle
+
+    character = await _character(session, seeded, fuel=100)
+    expedition = await expeditions.launch_expedition(session, character)
+    expedition.event_queue = ["patrol_cinder"]
+    expedition.queue_pos = 0
+    await session.flush()
+
+    # уход гарантирован при 100%
+    await session.execute(
+        sa.text("UPDATE config_params SET value='100' WHERE key='combat.retreat_chance_pct'")
+    )
+    event = await _go(session, character, expedition, rng=random.Random(1))
+    assert event is not None and event.snapshot["code"] == "patrol_cinder"
+    assert event.snapshot["can_refuse"] is False  # отказ от патруля невозможен
+    await expeditions.resolve_choice(session, character, "2", rng=random.Random(1))
+    assert await get_active_battle(session, character.id) is None
+    await session.refresh(event)
+    assert event.status == "resolved"
+
+    # при 0% уйти не вышло — начинается бой с врагом фракции патруля
+    await session.execute(
+        sa.text("UPDATE config_params SET value='0' WHERE key='combat.retreat_chance_pct'")
+    )
+    expedition.event_queue = list(expedition.event_queue) + ["patrol_cinder"]
+    await session.flush()
+    event = await _go(session, character, expedition, rng=random.Random(2))
+    assert event is not None and event.snapshot["code"] == "patrol_cinder"
+    await expeditions.resolve_choice(session, character, "2", rng=random.Random(2))
+    battle = await get_active_battle(session, character.id)
+    assert battle is not None
+    from app.models_game import EnemyTemplate
+
+    template = await session.get(EnemyTemplate, battle.enemy_template_id)
+    assert template is not None and template.code in {
+        "void_marauder",
+        "clan_cutthroat",
+        "boarding_raider",
+        "ash_destroyer",
+    }

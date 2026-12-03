@@ -830,6 +830,85 @@ EVENTS: list[dict[str, Any]] = [
     ),
 ]
 
+# --- Патрули фракций: по событию на фракцию, враг — из её roster (ТЗ) ---
+# Тиры в пуле: normal 60 / dangerous 25 / elite 12 / boss 3.
+# Отказ (decline) запрещён; «Уйти с курса» — с шансом побега из боя.
+_PATROL_META: dict[str, tuple[str, str]] = {
+    "helion": (
+        "Патруль Конкордата",
+        "Боевой отряд Астрийского Конкордата взял вас на прицел. Переговоры бессмысленны.",
+    ),
+    "azimuth": (
+        "Отряд Вольной Лиги",
+        "Наёмные корабли Вольной Лиги требуют «пошлину за проход». Их настрой враждебен.",
+    ),
+    "cinder": (
+        "Рейд Пепельного Предела",
+        "Корабли Пепельного Предела вышли из-за астероидов. Они идут на абордаж!",
+    ),
+    "lumen": (
+        "Группа Синода Эонов",
+        "Автоматизированные корабли Синода Эонов классифицировали вас как угрозу.",
+    ),
+    "dark_cartel": (
+        "Засада Тёмного картеля",
+        "Глушилки Тёмного картеля окружили ваш корабль. Выхода нет.",
+    ),
+    "helios": (
+        "Каратели Гелиоса",
+        "Отряд Гелиоса обвинил вас в нарушении границ сектора.",
+    ),
+    "red_syndicate": (
+        "Охотники Красного синдиката",
+        "Красный синдикат назначил за вашу голову награду. Охотники уже здесь.",
+    ),
+    "veil_keepers": (
+        "Тени Завесы",
+        "Из аномалии вышли корабли Хранителей Завесы. Они не оставят свидетелей.",
+    ),
+}
+
+_TIER_WEIGHTS = [60, 25, 12, 3]
+
+EVENTS += [
+    dict(
+        code=f"patrol_{faction}",
+        name=name,
+        description=description,
+        kind="interactive",
+        fuel_cost=2,
+        danger_min=3,
+        danger_max=9,
+        weight=4,
+        can_refuse=False,
+        script={
+            "choices": [
+                {
+                    "key": "1",
+                    "text": "Принять бой",
+                    "outcome": {
+                        "battle": {
+                            "enemies": [code for code, _ in _FACTION_ENEMIES[faction]],
+                            "weights": _TIER_WEIGHTS,
+                        }
+                    },
+                },
+                {
+                    "key": "2",
+                    "text": "Уйти с курса",
+                    "outcome": {
+                        "evade": {
+                            "enemies": [code for code, _ in _FACTION_ENEMIES[faction]],
+                            "weights": _TIER_WEIGHTS,
+                        }
+                    },
+                },
+            ]
+        },
+    )
+    for faction, (name, description) in _PATROL_META.items()
+]
+
 
 async def ensure_seeds(session: AsyncSession) -> dict[str, int]:
     """Идемпотентно создаёт контент-заглушки. Возвращает число созданных записей."""

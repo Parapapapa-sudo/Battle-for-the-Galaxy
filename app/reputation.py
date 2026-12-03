@@ -170,25 +170,36 @@ async def pick_enemy_by_reputation(
     character: Character,
     enemy_codes: list[str],
     rng: Any,
+    base_weights: list[float] | None = None,
 ) -> str | None:
     """Взвешенный выбор противника из пула по репутации игрока с фракциями врагов
-    (та же формула — основа будущего PvP-подбора по фракциям)."""
+    (та же формула — основа будущего PvP-подбора по фракциям).
+
+    Противника своей фракции встретить нельзя (ТЗ) — такие коды исключаются.
+    base_weights — веса тиров (normal/dangerous/elite/boss), домножаются на
+    вес враждебности; порядок соответствует enemy_codes."""
     from app.models_game import EnemyTemplate
 
     if not enemy_codes:
         return None
+    base = (
+        {code: float(w) for code, w in zip(enemy_codes, base_weights, strict=True)}
+        if base_weights
+        else {}
+    )
     scale = int(await stores.get_param(session, "reputation.weight_scale", 10000))
     rows = (
         await session.execute(
-            sa.select(EnemyTemplate.code, Faction.code)
+            sa.select(EnemyTemplate.code, Faction.code, EnemyTemplate.faction_id)
             .outerjoin(Faction, Faction.id == EnemyTemplate.faction_id)
             .where(EnemyTemplate.code.in_(enemy_codes))
         )
     ).all()
+    rows = [r for r in rows if r[2] is None or r[2] != character.faction_id]
     if not rows:
         return None
     weights: list[float] = []
-    for _enemy_code, faction_code in rows:
+    for enemy_code, faction_code, _faction_id in rows:
         rep = 0
         if faction_code:
             faction = await session.scalar(
@@ -197,7 +208,7 @@ async def pick_enemy_by_reputation(
             if faction is not None:
                 row = await session.get(Reputation, (character.id, faction.id))
                 rep = row.value if row else 0
-        weights.append(hostility_weight(rep, scale))
+        weights.append(hostility_weight(rep, scale) * base.get(str(enemy_code), 1.0))
     codes = [r[0] for r in rows]
     return str(rng.choices(codes, weights=weights, k=1)[0])
 

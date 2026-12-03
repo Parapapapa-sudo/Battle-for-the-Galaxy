@@ -50,6 +50,21 @@ async def get_active_battle(session: AsyncSession, character_id: uuid.UUID) -> B
     )
 
 
+async def battle_image_pack(session: AsyncSession, battle: Battle) -> str:
+    """Пак картинок боя: enemies/<код врага>, если папка непуста, иначе общий battle.
+
+    Паки пополняются файлами в assets/images/enemies/<код>/ (ТЗ: свои картинки
+    у каждого противника)."""
+    from app.images import list_pack_files
+
+    template = await session.get(EnemyTemplate, battle.enemy_template_id)
+    if template is not None:
+        pack = f"enemies/{template.code}"
+        if list_pack_files(pack):
+            return pack
+    return "battle"
+
+
 async def _load_enemy(session: AsyncSession, enemy_code: str) -> EnemyTemplate:
     template = await session.scalar(
         sa.select(EnemyTemplate).where(

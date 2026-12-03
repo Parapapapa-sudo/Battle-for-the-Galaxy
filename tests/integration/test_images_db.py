@@ -77,9 +77,11 @@ async def test_battle_outcome_carries_image_pack(session, seeded, sessions):
     pack = None
     for _ in range(60):
         r = await send("attack")
-        if r.image_pack is not None:
+        if r.image_pack == "victory":
             pack = r.image_pack
             break
+        # раунды несут пак противника (enemies/<код> или общий battle)
+        assert r.image_pack in (None, "battle") or str(r.image_pack).startswith("enemies/")
     assert pack == "victory"
 
 
