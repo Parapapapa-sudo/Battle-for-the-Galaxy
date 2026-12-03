@@ -584,3 +584,62 @@ async def test_patrol_evade_chance_and_forced_battle(session, seeded):
         "boarding_raider",
         "ash_destroyer",
     }
+
+
+@requires_db
+async def test_neutral_and_negative_outcomes_give_no_rewards(session, seeded):
+    """Нейтральный/негативный исход — без наград: ни грантов, ни бонусного дропа (ТЗ)."""
+    from app.models_game import ItemTemplate
+
+    character = await _character(session, seeded, fuel=100)
+    expedition = await expeditions.launch_expedition(session, character)
+    template = await session.scalar(
+        sa.select(EventTemplate).where(EventTemplate.code == "patrol_cinder")
+    )
+    assert template is not None
+    # 100% бонусный дроп ионного газа — чтобы проверить, что он не сработает
+    ion_gas = await session.scalar(
+        sa.select(ItemTemplate).where(ItemTemplate.code == "ion_gas")
+    )
+    assert ion_gas is not None
+    ion_gas.drop_weight = 100
+    await session.flush()
+
+    async def _items() -> dict[str, int]:
+        _, rows = await characters.list_inventory(session, character.id)
+        return {r.code: r.qty for r in rows}
+
+    async def _event(seq: int) -> ExpeditionEvent:
+        event = ExpeditionEvent(
+            expedition_id=expedition.id,
+            event_template_id=template.id,
+            seq=seq,
+            snapshot={"code": "patrol_cinder", "kind": "interactive", "script": {}},
+        )
+        session.add(event)
+        await session.flush()
+        return event
+
+    before = await _items()
+    for seq, polarity in ((900, "neutral"), (901, "negative")):
+        await expeditions._apply_outcome(
+            session, character, expedition, await _event(seq),
+            {"polarity": polarity, "message": "…", "grants": [{"code": "repair_kit", "qty": 1}]},
+            random.Random(1),
+        )
+    after = await _items()
+    assert after.get("repair_kit", 0) == before.get("repair_kit", 0)  # грант не выдан
+    assert after.get("ion_gas", 0) == before.get("ion_gas", 0)  # дроп не сработал
+
+    # положительный исход — и грант, и бонусный дроп
+    await expeditions._apply_outcome(
+        session, character, expedition, await _event(902),
+        {"polarity": "positive", "message": "…", "grants": [{"code": "repair_kit", "qty": 1}]},
+        random.Random(1),
+    )
+    after = await _items()
+    assert after.get("repair_kit", 0) == before.get("repair_kit", 0) + 1
+    assert after.get("ion_gas", 0) > before.get("ion_gas", 0)
+
+    ion_gas.drop_weight = 0  # откат, чтобы не влиять на другие тесты
+    await session.flush()

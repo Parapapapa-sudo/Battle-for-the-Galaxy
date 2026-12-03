@@ -695,7 +695,11 @@ async def _apply_outcome(
         await session.flush()
         return effects
 
-    grants = outcome.get("grants", [])
+    # награды — только за положительный (или без полярности) исход (ТЗ):
+    # нейтральный и негативный исходы не дают ни грантов, ни бонусного дропа
+    polarity = str(outcome.get("polarity") or "")
+    grants_allowed = polarity not in ("neutral", "negative")
+    grants = outcome.get("grants", []) if grants_allowed else []
     grant_names: dict[str, str] = {}
     if grants:
         grant_names = {
@@ -728,7 +732,8 @@ async def _apply_outcome(
             await _apply_defeat(session, character, expedition, rng)
             effects.append(t("effect_ship_down", character.lang))
 
-    effects.extend(await _roll_expedition_drop(session, character, rng))
+    if grants_allowed:
+        effects.extend(await _roll_expedition_drop(session, character, rng))
 
     # репутация из исхода события: {"faction_code": ±N} (ТЗ)
     rep_deltas = outcome.get("reputation") or {}

@@ -797,8 +797,8 @@ EVENTS: list[dict[str, Any]] = [
                 },
                 {
                     "key": "2",
-                    "text": "Уйти с курса",
-                    "outcome": {"message": "Вы ушли от засады, потратив топливо на манёвр."},
+                    "text": "Проскочить",
+                    "outcome": {"evade": {"enemy": "pirate_scout"}},
                 },
             ]
         },
@@ -817,13 +817,13 @@ EVENTS: list[dict[str, Any]] = [
             "choices": [
                 {
                     "key": "1",
-                    "text": "Дать бой",
+                    "text": "Принять бой",
                     "outcome": {"message": "Капитан выходит на орбиту перехвата!", "battle": {"enemy": "pirate_captain"}},
                 },
                 {
                     "key": "2",
-                    "text": "Скрыться в поясе обломков",
-                    "outcome": {"message": "Вы ушли от погони."},
+                    "text": "Проскочить",
+                    "outcome": {"evade": {"enemy": "pirate_captain"}},
                 },
             ]
         },
@@ -832,7 +832,7 @@ EVENTS: list[dict[str, Any]] = [
 
 # --- Патрули фракций: по событию на фракцию, враг — из её roster (ТЗ) ---
 # Тиры в пуле: normal 60 / dangerous 25 / elite 12 / boss 3.
-# Отказ (decline) запрещён; «Уйти с курса» — с шансом побега из боя.
+# Отказ (decline) запрещён; «Проскочить» — с шансом побега из боя.
 _PATROL_META: dict[str, tuple[str, str]] = {
     "helion": (
         "Патруль Конкордата",
@@ -895,7 +895,7 @@ EVENTS += [
                 },
                 {
                     "key": "2",
-                    "text": "Уйти с курса",
+                    "text": "Проскочить",
                     "outcome": {
                         "evade": {
                             "enemies": [code for code, _ in _FACTION_ENEMIES[faction]],
