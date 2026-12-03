@@ -41,7 +41,9 @@ LABEL_KEY = {
     "attack": "kb_attack",
     "retreat": "kb_retreat",
     "decline": "kb_decline",
-    "use nano_patch": "kb_use_nano",
+    "use nano_patch": "kb_use_nano_patch",
+    "use nano_bots_medium": "kb_use_nano_bots_medium",
+    "use nano_bots_large": "kb_use_nano_bots_large",
     "factions": "kb_factions",
     "intro": "kb_start",
     "intro2": "kb_continue",
@@ -119,10 +121,25 @@ async def keyboard_for_character(
 
     battle = await get_active_battle(session, character_id)
     if battle is not None:
+        from app import characters as characters_app
+        from app import stores
+
         abilities = await installed_abilities(session, character)
+        # кнопки лечения — только на нано-ботов, которые реально есть в инвентаре
+        allowed = list(
+            await stores.get_param(
+                session, "combat.allowed_consumables", ["nano_patch"]
+            )
+            or []
+        )
+        _, inv_rows = await characters_app.list_inventory(session, character_id)
+        owned = {r.code for r in inv_rows}
+        heal_row: list[Any] = [
+            f"use {code}" for code in allowed if code in owned
+        ][:3]
         rows: list[list[Any]] = [
             ["attack"] + [str(a["combat_cmd"]) for a in abilities],
-            ["use nano_patch", "retreat"],
+            heal_row + ["retreat"],
         ]
         return vk_keyboard(rows, lang)
 

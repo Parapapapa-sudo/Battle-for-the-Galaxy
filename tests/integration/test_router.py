@@ -177,7 +177,7 @@ async def test_recipes_screen_human_readable(session, seeded, sessions):
         bus, sessions, platform="console", platform_user_id=user,
         text="recipes", idempotency_key=_key(),
     )
-    assert "«Нанопластырь» → 1× Нанопластырь (45 с)" in r.message
+    assert "«Нанопластырь» → 1× Нано-боты (малые) (45 с)" in r.message
     assert "Материалы: Металлолом 3/3" in r.message  # стартовый лом покрывает рецепт
     assert "✅ Готов" in r.message
     assert "craft craft_nano_patch" not in r.message  # коды заменены кнопками в Мастерской

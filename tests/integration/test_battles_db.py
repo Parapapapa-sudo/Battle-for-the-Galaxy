@@ -143,6 +143,32 @@ async def test_retreat_fail_spends_attempt_and_enemy_acts(session, seeded):
 
 
 @requires_db
+async def test_nano_bots_heal_percent_plus_flat(session, seeded):
+    """Нано-боты: лечение = % от максимальной прочности + фикс (ТЗ заказчика)."""
+    from app.models_game import ItemTemplate
+
+    character = await _character(session, seeded, hull=10)  # макс 100
+    # выдаём средние и большие боты
+    await characters.grant_items(session, character, code="nano_bots_medium", qty=1, allow_loss=True)
+    await characters.grant_items(session, character, code="nano_bots_large", qty=1, allow_loss=True)
+    battle = await _battle(session, character)
+    assert battle is not None
+
+    # средний: 25% от 100 + 25 = 50 → 10+50=60, враг ответит (~8) → 52..60
+    await battles.player_use_item(session, character, "nano_bots_medium", rng=random.Random(1))
+    ship = await session.get(Ship, character.id)
+    assert ship is not None
+    assert 45 <= ship.current_hull <= 60
+
+    # формула больших: 35 + 35 = 70 (проверяем по шаблону)
+    tpl = await session.scalar(
+        sa.select(ItemTemplate).where(ItemTemplate.code == "nano_bots_large")
+    )
+    assert tpl is not None
+    assert tpl.params == {"heal_pct": 35, "heal": 35}
+
+
+@requires_db
 async def test_consumable_heals_and_respects_turn_limit(session, seeded):
     character = await _character(session, seeded, hull=50)  # макс 100
     battle = await _battle(session, character)

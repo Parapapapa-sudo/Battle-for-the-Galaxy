@@ -274,7 +274,7 @@ async def test_expedition_menu_and_battle_keyboard(session, seeded):
     kb = await keyboard_for_character(session, character.id)
     assert kb is not None
     labels = set(_labels(kb))
-    assert {"⚔️ Атака", "shot", "🏃 Отступить", "🧰 Ремонт"} <= labels
+    assert {"⚔️ Атака", "shot", "🏃 Отступить", "🧰 Малые"} <= labels  # малые нано-боты в стартовом наборе
     assert "go" not in labels  # в бою экспедиционного меню нет
 
 

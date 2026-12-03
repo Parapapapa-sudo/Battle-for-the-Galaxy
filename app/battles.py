@@ -388,9 +388,12 @@ async def player_use_item(
         raise DomainError("no_item", f"Нет «{code}» в инвентаре.")
 
     ship = await expeditions.get_ship(session, character.id)
-    heal = int((template.params or {}).get("heal", 0))
-    if heal > 0:
+    params = template.params or {}
+    heal_flat = int(params.get("heal", 0))
+    heal_pct = int(params.get("heal_pct", 0))
+    if heal_flat > 0 or heal_pct > 0:
         cap = max_hull(ship.base_max_hull, ship.malfunctions)
+        heal = heal_flat + cap * heal_pct // 100  # нано-боты: % от максимума + фикс (ТЗ)
         before = ship.current_hull
         ship.current_hull = min(cap, before + heal)
         summary = t("sum_use_heal", lang, name=template.name, healed=ship.current_hull - before)

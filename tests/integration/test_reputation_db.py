@@ -54,7 +54,7 @@ async def test_trader_offer_flow(session, seeded):
     await economy.credit(session, character, economy.QUANT, 500, reason="test")
     cheap = next(c for c in choices if c["outcome"]["trader"]["min_rep"] == 0)
     line = await expeditions._trader_purchase(session, character, cheap["outcome"]["trader"])
-    assert "Куплено" in line and "Нанопластырь" in line
+    assert "Куплено" in line and "Нано-боты" in line
     wallet = await economy.get_wallet(session, character.id, economy.QUANT)
     # 500 кредита + 200 за авто-принятое первое задание (вылет) − 150 покупка
     assert wallet.balance == 500 + 200 - 150
