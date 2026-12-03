@@ -50,7 +50,7 @@ async def test_create_character_full_kit(session, seeded):
     ship = await session.get(Ship, character.id)
     assert ship is not None
     assert ship.current_hull == ship.base_max_hull == 100
-    assert ship.fuel == 50
+    assert ship.fuel == 100
     assert ship.status == "dock"
 
     inventories = {
@@ -136,7 +136,7 @@ async def test_seeds_idempotent(session):
     first = await ensure_seeds(session)
     assert first["factions"] == 9 and first["items"] == 19 and first["ships"] == 4  # 4 игровых + 5 нейтральных
     assert first["events"] == 8 and first["event_tables"] == 1
-    assert first["enemies"] == 3 and first["enemy_abilities"] == 1 and first["loot_tables"] == 3
+    assert first["enemies"] == 35 and first["enemy_abilities"] == 1 and first["loot_tables"] == 7
     assert first["modules"] == 5 and first["recipes"] == 5 and first["shop_offers"] == 5
     assert first["quests"] == 4
     second = await ensure_seeds(session)

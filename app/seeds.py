@@ -454,6 +454,141 @@ LOOT_TABLES: dict[str, list[dict[str, Any]]] = {
     ],
 }
 
+# --- Враги фракций: 4 корабля на фракцию; статы тиров едины для всех фракций (ТЗ) ---
+# (category, stats, репутация за победу, abilities, passives, weaknesses, loot)
+_ENEMY_TIERS: list[
+    tuple[str, dict[str, int], int, list[str], dict[str, int], dict[str, int], str]
+] = [
+    ("normal", {"hull": 40, "damage": 8, "xp": 15}, -25, [], {}, {}, "tier_normal_loot"),
+    (
+        "dangerous",
+        {"hull": 70, "damage": 12, "xp": 30},
+        -50,
+        ["railgun_burst"],
+        {},
+        {},
+        "tier_dangerous_loot",
+    ),
+    (
+        "elite",
+        {"hull": 120, "damage": 16, "xp": 60},
+        -100,
+        ["railgun_burst"],
+        {"damage_reduction_pct": 20},
+        {"bonus_damage_taken_pct": 25},
+        "tier_elite_loot",
+    ),
+    (
+        "boss",
+        {"hull": 200, "damage": 22, "xp": 120},
+        -200,
+        ["railgun_burst"],
+        {"damage_reduction_pct": 30},
+        {"bonus_damage_taken_pct": 25},
+        "tier_boss_loot",
+    ),
+]
+
+# roster фракции: от лёгкого корабля к флагману (порядок = порядок тиров)
+_FACTION_ENEMIES: dict[str, list[tuple[str, str]]] = {
+    "helion": [  # Астрийский Конкордат
+        ("concord_interceptor", "Конкордатский перехватчик"),
+        ("concord_frigate", "Конкордатский фрегат"),
+        ("imperial_destroyer", "Имперский эсминец"),
+        ("concord_battlecruiser", "Линейный крейсер Конкордата"),
+    ],
+    "azimuth": [  # Вольная Лига
+        ("league_corsair", "Наёмный корсар"),
+        ("corporate_guard", "Корпоративный страж"),
+        ("trade_raider", "Торговый рейдер"),
+        ("house_cruiser", "Крейсер торгового дома"),
+    ],
+    "cinder": [  # Пепельный Предел
+        ("void_marauder", "Пустотный мародёр"),
+        ("clan_cutthroat", "Клановый головорез"),
+        ("boarding_raider", "Абордажный рейдер"),
+        ("ash_destroyer", "Пепельный разрушитель"),
+    ],
+    "lumen": [  # Синод Эонов
+        ("eon_observer", "Эоновский наблюдатель"),
+        ("eon_warden", "Эоновский страж"),
+        ("matrix_keeper", "Хранитель матрицы"),
+        ("eon_arbiter", "Эоновский арбитр"),
+    ],
+    "dark_cartel": [  # Тёмный картель
+        ("shadow_courier", "Теневой курьер"),
+        ("cartel_liquidator", "Картельный ликвидатор"),
+        ("dusk_hunter", "Сумрачный охотник"),
+        ("black_executioner", "Чёрный палач"),
+    ],
+    "helios": [  # Гелиос
+        ("solar_scout", "Солнечный разведчик"),
+        ("helios_guard", "Гелиосский страж"),
+        ("plasma_punisher", "Плазменный каратель"),
+        ("solar_colossus", "Солнечный исполин"),
+    ],
+    "red_syndicate": [  # Красный синдикат
+        ("red_striker", "Красный штурмовик"),
+        ("syndicate_executioner", "Синдикатский палач"),
+        ("blood_destroyer", "Кровавый эсминец"),
+        ("red_dominator", "Красный доминатор"),
+    ],
+    "veil_keepers": [  # Хранители Завесы
+        ("veil_warden", "Страж Завесы"),
+        ("silent_sentinel", "Безмолвный дозорный"),
+        ("dusk_keeper", "Сумрачный хранитель"),
+        ("abyss_herald", "Вестник Бездны"),
+    ],
+}
+
+ENEMIES += [
+    dict(
+        code=code,
+        faction=faction,
+        reputation={faction: rep_delta},
+        category=category,
+        name=name,
+        stats=stats,
+        abilities=abilities,
+        passives=passives,
+        weaknesses=weaknesses,
+        loot_code=loot_code,
+    )
+    for faction, roster in _FACTION_ENEMIES.items()
+    for (category, stats, rep_delta, abilities, passives, weaknesses, loot_code), (
+        code,
+        name,
+    ) in zip(_ENEMY_TIERS, roster, strict=True)
+]
+
+# Общие лут-таблицы тиров (материалы крафта; % выпадения правится в админке)
+LOOT_TABLES.update(
+    {
+        "tier_normal_loot": [
+            dict(item="scrap_metal", weight=10, qty_min=8, qty_max=12, chance=1.0),
+            dict(item="ion_gas", weight=4, qty_min=1, qty_max=2, chance=0.4),
+        ],
+        "tier_dangerous_loot": [
+            dict(item="scrap_metal", weight=10, qty_min=12, qty_max=20, chance=1.0),
+            dict(item="biogel", weight=4, qty_min=1, qty_max=2, chance=0.4),
+            dict(item="ion_gas", weight=4, qty_min=1, qty_max=3, chance=0.5),
+        ],
+        "tier_elite_loot": [
+            dict(item="scrap_metal", weight=10, qty_min=20, qty_max=30, chance=1.0),
+            dict(item="durastal", weight=5, qty_min=1, qty_max=2, chance=0.5),
+            dict(item="energy_crystal", weight=4, qty_min=1, qty_max=1, chance=0.4),
+            dict(item="microchips", weight=4, qty_min=1, qty_max=2, chance=0.4),
+        ],
+        "tier_boss_loot": [
+            dict(item="scrap_metal", weight=10, qty_min=30, qty_max=45, chance=1.0),
+            dict(item="titanostal", weight=4, qty_min=1, qty_max=2, chance=0.5),
+            dict(item="psi_crystal", weight=3, qty_min=1, qty_max=1, chance=0.35),
+            dict(item="trinium_ore", weight=2, qty_min=1, qty_max=2, chance=0.3),
+            dict(item="quantum_processor", weight=2, qty_min=1, qty_max=1, chance=0.25),
+        ],
+    }
+)
+
 # --- Заглушки модулей (ТЗ: способности активные, навыки пассивные) ---
 MODULES: list[dict[str, Any]] = [
     dict(
@@ -499,7 +634,7 @@ MODULES: list[dict[str, Any]] = [
 ]
 
 # Стартовые корабли: характеристики — ЗАГЛУШКИ (открытый вопрос баланса ТЗ №3)
-_START_SHIP_STATS = {"max_hull": 100, "fuel_capacity": 50, "attack": 5, "defense": 5}
+_START_SHIP_STATS = {"max_hull": 100, "fuel_capacity": 100, "attack": 5, "defense": 5}
 
 _START_ITEMS = [
     {"code": "scrap_metal", "qty": 10},

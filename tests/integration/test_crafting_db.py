@@ -125,7 +125,7 @@ async def test_refuel_price_cooldown_and_subscription(session, seeded):
     from app import economy, market
     from app.models_game import Subscription
 
-    character = await _character(session, seeded)  # hall=workshop, топливо 50 из 50
+    character = await _character(session, seeded)  # hall=workshop, топливо 50 из 100
     ship = await session.get(Ship, character.id)
     assert ship is not None
     ship.fuel = 10
@@ -133,7 +133,7 @@ async def test_refuel_price_cooldown_and_subscription(session, seeded):
     await session.flush()
 
     # полный бак заправлять нельзя
-    ship.fuel = 50
+    ship.fuel = 100
     await session.flush()
     with pytest.raises(DomainError) as exc_info:
         await crafting.refuel(session, character)
@@ -143,7 +143,7 @@ async def test_refuel_price_cooldown_and_subscription(session, seeded):
     ship.fuel = 10
     await session.flush()
     fuel, cap = await crafting.refuel(session, character)
-    assert (fuel, cap) == (50, 50)
+    assert (fuel, cap) == (100, 100)
     wallet = await economy.get_wallet(session, character.id, economy.QUANT)
     assert wallet.balance == 500
     with pytest.raises(DomainError) as exc_info:
@@ -170,7 +170,7 @@ async def test_refuel_price_cooldown_and_subscription(session, seeded):
     await session.flush()
     assert await market.has_active_subscription(session, character)
     fuel, _ = await crafting.refuel(session, character)
-    assert fuel == 50
+    assert fuel == 100
 
     # вне Мастерской заправка недоступна
     character.hall = "main"
@@ -438,7 +438,7 @@ async def test_refuel_emergency_free_when_tank_empty_and_broke(session, seeded):
     assert (await economy.get_wallet(session, character.id, economy.QUANT)).balance == 0
 
     fuel, cap = await crafting.refuel(session, character)
-    assert (fuel, cap) == (50, 50)
+    assert (fuel, cap) == (100, 100)
     assert (await economy.get_wallet(session, character.id, economy.QUANT)).balance == 0
 
     # при наличии квантов обычная платная заправка не меняется
@@ -449,5 +449,5 @@ async def test_refuel_emergency_free_when_tank_empty_and_broke(session, seeded):
     character.last_refuel_at = None
     await session.flush()
     fuel, _ = await crafting.refuel(session, character)
-    assert fuel == 50
+    assert fuel == 100
     assert (await economy.get_wallet(session, character.id, economy.QUANT)).balance == 500

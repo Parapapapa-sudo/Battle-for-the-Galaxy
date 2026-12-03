@@ -59,7 +59,7 @@ async def test_full_player_journey(session, seeded, sessions):
         bus, sessions, platform="console", platform_user_id=user,
         text="ship", idempotency_key=_key(),
     )
-    assert "Топливо: 50" in r6.message
+    assert "Топливо: 100" in r6.message
 
     # неизвестная команда
     r7 = await route_text_command(
