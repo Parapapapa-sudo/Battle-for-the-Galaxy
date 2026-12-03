@@ -707,15 +707,15 @@ async def _apply_outcome(
             enemy_code=enemy_code,
             expedition=expedition if expedition.status == "active" else None,
         )
-        from app.battles import describe_hp_block
+        from app.battles import describe_battle_intro
 
         enemy_name = str(battle.enemy_snapshot.get("name", "?"))
         effects.append(t("battle_join", character.lang, name=enemy_name))
-        # HP сторон — отдельным сообщением сразу после «вступили в бой» (ТЗ)
+        # вступительная карточка: HP + характеристики значками, один раз (ТЗ)
         await stores.add_outbox(
             session,
             character_id=character.id,
-            text=await describe_hp_block(session, battle, character.lang, enemy_first=True),
+            text=await describe_battle_intro(session, battle, character.lang),
         )
         event.status = "resolved"
         event.resolution = {

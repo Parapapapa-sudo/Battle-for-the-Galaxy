@@ -80,8 +80,8 @@ async def test_battle_outcome_carries_image_pack(session, seeded, sessions):
         if r.image_pack == "victory":
             pack = r.image_pack
             break
-        # раунды несут пак противника (enemies/<код> или общий battle)
-        assert r.image_pack in (None, "battle") or str(r.image_pack).startswith("enemies/")
+        # раунды — без картинок (ТЗ): пак только при вступлении и в финале
+        assert r.image_pack is None
     assert pack == "victory"
 
 

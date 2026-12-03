@@ -381,14 +381,15 @@ async def _battle_message(
 
 
 async def _battle_pack(session: AsyncSession, battle: Battle) -> str | None:
-    """Пак картинки боя: финал — победа/поражение, раунды — картинка противника."""
+    """Пак картинки боя: только финал — победа/поражение (ТЗ).
+
+    Раунды идут без картинок; картинка врага — один раз при вступлении в бой
+    (сообщение «Вы вступили в бой», см. cmd_choice / arrive_event)."""
     if battle.status == "won":
         return "victory"
     if battle.status == "lost":
         return "defeat"
-    from app.battles import battle_image_pack
-
-    return await battle_image_pack(session, battle)
+    return None
 
 
 async def cmd_attack(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
