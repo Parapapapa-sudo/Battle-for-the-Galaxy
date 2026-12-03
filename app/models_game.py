@@ -573,6 +573,8 @@ class RecipeTemplate(Base, TimestampMixin):
     code: Mapped[str] = mapped_column(String(64), unique=True)
     name: Mapped[str] = mapped_column(String(128))
     result_item_code: Mapped[str] = mapped_column(String(64), nullable=False)
+    # крафт модуля (ТЗ): результат — ModuleInstance, а не предмет инвентаря
+    result_module_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
     result_qty: Mapped[int] = mapped_column(default=1)
     materials: Mapped[list[Any]] = mapped_column(MutList, default=list)
     duration_sec: Mapped[int] = mapped_column(default=60)

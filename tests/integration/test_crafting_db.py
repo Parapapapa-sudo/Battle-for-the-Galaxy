@@ -451,3 +451,45 @@ async def test_refuel_emergency_free_when_tank_empty_and_broke(session, seeded):
     fuel, _ = await crafting.refuel(session, character)
     assert fuel == 100
     assert (await economy.get_wallet(session, character.id, economy.QUANT)).balance == 500
+
+
+@requires_db
+async def test_craft_module_recipe_grants_module(session, seeded):
+    """Крафт модуля (ТЗ): рецепт за время, результат — модуль в оснащении, не предмет."""
+    from app import modules
+    from app.models_game import ItemTemplate
+
+    character = await _character(session, seeded)
+    character.hall = "workshop"
+    # материалы для «Прицельного комплекса»
+    for code, qty in (("microchips", 3), ("energy_crystal", 2), ("durastal", 2)):
+        await characters.grant_items(session, character, code=code, qty=qty)
+    await session.flush()
+
+    recipes = await crafting.list_recipes(session, character)
+    recipe = next(r for r in recipes if r["code"] == "craft_sniper_complex")
+    assert recipe["result"]["category"] == "module"
+    assert recipe["result"]["name"] == "Прицельный комплекс"
+    assert recipe["can_craft"] is True
+
+    job = await crafting.start_craft(session, character, "craft_sniper_complex")
+    assert job is not None  # за время, не мгновенно
+    await _backdate_job(session, job)
+    await session.flush()
+    assert await _run_due(session) >= 1
+    await session.refresh(job)
+    assert job.status == "done"
+
+    mods = await modules.list_modules(session, character)
+    assert any(m["code"] == "sniper_complex" for m in mods)
+    # в инвентарь предмет не падал
+    _, items = await characters.list_inventory(session, character.id)
+    assert not any(r.code == "sniper_complex" for r in items)
+    assert await session.scalar(
+        sa.select(ItemTemplate).where(ItemTemplate.code == "sniper_complex")
+    ) is None  # модули — не предметы
+
+    # установка модуля даёт бонус крита
+    await modules.install_module(session, character, "sniper_complex")
+    stats = await modules.effective_combat_stats(session, character)
+    assert stats["crit_chance_pct"] == 20 + 3

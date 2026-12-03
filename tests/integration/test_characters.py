@@ -144,7 +144,13 @@ async def test_seeds_idempotent(session):
     # 8 базовых + 8 патрулей + топливный тайник + служебный faction_quest_offer
     assert total_events == 18 and first["event_tables"] == 1
     assert first["enemies"] == 35 and first["enemy_abilities"] == 1 and first["loot_tables"] == 7
-    assert first["modules"] == 5 and first["recipes"] == 5 and first["shop_offers"] == 5
+    from app.models_game import ModuleTemplate, RecipeTemplate
+
+    # итог, а не счётчик: часть контента могла вставить миграция 0044
+    total_modules = await session.scalar(sa.select(sa.func.count()).select_from(ModuleTemplate))
+    total_recipes = await session.scalar(sa.select(sa.func.count()).select_from(RecipeTemplate))
+    assert total_modules == 9 and total_recipes == 10  # 5+4 модуля, 5+5 рецептов
+    assert first["shop_offers"] == 5
     assert first["quests"] == 4
     second = await ensure_seeds(session)
     assert second == {

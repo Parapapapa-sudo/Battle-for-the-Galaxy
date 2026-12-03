@@ -70,6 +70,20 @@ async def list_recipes(session: AsyncSession, character: Character) -> list[dict
     ).all():
         names[code] = name
         categories[code] = category
+    # рецепты модулей: имя и категория — из шаблонов модулей (ТЗ: крафт модулей)
+    from app.models_game import ModuleTemplate
+
+    module_codes = {r.result_module_code for r in recipes if r.result_module_code}
+    if module_codes:
+        for code, name in (
+            await session.execute(
+                sa.select(ModuleTemplate.code, ModuleTemplate.name).where(
+                    ModuleTemplate.code.in_(module_codes)
+                )
+            )
+        ).all():
+            names[code] = name
+            categories[code] = "module"
     result = []
     for recipe in recipes:
         materials = []
@@ -172,6 +186,8 @@ def max_craftable(materials: list[dict[str, Any]], owned: dict[str, int]) -> int
 
 
 async def result_category(session: AsyncSession, recipe: RecipeTemplate) -> str:
+    if recipe.result_module_code:
+        return "module"  # крафт модулей — всегда за время (ТЗ)
     from app.models_game import ItemTemplate
 
     return str(
@@ -364,7 +380,16 @@ async def craft_done_handler(session: AsyncSession, payload: dict[str, Any]) -> 
                 "crafted",
                 {"code": recipe.result_item_code},
             )
-        # результат: в инвентарь; при нехватке места — в «Ожидает получения» (ТЗ, не теряется)
+        # результат: модуль — в оснащение (ТЗ); предмет — в инвентарь,
+        # при нехватке места — в «Ожидает получения» (не теряется)
+        if recipe.result_module_code:
+            from app.modules import grant_module
+
+            char = await _character(session, job.character_id)
+            for _ in range(total_qty):
+                await grant_module(session, char, recipe.result_module_code)
+            important.append(f"{recipe.name} ×{total_qty} (модуль в оснащении)")
+            continue
         try:
             await characters.grant_items(
                 session,
