@@ -257,27 +257,49 @@ async def equipment(character: Character = Depends(current_character)) -> dict[s
 
 @router.get("/shop")
 async def shop(character: Character = Depends(current_character)) -> dict[str, Any]:
-    """Витрина магазина: название, цена, вид (паки Эонов за ₽, подписки за Эоны)."""
-    from app import market
+    """Витрина магазина по разделам (ТЗ): Эоны/подписки, наборы, улучшения."""
+    from app import economy, market, stores
 
     async with session_factory() as session, transactional(session):
         from app.images import icon_url
 
+        rate = int(await stores.get_param(session, "eon.rub_rate", 1))
+        wallet = await economy.get_wallet(session, character.id, economy.EON)
         offers = await market.list_offers(session)
-        return {
-            "offers": [
+        sub7 = next((o for o in offers if o.code == "sub_7"), None)
+        out = []
+        for o in offers:
+            if o.kind == "pack":
+                continue  # фикс-паки заменены страницей произвольной суммы (ТЗ)
+            section = {"subscription": "subs", "items": "packs", "upgrade": "upgrades"}.get(
+                o.kind, "packs"
+            )
+            # скидка месячной подписки против покупки 7-дневной (ТЗ)
+            discount = None
+            if o.code == "sub_30" and sub7 is not None and sub7.price_eon:
+                weekly_cost = round(30 / 7 * sub7.price_eon)
+                if weekly_cost > o.price_eon:
+                    discount = round((1 - o.price_eon / weekly_cost) * 100)
+            icon = icon_url("shop", o.code)
+            if o.kind == "items":
+                first = (o.payload.get("items") or [{}])[0]
+                icon = icon_url("items", str(first.get("code", ""))) or icon
+            out.append(
                 {
                     "code": o.code,
-                    "icon": icon_url("shop", o.code),
+                    "icon": icon,
                     "kind": o.kind,
-                    "title": market.offer_title(o, character.lang),
-                    "price_rub": o.price_rub if o.kind == "pack" else None,
-                    "price_eon": o.price_eon if o.kind == "subscription" else None,
-                    "eons": int(o.payload.get("eons", 0)) if o.kind == "pack" else None,
+                    "section": section,
+                    "title": await market.offer_title(session, o, character.lang),
+                    "price_eon": o.price_eon,
+                    "discount_pct": discount,
+                    "payload": o.payload if o.kind == "upgrade" else None,
                 }
-                for o in offers
-            ]
-
+            )
+        return {
+            "eon_rate": rate,
+            "eon_balance": wallet.balance,
+            "offers": out,
         }
 
 

@@ -200,7 +200,7 @@ async def test_shop_display_and_buy_flow(session, seeded, sessions):
     )
     assert "💎 Эоны (оплата в рублях)" in r.message
     assert "100 Эонов за 100 ₽" in r.message
-    assert "Подписка на 7 дн. — 99 Эонов" in r.message
+    assert "Подписка на 7 дн. — 50 Эонов" in r.message
     assert "subscription —" not in r.message  # сырых кодов/видов больше нет
 
     # пак Эонов → платёжный заказ со ссылкой на оплату (не списание Эонов)

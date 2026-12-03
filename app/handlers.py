@@ -852,13 +852,13 @@ async def cmd_shop(session: AsyncSession, ctx: CommandContext, args: dict[str, A
     if packs:
         lines = [t("shop_section_rub", lang)]
         for offer in packs:
-            lines.append("— " + market.offer_title(offer, lang))
+            lines.append("— " + await market.offer_title(session, offer, lang))
         blocks.append("\n".join(lines))
     if subs:
         lines = [t("shop_section_eon", lang)]
         for offer in subs:
             lines.append(
-                "— " + market.offer_title(offer, lang) + t("shop_price_eon", lang, price=offer.price_eon)
+                "— " + await market.offer_title(session, offer, lang) + t("shop_price_eon", lang, price=offer.price_eon)
             )
         blocks.append("\n".join(lines))
     blocks.append(t("shop_hint", lang))

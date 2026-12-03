@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 import sqlalchemy as sa
 
-from app import characters, economy, market
+from app import characters, economy, market, payments
 from app.models import Timer
 from app.models_game import (
     Character,
@@ -336,7 +336,7 @@ async def test_subscription_buy_and_expiry(session, seeded):
     )
     assert sub is not None and sub.kind == "sub_7"
     eon_balance, _ = await _balance(session, character, economy.EON)
-    assert eon_balance == 500 - 99
+    assert eon_balance == 500 - 50  # sub_7 = 50 Эонов (ТЗ)
 
     # бонусы: +50% инвентаря, +слот крафта (ТЗ)
     assert character.inventory_size == 45
@@ -429,3 +429,53 @@ async def test_bot_and_miniapp_share_one_auction(session, seeded):
     assert exc_info.value.code == "fixed_price_lot"
     res = await market.buy_lot_fixed(session, buyer, str(lot.id))
     assert res == {"bought": 3, "spent": 180}
+
+
+@requires_db
+async def test_shop_item_pack_and_inventory_upgrade(session, seeded):
+    """Магазин (ТЗ): набор предметов и улучшение +5 слотов инвентаря за Эоны."""
+    character = await _character(session, seeded)
+    await economy.credit(session, character, economy.EON, 100, reason="test")
+    size_before = character.inventory_size
+
+    await market.buy_offer(session, character, "pack_repair_kit_10")
+    _, rows = await characters.list_inventory(session, character.id)
+    kits = sum(r.qty for r in rows if r.code == "repair_kit")
+    assert kits == 2 + 10  # 2 стартовых + набор
+
+    await market.buy_offer(session, character, "upgrade_inv_5")
+    assert character.inventory_size == size_before + 5
+
+    wallet = await economy.get_wallet(session, character.id, economy.EON)
+    assert wallet.balance == 100 - 50 - 20
+
+
+@requires_db
+async def test_custom_eon_order_one_rub_per_eon(session, seeded):
+    """Произвольное количество Эонов (ТЗ): 1 Эон = 1 ₽, сумма фиксируется."""
+    from adapters.payments.mock import MockProvider
+
+    character = await _character(session, seeded)
+    provider = MockProvider(base_url="http://test")
+    order = await payments.create_eon_order(
+        session, character, eons=137, provider=provider
+    )
+    assert order.eons == 137 and order.amount_rub == 137
+    assert order.offer_id is None
+    assert order.pay_url
+
+    with pytest.raises(DomainError):
+        await payments.create_eon_order(session, character, eons=0, provider=provider)
+
+
+@requires_db
+async def test_subscription_prices_and_discount(session, seeded):
+    """Подписки (ТЗ): 7 дн — 50 Эонов, 30 дн — 200; скидка видна в расчёте."""
+    from app.models_game import ShopOffer
+
+    sub7 = await session.scalar(sa.select(ShopOffer).where(ShopOffer.code == "sub_7"))
+    sub30 = await session.scalar(sa.select(ShopOffer).where(ShopOffer.code == "sub_30"))
+    assert sub7 is not None and sub7.price_eon == 50
+    assert sub30 is not None and sub30.price_eon == 200
+    weekly_cost = round(30 / 7 * sub7.price_eon)
+    assert weekly_cost > sub30.price_eon  # скидка существует

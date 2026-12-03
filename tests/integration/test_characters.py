@@ -150,7 +150,7 @@ async def test_seeds_idempotent(session):
     total_modules = await session.scalar(sa.select(sa.func.count()).select_from(ModuleTemplate))
     total_recipes = await session.scalar(sa.select(sa.func.count()).select_from(RecipeTemplate))
     assert total_modules == 14 and total_recipes == 21  # 14 модулей; 16 + 5 стимов
-    assert first["shop_offers"] == 5
+    assert first["shop_offers"] == 8  # +2 набора и улучшение (ТЗ)
     assert first["quests"] == 4
     second = await ensure_seeds(session)
     assert second == {

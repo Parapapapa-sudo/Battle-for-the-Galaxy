@@ -728,7 +728,7 @@ async def list_offers(session: AsyncSession) -> list[ShopOffer]:
     )
 
 
-def offer_title(offer: ShopOffer, lang: str = "ru") -> str:
+async def offer_title(session: AsyncSession, offer: ShopOffer, lang: str = "ru") -> str:
     """Человекочитаемое название предложения (для витрины и кнопок, без кодов)."""
     from app.locale import t
 
@@ -736,6 +736,24 @@ def offer_title(offer: ShopOffer, lang: str = "ru") -> str:
         return t(
             "shop_pack_name", lang,
             eons=int(offer.payload.get("eons", 0)), rub=offer.price_rub,
+        )
+    if offer.kind == "items":
+        items = offer.payload.get("items") or []
+        if items:
+            first = items[0]
+            name = await session.scalar(
+                sa.select(ItemTemplate.name).where(
+                    ItemTemplate.code == str(first.get("code", ""))
+                )
+            )
+            return t(
+                "shop_items_name", lang,
+                qty=int(first.get("qty", 1)), name=name or str(first.get("code", "?")),
+            )
+        return offer.code
+    if offer.kind == "upgrade":
+        return t(
+            "shop_upgrade_inv", lang, slots=int(offer.payload.get("inventory_slots", 0))
         )
     days = SUB_DURATION.get(str(offer.payload.get("kind", offer.code)), "?")
     return t("shop_sub_name", lang, days=days)
@@ -764,6 +782,24 @@ async def buy_offer(session: AsyncSession, character: Character, offer_code: str
     if offer.kind == "subscription":
         kind = str(offer.payload.get("kind", "sub_7"))
         await grant_subscription(session, character, kind, purchase)
+    elif offer.kind == "items":
+        # набор предметов (ТЗ): выдача с фолбэком в «Ожидает получения»
+        for item in offer.payload.get("items") or []:
+            code, qty = str(item["code"]), int(item["qty"])
+            try:
+                await characters.grant_items(
+                    session, character, code=code, qty=qty, allow_loss=False
+                )
+            except DomainError:
+                await characters.grant_items(
+                    session, character, code=code, qty=qty, kind="waiting", allow_loss=True
+                )
+    elif offer.kind == "upgrade":
+        # улучшение (ТЗ): +N слотов инвентаря навсегда
+        slots = int(offer.payload.get("inventory_slots", 0))
+        if slots > 0:
+            character.inventory_size += slots
+    await session.flush()
     return purchase
 
 

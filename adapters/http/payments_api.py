@@ -24,6 +24,11 @@ class CreateOrderBody(BaseModel):
     idempotency_key: str | None = None
 
 
+class CreateEonOrderBody(BaseModel):
+    eons: int
+    idempotency_key: str | None = None
+
+
 def _guard(exc: DomainError) -> NoReturn:
     raise HTTPException(status_code=400, detail=exc.message) from exc
 
@@ -51,6 +56,28 @@ async def create_order(
             order = await payments.create_order(
                 session, character,
                 offer_code=body.offer_code,
+                provider=provider_from_settings(request.app.state.settings),
+                idempotency_key=body.idempotency_key,
+            )
+            return await payments.order_status(session, character, order.id)
+        except DomainError as exc:
+            _guard(exc)
+
+
+@router.post("/api/payments/eons")
+async def create_eon_order(
+    request: Request,
+    body: CreateEonOrderBody,
+    character: Character = Depends(current_character),
+) -> dict[str, Any]:
+    """Заказ произвольного количества Эонов (ТЗ: 1 Эон = 1 ₽)."""
+    from adapters.payments.mock import provider_from_settings
+
+    async with session_factory() as session, transactional(session):
+        try:
+            order = await payments.create_eon_order(
+                session, character,
+                eons=body.eons,
                 provider=provider_from_settings(request.app.state.settings),
                 idempotency_key=body.idempotency_key,
             )

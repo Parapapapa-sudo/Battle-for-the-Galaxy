@@ -139,9 +139,12 @@ async def test_miniapp_sections_api(http_seeded):
             assert {"passive_modules", "active_modules", "storage"} <= set(r.json())
 
             r = await client.get("/api/shop", headers=h)
-            titles = [o["title"] for o in r.json()["offers"]]
-            assert any("100 Эонов за 100 ₽" in t for t in titles)
+            shop = r.json()
+            titles = [o["title"] for o in shop["offers"]]
             assert any("Подписка на 7 дн." in t for t in titles)
+            assert any("Ремкомплект" in t for t in titles)  # наборы предметов (ТЗ)
+            assert any("Инвентарь +5" in t for t in titles)  # улучшения (ТЗ)
+            assert shop["eon_rate"] == 1 and "eon_balance" in shop
 
             r = await client.get("/api/journal", headers=h)
             j = r.json()

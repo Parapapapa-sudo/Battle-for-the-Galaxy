@@ -109,6 +109,55 @@ async def create_order(
     return order
 
 
+async def create_eon_order(
+    session: AsyncSession,
+    character: Character,
+    *,
+    eons: int,
+    provider: Any,
+    idempotency_key: str | None = None,
+) -> PaymentOrder:
+    """Заказ произвольного количества Эонов (ТЗ: 1 Эон = 1 ₽, вводит игрок)."""
+    if idempotency_key:
+        existing = await session.scalar(
+            sa.select(PaymentOrder).where(PaymentOrder.idempotency_key == idempotency_key)
+        )
+        if existing is not None:
+            return existing
+    if eons < 1 or eons > 100_000:
+        raise DomainError("bad_amount", "Количество Эонов: от 1 до 100 000.")
+    rate = int(await stores.get_param(session, "eon.rub_rate", 1))
+    order = PaymentOrder(
+        character_id=character.id,
+        offer_id=None,
+        provider=provider.name,
+        provider_order_id="pending",
+        amount_rub=eons * rate,
+        eons=eons,
+        status="created",
+        idempotency_key=idempotency_key,
+    )
+    session.add(order)
+    await session.flush()
+
+    created = await provider.create_order(
+        order_id=str(order.id),
+        amount_rub=order.amount_rub,
+        description=f"Battle for the Galaxy: {eons} Eons",
+    )
+    order.provider_order_id = created.provider_order_id
+    order.pay_url = created.pay_url
+    if created.status != "created":
+        order.status = created.status
+    await _journal(
+        session, order, "order_created", actor="user",
+        amount_rub=order.amount_rub, eons=order.eons,
+        payload={"custom_eons": eons, "provider_order_id": created.provider_order_id},
+    )
+    await session.flush()
+    return order
+
+
 # --- webhook и статусы ----------------------------------------------------------------
 
 

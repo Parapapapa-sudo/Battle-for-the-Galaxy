@@ -535,28 +535,82 @@ async function viewCraft() {
 // --- Магазин --------------------------------------------------------------------
 async function viewShop() {
   const shop = await api("/api/shop");
-  const cells = shop.offers.map(o => {
-    const ic = o.kind === "pack" ? "💎" : "⭐";
-    const price = o.kind === "pack" ? o.price_rub + " ₽" : o.price_eon + " Эонов";
+  const cell = (o) => {
+    const price = o.price_eon + " 💎" + (o.discount_pct ? ` <span style="color:#7ee08a">−${o.discount_pct}%</span>` : "");
     return `<div class="slot" style="aspect-ratio:auto;padding:10px 4px;flex-direction:column;gap:4px"
-      onclick="openOffer('${o.code}','${o.title}','${ic}','${price}','${o.kind}','${o.icon || ""}')">
-      <div style="font-size:26px">${o.icon ? `<img src="${o.icon}" style="width:40px;height:40px;object-fit:contain">` : ic}</div>
+      onclick="openOffer('${o.code}')">
+      <div style="font-size:26px">${o.icon ? `<img src="${o.icon}" style="width:40px;height:40px;object-fit:contain">` : "🎁"}</div>
       <div style="font-size:11px;text-align:center">${o.title}</div>
       <div style="font-size:11px;color:#9fb4ff">${price}</div></div>`;
-  }).join("");
-  return card("💎 Магазин", `<div class="grid" style="grid-template-columns:repeat(3,1fr)">${cells}</div>`)
-    + `<div class="note">Эоны ↔ Кванты также обмениваются на внутреннем аукционе (команда market в чате).
-       Паки Эонов оплачиваются в рублях, подписки — за Эоны.</div>`;
+  };
+  const section = (id, title) => {
+    const list = shop.offers.filter(o => o.section === id);
+    return list.length ? card(title, `<div class="grid" style="grid-template-columns:repeat(3,1fr)">${list.map(cell).join("")}</div>`) : "";
+  };
+  const eonCell = `<div class="slot" style="aspect-ratio:auto;padding:10px 4px;flex-direction:column;gap:4px"
+      onclick="openEonPurchase()">
+      <div style="font-size:26px">💎</div>
+      <div style="font-size:11px;text-align:center">Эоны (1 Эон = ${shop.eon_rate} ₽)</div>
+      <div style="font-size:11px;color:#9fb4ff">любое количество</div></div>`;
+  window._shop = shop;
+  return card("💎 Эоны и подписка",
+      `<div class="grid" style="grid-template-columns:repeat(3,1fr)">${eonCell}${shop.offers.filter(o => o.section === "subs").map(cell).join("")}</div>
+       <div class="note">Баланс: ${shop.eon_balance} 💎</div>`)
+    + section("packs", "📦 Наборы предметов")
+    + section("upgrades", "⬆️ Улучшения")
+    + `<div class="note">Эоны ↔ Кванты также обмениваются на внутреннем аукционе.</div>`;
 }
-function openOffer(code, title, ic, price, kind, iconUrl) {
+function openOffer(code) {
+  const o = (window._shop.offers || []).find(x => x.code === code);
+  if (!o) return;
+  const balance = window._shop.eon_balance || 0;
+  const missing = Math.max(0, o.price_eon - balance);
+  let actions;
+  if (missing > 0) {
+    // не хватает Эонов — предлагаем докупить за рубли (ТЗ)
+    actions = `<div class="note">Не хватает ${missing} 💎 (у вас ${balance}).</div>
+      <button class="btn" onclick="openEonPurchase(${missing})">Докупить ${missing} Эонов за ${missing * window._shop.eon_rate} ₽</button>`;
+  } else {
+    actions = `<button class="btn" onclick="act('buy ${o.code}')">Купить за ${o.price_eon} 💎</button>`;
+  }
+  const desc = o.kind === "subscription"
+    ? "Подписка: расширенный инвентарь и дополнительный слот крафта." + (o.discount_pct ? ` Выгода при покупке на месяц: −${o.discount_pct}%.` : "")
+    : o.kind === "upgrade" ? "Постоянное улучшение корабля. Действует сразу и навсегда."
+    : "Набор предметов: выдаётся сразу после покупки.";
   $c().innerHTML = `<button class="back" onclick="render()">← Назад</button>` + toast()
-    + `<div class="card"><div class="bigicon">${iconUrl ? `<img src="${iconUrl}" style="width:96px;height:96px;object-fit:contain">` : ic}</div>
-       <div class="iname">${title}</div>
-       <div class="rarity" style="color:#9fb4ff">${price}</div>
-       <div class="desc">${kind === "pack"
-         ? "Пак Эонов. После оплаты Эоны начислятся автоматически. Эоны можно обменять на Кванты на аукционе."
-         : "Подписка: расширенный инвентарь и дополнительный слот крафта."}</div></div>`
-    + card("Действия", `<button class="btn" onclick="act('buy ${code}')">Купить</button>`);
+    + `<div class="card"><div class="bigicon">${o.icon ? `<img src="${o.icon}" style="width:96px;height:96px;object-fit:contain">` : "🎁"}</div>
+       <div class="iname">${o.title}</div>
+       <div class="rarity" style="color:#9fb4ff">${o.price_eon} 💎</div>
+       <div class="desc">${desc}</div></div>`
+    + card("Действия", actions);
+}
+function openEonPurchase(prefill) {
+  const rate = (window._shop && window._shop.eon_rate) || 1;
+  const amount = prefill || 100;
+  $c().innerHTML = `<button class="back" onclick="render()">← Назад</button>` + toast()
+    + card("💎 Покупка Эонов",
+      `<div class="formrow"><span class="lbl">Количество Эонов</span>
+         <input id="eonAmount" type="number" min="1" max="100000" step="1" value="${amount}" style="flex:1"
+           oninput="document.getElementById('eonCost').textContent = (Number(this.value)||0) * ${rate}"></div>
+       <div class="note">К оплате: <b><span id="eonCost">${amount * rate}</span> ₽</b> (1 Эон = ${rate} ₽).
+         Эоны начисляются автоматически после оплаты.</div>
+       <button class="btn" onclick="buyEons()">Перейти к оплате</button>`);
+}
+async function buyEons() {
+  const eons = Number(document.getElementById("eonAmount").value) || 0;
+  if (eons < 1) { TOAST = "Введите количество Эонов"; render(); return; }
+  try {
+    const r = await api("/api/payments/eons", { method: "POST", body: JSON.stringify({ eons }) });
+    if (r.pay_url) {
+      $c().innerHTML = `<button class="back" onclick="render()">← Назад</button>` + toast()
+        + card("💎 Заказ создан",
+          `<div class="note">Заказ на ${eons} 💎 создан. Оплатите по ссылке — Эоны придут автоматически.</div>
+           <a class="btn" href="${r.pay_url}" target="_blank" style="display:block;text-align:center;text-decoration:none">Оплатить ${r.amount_rub} ₽</a>`);
+    } else {
+      TOAST = "Заказ создан";
+      render();
+    }
+  } catch (e) { TOAST = "Ошибка: " + e.message; render(); }
 }
 
 // --- Журнал ----------------------------------------------------------------------

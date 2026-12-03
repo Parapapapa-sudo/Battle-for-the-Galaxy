@@ -1212,9 +1212,11 @@ async def patch_complete(session: AsyncSession, payload: dict[str, Any]) -> None
         ship.current_hull = cap
 
     text = t("patch_done", lang, hull=ship.current_hull, cap=cap)
+    battle_started = False
+    intro_text = ""
     if ambushed and character is not None:
         from app import reputation as reputation_app
-        from app.battles import describe_battle, start_battle
+        from app.battles import describe_battle_intro, start_battle
 
         pool = [
             str(code)
@@ -1234,17 +1236,29 @@ async def patch_complete(session: AsyncSession, payload: dict[str, Any]) -> None
             battle = await start_battle(
                 session, character, enemy_code=enemy_code, expedition=expedition
             )
-            text = (
-                t("patch_ambush", lang, hull=ship.current_hull)
-                + "\n\n"
-                + await describe_battle(session, battle, lang=lang)
+            battle_started = True
+            # как при старте боя из события (ТЗ): 1) вступление + картинка,
+            # 2) карточка характеристик; «Состояние корабля» не выводим
+            enemy_name = str(battle.enemy_snapshot.get("name", "?"))
+            text = t("patch_ambush", lang, hull=ship.current_hull) + "\n\n" + t(
+                "battle_join", lang, name=enemy_name
             )
-    if character is not None:
+            intro_text = await describe_battle_intro(session, battle, lang)
+    if character is not None and not battle_started:
         status = await describe_ship_status(session, character)
         text += "\n\n" + status
+    outbox_payload: dict[str, Any] | None = None
+    if battle_started:
+        from app.battles import battle_image_pack
+
+        outbox_payload = {"image_pack": await battle_image_pack(session, battle)}
     await stores.add_outbox(
-        session, character_id=expedition.character_id, text=text
+        session, character_id=expedition.character_id, text=text, payload=outbox_payload
     )
+    if intro_text:
+        await stores.add_outbox(
+            session, character_id=expedition.character_id, text=intro_text
+        )
     await session.flush()
 
 

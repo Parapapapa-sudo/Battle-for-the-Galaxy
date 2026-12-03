@@ -748,8 +748,8 @@ async def describe_hp_block(
 def _stats_line(
     might: int, crit_chance: int, crit_damage: int, accuracy: int, evasion: int
 ) -> str:
-    """Характеристики значками (ТЗ): ⚔️ мощь · 💥 крит · 🎯 точность · 👢 уклонение."""
-    return f"⚔️ {might} · 💥 {crit_chance}% (+{crit_damage}%) · 🎯 {accuracy} · 👢 {evasion}"
+    """Характеристики значками (ТЗ): ⚔️ мощь · 💥 крит · 🎯 точность · 💨 уклонение."""
+    return f"⚔️ {might} · 💥 {crit_chance}% (+{crit_damage}%) · 🎯 {accuracy} · 💨 {evasion}"
 
 
 async def describe_battle_intro(session: AsyncSession, battle: Battle, lang: str) -> str:

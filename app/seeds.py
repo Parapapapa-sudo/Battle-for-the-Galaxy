@@ -284,8 +284,17 @@ QUESTS: list[dict[str, Any]] = [
 
 # --- Заглушки магазина (подписки 7/30 — ТЗ; цены-заглушки) ---
 SHOP_OFFERS: list[dict[str, Any]] = [
-    dict(code="sub_7", kind="subscription", price_eon=99, payload={"kind": "sub_7"}),
-    dict(code="sub_30", kind="subscription", price_eon=249, payload={"kind": "sub_30"}),
+    # подписки за Эоны (ТЗ): 7 дней — 50, 30 дней — 200 (скидка ~7% к помесячной)
+    dict(code="sub_7", kind="subscription", price_eon=50, payload={"kind": "sub_7"}),
+    dict(code="sub_30", kind="subscription", price_eon=200, payload={"kind": "sub_30"}),
+    # наборы предметов за Эоны (ТЗ)
+    dict(code="pack_repair_kit_10", kind="items", price_eon=50,
+         payload={"items": [{"code": "repair_kit", "qty": 10}]}),
+    dict(code="pack_nano_large_10", kind="items", price_eon=50,
+         payload={"items": [{"code": "nano_bots_large", "qty": 10}]}),
+    # улучшения за Эоны (ТЗ): +5 слотов инвентаря
+    dict(code="upgrade_inv_5", kind="upgrade", price_eon=20, payload={"inventory_slots": 5}),
+    # фикс-паки Эонов остаются для бота; в мини-аппе — страница произвольной суммы
     dict(code="eon_pack_100", kind="pack", price_eon=0, price_rub=100, payload={"eons": 100}),
     dict(code="eon_pack_500", kind="pack", price_eon=0, price_rub=500, payload={"eons": 500}),
     dict(code="eon_pack_1000", kind="pack", price_eon=0, price_rub=1000, payload={"eons": 1000}),
@@ -1477,9 +1486,13 @@ async def ensure_seeds(session: AsyncSession) -> dict[str, int]:
             sa.select(ShopOffer).where(ShopOffer.code == spec["code"])
         )
         if existing is not None:
-            # актуализация цены паков (сиды — авторитет для dev-контента)
+            # актуализация цен и состава (сиды — авторитет для dev-контента)
             if spec.get("price_rub") and existing.price_rub != spec["price_rub"]:
                 existing.price_rub = spec["price_rub"]
+            if existing.price_eon != spec["price_eon"]:
+                existing.price_eon = spec["price_eon"]
+            if existing.payload != spec["payload"]:
+                existing.payload = spec["payload"]
             continue
         if existing is None:
             session.add(

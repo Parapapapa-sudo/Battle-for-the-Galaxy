@@ -809,6 +809,6 @@ async def test_battle_start_flow_two_messages_no_status(session, seeded):
     # вступительная карточка отдельным сообщением: противник первым, статы значками
     hp_msg = next(t for t in new_msgs if "❤️" in t)
     assert hp_msg.index("❤️") < hp_msg.index("💚")
-    assert "⚔️" in hp_msg and "🎯" in hp_msg and "👢" in hp_msg and "💥" in hp_msg
+    assert "⚔️" in hp_msg and "🎯" in hp_msg and "💨" in hp_msg and "💥" in hp_msg
     # «Состояние корабля» в бою не приходит
     assert not any("Состояние корабля" in t for t in new_msgs)
