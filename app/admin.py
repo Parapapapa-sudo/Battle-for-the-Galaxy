@@ -1294,6 +1294,7 @@ CONFIG_SECTIONS: dict[str, tuple[str, list[tuple[str, str, str, float | None, fl
         ("expedition.return_delay_sec", "Задержка возвращения в космопорт, сек", "int", 0, 86400),
         ("fuel_empty.malfunctions", "Поломки при пустом баке", "int", 0, 100),
         ("malfunction.negative_chance_pct", "Шанс поломки при негативном исходе события/боя, %", "int", 0, 100),
+        ("patch.ambush_chance_pct", "Шанс засады во время «Залатать», %", "int", 0, 100),
         ("defeat.malfunctions", "Поломки при поражении", "int", 0, 100),
         ("defeat.loss_min_pct", "Потеря добычи при поражении: от, %", "int", 0, 100),
         ("defeat.loss_max_pct", "Потеря добычи при поражении: до, %", "int", 0, 100),
@@ -1347,6 +1348,9 @@ CONFIG_SECTIONS: dict[str, tuple[str, list[tuple[str, str, str, float | None, fl
         ("enemy.tier_factor_boss", "Целевой БП врага: босс, % от БП игрока", "int", 1, 1000),
         ("combat.victory_quant_min", "Кванты за победу: от", "int", 0, 100000),
         ("combat.victory_quant_max", "Кванты за победу: до", "int", 0, 100000),
+        ("combat.eon_reward_chance_pct", "Шанс награды Эонами вместо квантов, %", "int", 0, 100),
+        ("combat.eon_reward_min", "Эонов за победу: от", "int", 0, 1000),
+        ("combat.eon_reward_max", "Эонов за победу: до", "int", 0, 1000),
         ("combat.allowed_consumables", "Разрешённые расходники (JSON-список)", "json", None, None),
     ]),
     "adaptive": ("Адаптивная сложность", [

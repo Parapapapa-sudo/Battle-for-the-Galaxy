@@ -1159,7 +1159,13 @@ async def start_patch(session: AsyncSession, character: Character) -> int:
 
 
 async def patch_complete(session: AsyncSession, payload: dict[str, Any]) -> None:
-    """Таймер ремонта: текущая прочность → максимум (base × (1 − 0.05×травмы))."""
+    """Таймер ремонта: текущая прочность → максимум (base × (1 − 0.05×травмы)).
+
+    С шансом patch.ambush_chance_pct (ТЗ) ремонт прерывает враг: восстановлено
+    лишь 50% от планового объёма и начинается бой.
+    """
+    import random as _random
+
     expedition = await session.get(Expedition, uuid.UUID(str(payload["expedition_id"])))
     if expedition is None or expedition.patch_eta is None:
         return
@@ -1167,18 +1173,50 @@ async def patch_complete(session: AsyncSession, payload: dict[str, Any]) -> None
     lang = character.lang if character is not None else "ru"
     ship = await get_ship(session, expedition.character_id)
     cap = max_hull(ship.base_max_hull, ship.malfunctions)
-    ship.current_hull = cap
     expedition.patch_eta = None
-    status = (
-        await describe_ship_status(session, character)
-        if character is not None
-        else ""
-    )
+
+    rng = _random.Random()
+    ambush_chance = int(await stores.get_param(session, "patch.ambush_chance_pct", 5))
+    ambushed = rng.random() * 100 < ambush_chance
+    if ambushed:
+        planned = cap - ship.current_hull
+        ship.current_hull = min(cap, ship.current_hull + max(1, planned // 2))
+    else:
+        ship.current_hull = cap
+
+    text = t("patch_done", lang, hull=ship.current_hull, cap=cap)
+    if ambushed and character is not None:
+        from app import reputation as reputation_app
+        from app.battles import describe_battle, start_battle
+
+        pool = [
+            str(code)
+            for code in (
+                await session.scalars(
+                    sa.select(EnemyTemplate.code).where(
+                        EnemyTemplate.status == "published",
+                        EnemyTemplate.category.in_(["normal", "dangerous"]),
+                    )
+                )
+            ).all()
+        ]
+        enemy_code = await reputation_app.pick_enemy_by_reputation(
+            session, character, pool, rng
+        )
+        if enemy_code is not None:
+            battle = await start_battle(
+                session, character, enemy_code=enemy_code, expedition=expedition
+            )
+            text = (
+                t("patch_ambush", lang, hull=ship.current_hull)
+                + "\n\n"
+                + await describe_battle(session, battle, lang=lang)
+            )
+    if character is not None:
+        status = await describe_ship_status(session, character)
+        text += "\n\n" + status
     await stores.add_outbox(
-        session,
-        character_id=expedition.character_id,
-        text=t("patch_done", lang, hull=ship.current_hull, cap=cap)
-        + ("\n\n" + status if status else ""),
+        session, character_id=expedition.character_id, text=text
     )
     await session.flush()
 

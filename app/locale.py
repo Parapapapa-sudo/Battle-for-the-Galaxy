@@ -82,6 +82,10 @@ RU: dict[str, str] = {
     "evade_fail": "Проскочить не удалось — они перехватили вас!",
     "effect_fuel_restore": "⛽ Топливный тайник: +{qty} топлива.",
     "effect_malfunction": "🔧 Поломка! Максимальная прочность корабля снижена.",
+    "patch_ambush": (
+        "⚠️ Ремонт прерван! Корабль восстановил лишь часть прочности ({hull}), "
+        "когда на вас напали!"
+    ),
     "craft_crit": "🍀 Удачный крафт! Результат удвоен.",
     "rep_stage_suffix": "({stage})",
     "faction_quest_accepted": "📜 Принято задание фракции: «{name}». Оно отслеживается.",
@@ -396,6 +400,10 @@ EN: dict[str, str] = {
     "evade_fail": "No slipping past — they intercepted you!",
     "effect_fuel_restore": "⛽ Fuel cache: +{qty} fuel.",
     "effect_malfunction": "🔧 Malfunction! Ship's max hull is reduced.",
+    "patch_ambush": (
+        "⚠️ Repair interrupted! The ship restored only part of its hull ({hull}) "
+        "before you were attacked!"
+    ),
     "craft_crit": "🍀 Lucky craft! Output doubled.",
     "rep_stage_suffix": "({stage})",
     "faction_quest_accepted": "📜 Faction quest accepted: «{name}». It is now tracked.",

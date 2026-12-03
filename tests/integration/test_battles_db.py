@@ -337,3 +337,79 @@ async def test_defeat_malfunction_chance(session, seeded):
     await session.execute(
         sa.text("UPDATE config_params SET value='33' WHERE key='malfunction.negative_chance_pct'")
     )
+
+
+@requires_db
+async def test_patch_ambush_interrupts_repair(session, seeded):
+    """Засада при «Залатать» (форс 100%): восстановлено 50% планового, начинается бой."""
+    from app import expeditions
+    from app.models_game import Ship
+
+    character = await _character(session, seeded, fuel=100)
+    expedition = await expeditions.launch_expedition(session, character)
+    ship = await session.get(Ship, character.id)
+    assert ship is not None
+    ship.current_hull = 50  # плановое восстановление: 50
+    await session.flush()
+    await session.execute(
+        sa.text("UPDATE config_params SET value='100' WHERE key='patch.ambush_chance_pct'")
+    )
+    await expeditions.start_patch(session, character)
+    await expeditions.patch_complete(session, {"expedition_id": str(expedition.id)})
+
+    await session.refresh(ship)
+    assert ship.current_hull == 75  # 50 + 50% от плановых 50
+    battle = await battles.get_active_battle(session, character.id)
+    assert battle is not None  # враг прервал ремонт
+    await session.execute(
+        sa.text("UPDATE config_params SET value='5' WHERE key='patch.ambush_chance_pct'")
+    )
+
+
+@requires_db
+async def test_patch_without_ambush_full_repair(session, seeded):
+    """Без засады (0%): ремонт восстанавливает прочность до максимума, боя нет."""
+    from app import expeditions
+    from app.models_game import Ship
+
+    character = await _character(session, seeded, fuel=100)
+    expedition = await expeditions.launch_expedition(session, character)
+    ship = await session.get(Ship, character.id)
+    assert ship is not None
+    ship.current_hull = 50
+    await session.flush()
+    await session.execute(
+        sa.text("UPDATE config_params SET value='0' WHERE key='patch.ambush_chance_pct'")
+    )
+    await expeditions.start_patch(session, character)
+    await expeditions.patch_complete(session, {"expedition_id": str(expedition.id)})
+    await session.refresh(ship)
+    assert ship.current_hull == 100
+    assert await battles.get_active_battle(session, character.id) is None
+    await session.execute(
+        sa.text("UPDATE config_params SET value='5' WHERE key='patch.ambush_chance_pct'")
+    )
+
+
+@requires_db
+async def test_victory_eon_reward_instead_of_quants(session, seeded):
+    """1% награда Эонами (форс 100%): вместо квантов 1-3 Эона (ТЗ)."""
+    from app import economy
+
+    character = await _character(session, seeded)
+    await session.execute(
+        sa.text("UPDATE config_params SET value='100' WHERE key='combat.eon_reward_chance_pct'")
+    )
+    battle = await battles.start_battle(session, character, enemy_code="pirate_scout")
+    loadout = await battles._battle_loadout(session, battle)
+    quants_before = (await economy.get_wallet(session, character.id, economy.QUANT)).balance
+    await battles._finish_win(session, character, battle, loadout, random.Random(1))
+
+    eons = (await economy.get_wallet(session, character.id, economy.EON)).balance
+    assert 1 <= eons <= 3
+    quants_after = (await economy.get_wallet(session, character.id, economy.QUANT)).balance
+    assert quants_after == quants_before  # кванты не начислялись
+    assert "Эон" in battle.state["outcome_message"]
+    await session.execute(
+        sa.text("UPDATE config_params SET value='1' WHERE key='combat.eon_reward_chance_pct'")
+    )

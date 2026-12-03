@@ -328,15 +328,26 @@ async def _finish_win(
             gained.append(f"📦 {given}× {loot_name}")
 
     character.xp_pool += loadout.xp
-    # кванты за победу — всегда (ТЗ), диапазон из конфига
+    # награда за победу — всегда (ТЗ): обычно кванты; с шансом 1% — 1-3 Эона вместо них
     from app import economy, stores
 
-    q_min = int(await stores.get_param(session, "combat.victory_quant_min", 15))
-    q_max = int(await stores.get_param(session, "combat.victory_quant_max", 25))
-    quant_reward = rng.randint(min(q_min, q_max), max(q_min, q_max))
-    await economy.credit(
-        session, character, economy.QUANT, quant_reward, reason="battle_victory"
-    )
+    eon_chance = int(await stores.get_param(session, "combat.eon_reward_chance_pct", 1))
+    if rng.random() * 100 < eon_chance:
+        eon_min = int(await stores.get_param(session, "combat.eon_reward_min", 1))
+        eon_max = int(await stores.get_param(session, "combat.eon_reward_max", 3))
+        eons = rng.randint(min(eon_min, eon_max), max(eon_min, eon_max))
+        await economy.credit(
+            session, character, economy.EON, eons, reason="battle_victory_eon"
+        )
+        money_line = f"💎 +{eons} Эонов"
+    else:
+        q_min = int(await stores.get_param(session, "combat.victory_quant_min", 15))
+        q_max = int(await stores.get_param(session, "combat.victory_quant_max", 25))
+        quant_reward = rng.randint(min(q_min, q_max), max(q_min, q_max))
+        await economy.credit(
+            session, character, economy.QUANT, quant_reward, reason="battle_victory"
+        )
+        money_line = f"🪙 +{quant_reward} квантов"
     # боевой дроп предметов: % каждого предмета настраивается в редакторе предметов
     for item_tpl in (
         await session.scalars(
@@ -360,7 +371,7 @@ async def _finish_win(
         session, character, battle.enemy_snapshot.get("reputation") or {}, lang
     )
     rewards = (
-        [f"✨ +{loadout.xp} опыта", f"🪙 +{quant_reward} квантов"]
+        [f"✨ +{loadout.xp} опыта", money_line]
         + gained
         + [f"⭐ {line}" for line in rep_lines]
     )
