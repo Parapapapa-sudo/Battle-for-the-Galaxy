@@ -337,9 +337,9 @@ async function viewEquipment() {
   const shipFree = Math.max(0, (eq.ship_slots_total || 0) - eq.ship_slots.length);
   const crewFree = Math.max(0, (eq.crew_slots_total || 0) - eq.crew_skills.length);
   return await walletBar()
-    + card("🛠 Оснащение корабля",
+    + card("🔩 Пассивные модули",
       `<div class="grid">${eq.ship_slots.map(m => cell(m, "ship")).join("")}${free("ship", shipFree)}</div>`)
-    + card("👥 Команда (навыки)",
+    + card("⚡ Активные модули",
       `<div class="grid">${eq.crew_skills.map(m => cell(m, "crew")).join("")}${free("crew", crewFree)}</div>`)
     + (eq.storage.length ? card("🎒 Модули в инвентаре", `<div class="grid">${eq.storage.map(m => cell(m)).join("")}</div>`) : "")
     + `<div class="note">Тап по слоту (пустому или занятому) — подбор модуля из инвентаря: установка и замена.</div>`;
@@ -364,7 +364,7 @@ async function openSlotPicker(kind, currentCode) {
        <button class="btn ghost" onclick="act('uninstall ${current.code}')">Снять без замены</button>
        <div class="note">Выбор модуля ниже заменит текущий.</div>`);
   }
-  html += card(kind === "crew" ? "👥 Инвентарь: навыки команды" : "🛠 Инвентарь: модули корабля",
+  html += card(kind === "crew" ? "⚡ Инвентарь: активные модули" : "🔩 Инвентарь: пассивные модули",
     fit.length
       ? `<div class="grid">${fit.map(cellPick).join("")}</div>`
       : `<div class="note">В инвентаре нет подходящих модулей${kind === "crew" ? " со способностями" : ""}.
@@ -487,7 +487,8 @@ async function viewCraft() {
   }
   const CATS = [
     ["consumable", "💊 Расходуемое"],
-    ["module", "🔩 Модули"],
+    ["module_active", "⚡ Активные модули"],
+    ["module_passive", "🔩 Пассивные модули"],
     ["repair_kit", "🧰 Ремонт"],
     ["resource", "⛏️ Ресурсы"],
     ["component", "🧩 Компоненты"],

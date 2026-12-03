@@ -70,20 +70,21 @@ async def list_recipes(session: AsyncSession, character: Character) -> list[dict
     ).all():
         names[code] = name
         categories[code] = category
-    # рецепты модулей: имя и категория — из шаблонов модулей (ТЗ: крафт модулей)
+    # рецепты модулей: имя и категория — из шаблонов модулей (ТЗ: крафт модулей,
+    # разделение на активные/пассивные)
     from app.models_game import ModuleTemplate
 
     module_codes = {r.result_module_code for r in recipes if r.result_module_code}
     if module_codes:
-        for code, name in (
+        for code, name, kind in (
             await session.execute(
-                sa.select(ModuleTemplate.code, ModuleTemplate.name).where(
+                sa.select(ModuleTemplate.code, ModuleTemplate.name, ModuleTemplate.kind).where(
                     ModuleTemplate.code.in_(module_codes)
                 )
             )
         ).all():
             names[code] = name
-            categories[code] = "module"
+            categories[code] = "module_active" if kind == "ability" else "module_passive"
     result = []
     for recipe in recipes:
         materials = []
@@ -187,7 +188,15 @@ def max_craftable(materials: list[dict[str, Any]], owned: dict[str, int]) -> int
 
 async def result_category(session: AsyncSession, recipe: RecipeTemplate) -> str:
     if recipe.result_module_code:
-        return "module"  # крафт модулей — всегда за время (ТЗ)
+        # крафт модулей — всегда за время; категория по типу (ТЗ)
+        from app.models_game import ModuleTemplate
+
+        kind = await session.scalar(
+            sa.select(ModuleTemplate.kind).where(
+                ModuleTemplate.code == recipe.result_module_code
+            )
+        )
+        return "module_active" if kind == "ability" else "module_passive"
     from app.models_game import ItemTemplate
 
     return str(

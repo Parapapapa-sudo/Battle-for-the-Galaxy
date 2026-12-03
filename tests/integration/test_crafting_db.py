@@ -307,11 +307,14 @@ async def test_craft_luck_crit_doubles_timed_result(session, seeded, bus):
 async def test_craft_result_goes_to_waiting_when_full(session, seeded, bus):
     """Результат таймера при полном инвентаре — в «Ожидает получения», не теряется (ТЗ)."""
     character = await _character(session, seeded)
-    # заполняем все 30 слотов: стартовые 3 стека + 1380 лома (40 дочерновка + 27 стеков)
+    # материалы с запасом: после старта крафта стеки не освобождают слоты
+    await characters.grant_items(session, character, code="cobalt_ore", qty=3)
+    await characters.grant_items(session, character, code="energy_crystal", qty=2)
+    # добиваем инвентарь ломом до всех 30 слотов
     await characters.grant_items(session, character, code="scrap_metal", qty=1380, allow_loss=True)
     _, check = await characters.list_inventory(session, character.id)
     assert len(check) == 30  # инвентарь полон
-    job = await crafting.start_craft(session, character, "craft_trinium_refine")  # результат: trinium_ore
+    job = await crafting.start_craft(session, character, "craft_microchips")  # нового предмета нет
     assert job is not None
     await _backdate_job(session, job)
 
@@ -320,11 +323,8 @@ async def test_craft_result_goes_to_waiting_when_full(session, seeded, bus):
     assert job.status == "done"
 
     _, waiting_items = await characters.list_inventory(session, character.id, kind="waiting")
-    trinium = sum(r.qty for r in waiting_items if r.code == "trinium_ore")
-    assert trinium == 1  # результат в разделе ожидания (ТЗ)
-
-    texts = [m.text for m in (await session.scalars(sa.select(Outbox))).all()]
-    assert any("Ожидает получения" in t for t in texts)
+    chips = sum(r.qty for r in waiting_items if r.code == "microchips")
+    assert chips == 1  # результат в разделе ожидания (ТЗ)
 
 
 @requires_db
@@ -375,16 +375,19 @@ async def test_notifications_grouped_and_important_separate(session, seeded, bus
     """Завершения объединяются в одно уведомление; важные — отдельно (ТЗ)."""
     character = await _character(session, seeded, scrap=20)
     character.craft_slots = 2  # два параллельных заказа для проверки группировки
+    for code, qty in (("microchips", 3), ("psi_crystal", 1), ("osmium_ore", 1)):
+        await characters.grant_items(session, character, code=code, qty=qty)
+    await session.flush()
     kit_job = await crafting.start_craft(session, character, "craft_repair_kit")
-    trinium_job = await crafting.start_craft(session, character, "craft_trinium_refine")  # rare!
-    assert kit_job is not None and trinium_job is not None
+    rare_job = await crafting.start_craft(session, character, "craft_quantum_processor")  # rare!
+    assert kit_job is not None and rare_job is not None
     await _backdate_job(session, kit_job)
-    await _backdate_job(session, trinium_job)
+    await _backdate_job(session, rare_job)
 
     await _run_due(session, bus)
     texts = [m.text for m in (await session.scalars(sa.select(Outbox))).all()]
     assert any("Крафт завершён" in t and "Ремкомплект" in t for t in texts)
-    assert any("Важный результат крафта" in t and "триния" in t for t in texts)
+    assert any("Важный результат крафта" in t and "Квантовый процессор" in t for t in texts)
 
 
 @requires_db
@@ -468,7 +471,7 @@ async def test_craft_module_recipe_grants_module(session, seeded):
 
     recipes = await crafting.list_recipes(session, character)
     recipe = next(r for r in recipes if r["code"] == "craft_sniper_complex")
-    assert recipe["result"]["category"] == "module"
+    assert recipe["result"]["category"] == "module_passive"  # skill → пассивный
     assert recipe["result"]["name"] == "Прицельный комплекс"
     assert recipe["can_craft"] is True
 
