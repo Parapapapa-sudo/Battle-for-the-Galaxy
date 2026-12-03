@@ -136,7 +136,7 @@ async def test_miniapp_sections_api(http_seeded):
 
             r = await client.get("/api/equipment", headers=h)
             assert r.status_code == 200
-            assert {"ship_slots", "crew_skills", "storage"} <= set(r.json())
+            assert {"passive_modules", "active_modules", "storage"} <= set(r.json())
 
             r = await client.get("/api/shop", headers=h)
             titles = [o["title"] for o in r.json()["offers"]]

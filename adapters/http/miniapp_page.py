@@ -334,13 +334,13 @@ async function viewEquipment() {
        ${m.icon ? pic(m.icon, m.kind) : (m.kind === "ability" ? "⚡" : "🔩")}<span class="lvl">ур.${m.level}</span></div>`;
   const free = (kind, count) => Array.from({ length: count }, () =>
     `<div class="slot free" onclick="openSlotPicker('${kind}')" title="Установить модуль">＋</div>`).join("");
-  const shipFree = Math.max(0, (eq.ship_slots_total || 0) - eq.ship_slots.length);
-  const crewFree = Math.max(0, (eq.crew_slots_total || 0) - eq.crew_skills.length);
+  const passiveFree = Math.max(0, (eq.passive_slots_total || 0) - eq.passive_modules.length);
+  const activeFree = Math.max(0, (eq.active_slots_total || 0) - eq.active_modules.length);
   return await walletBar()
     + card("🔩 Пассивные модули",
-      `<div class="grid">${eq.ship_slots.map(m => cell(m, "ship")).join("")}${free("ship", shipFree)}</div>`)
+      `<div class="grid">${eq.passive_modules.map(m => cell(m, "passive")).join("")}${free("passive", passiveFree)}</div>`)
     + card("⚡ Активные модули",
-      `<div class="grid">${eq.crew_skills.map(m => cell(m, "crew")).join("")}${free("crew", crewFree)}</div>`)
+      `<div class="grid">${eq.active_modules.map(m => cell(m, "active")).join("")}${free("active", activeFree)}</div>`)
     + (eq.storage.length ? card("🎒 Модули в инвентаре", `<div class="grid">${eq.storage.map(m => cell(m)).join("")}</div>`) : "")
     + `<div class="note">Тап по слоту (пустому или занятому) — подбор модуля из инвентаря: установка и замена.</div>`;
 }
@@ -349,9 +349,9 @@ async function viewEquipment() {
 // Пустой слот — установка; занятый (currentCode) — замена (снять старый + поставить новый).
 async function openSlotPicker(kind, currentCode) {
   const eq = await api("/api/equipment");
-  const all = [...eq.ship_slots, ...eq.crew_skills, ...eq.storage];
+  const all = [...eq.passive_modules, ...eq.active_modules, ...eq.storage];
   const current = currentCode ? all.find(m => m.code === currentCode) : null;
-  const fit = eq.storage.filter(m => kind === "crew" ? m.kind === "ability" : m.kind !== "ability");
+  const fit = eq.storage.filter(m => kind === "active" ? m.kind === "ability" : m.kind !== "ability");
   const cellPick = (m) =>
     `<div class="slot" onclick="pickModule('${m.code}', ${currentCode ? `'${currentCode}'` : "null"})" title="${m.name}">
        ${m.icon ? pic(m.icon, m.kind) : (m.kind === "ability" ? "⚡" : "🔩")}
@@ -364,10 +364,10 @@ async function openSlotPicker(kind, currentCode) {
        <button class="btn ghost" onclick="act('uninstall ${current.code}')">Снять без замены</button>
        <div class="note">Выбор модуля ниже заменит текущий.</div>`);
   }
-  html += card(kind === "crew" ? "⚡ Инвентарь: активные модули" : "🔩 Инвентарь: пассивные модули",
+  html += card(kind === "active" ? "⚡ Инвентарь: активные модули" : "🔩 Инвентарь: пассивные модули",
     fit.length
       ? `<div class="grid">${fit.map(cellPick).join("")}</div>`
-      : `<div class="note">В инвентаре нет подходящих модулей${kind === "crew" ? " со способностями" : ""}.
+      : `<div class="note">В инвентаре нет подходящих модулей${kind === "active" ? " со способностями" : ""}.
          Модули добываются в экспедициях и покупаются.</div>`);
   $c().innerHTML = html;
 }
