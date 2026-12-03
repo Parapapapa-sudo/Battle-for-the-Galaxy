@@ -551,11 +551,24 @@ function openOffer(code, title, ic, price, kind, iconUrl) {
 }
 
 // --- Журнал ----------------------------------------------------------------------
+async function questAccept(code) {
+  try {
+    const r = await api("/api/quests/accept", { method: "POST", body: JSON.stringify({ code }) });
+    TOAST = `Задание принято: ${r.name}`;
+  } catch (e) { TOAST = "Ошибка: " + e.message; }
+  ME = null;
+  render();
+}
 async function viewJournal() {
   const j = await api("/api/journal");
   const quests = j.quests.length
     ? j.quests.map(q => `<div class="quest">
-        <div class="qn">${q.name}${q.status === "available" ? '<span class="badge avail">принять в чате</span>' : ""}</div>
+        <div class="qn">${q.name}${
+          q.status === "available"
+            ? (j.in_hq
+              ? ` <button class="btn" style="margin-left:8px" onclick="questAccept('${q.code}')">Принять</button>`
+              : '<span class="badge avail">принять в Штабе</span>')
+            : ""}</div>
         <div class="qd">${q.description}</div>
         ${q.progress ? `<div class="qp">${q.progress}</div>` : ""}</div>`).join("")
     : `<div class="note">Заданий нет.</div>`;

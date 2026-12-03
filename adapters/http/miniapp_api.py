@@ -427,6 +427,7 @@ async def journal(character: Character = Depends(current_character)) -> dict[str
         for state, quest in await quests_mod.active_quests(session, character):
             quests_out.append(
                 {
+                    "code": quest.code,
                     "name": quest.name,
                     "description": quest.description,
                     "status": "active",
@@ -435,7 +436,7 @@ async def journal(character: Character = Depends(current_character)) -> dict[str
             )
         for _state, quest in await quests_mod.available_quests(session, character):
             quests_out.append(
-                {"name": quest.name, "description": quest.description,
+                {"code": quest.code, "name": quest.name, "description": quest.description,
                  "status": "available", "progress": ""}
             )
         titles = (
@@ -474,7 +475,32 @@ async def journal(character: Character = Depends(current_character)) -> dict[str
             "reputation": await reputation_app.list_reputations(session, character),
             "own_faction": own.name if own else "?",
             "faction_relations": faction_relations,
+            # задания принимаются в Штабе (ТЗ) — в Mini App тоже, если игрок там
+            "in_hq": character.hall == "hq",
         }
+
+
+@router.post("/quests/accept")
+async def quest_accept(
+    body: dict[str, Any], character: Character = Depends(current_character)
+) -> dict[str, Any]:
+    """Принять доступное задание из Mini App — только находясь в Штабе (ТЗ)."""
+    from app import quests as quests_mod
+    from core.errors import DomainError
+
+    code = str(body.get("code", "")).strip()
+    async with session_factory() as session, transactional(session):
+        character = await session.get(Character, character.id)  # type: ignore[assignment]
+        assert character is not None
+        if character.hall != "hq":
+            raise HTTPException(
+                status_code=400, detail="Задания принимаются в Штабе космопорта."
+            )
+        try:
+            quest = await quests_mod.accept_quest(session, character, code)
+        except DomainError as exc:
+            raise HTTPException(status_code=400, detail=exc.message) from exc
+        return {"accepted": quest.code, "name": quest.name}
 
 
 @router.get("/stats")

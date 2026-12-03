@@ -180,6 +180,70 @@ async def test_miniapp_sections_api(http_seeded):
             )
 
 
+async def test_miniapp_quest_accept_requires_hq(http_seeded):
+    """Принятие задания в Mini App (ТЗ): только из Штаба; вне Штаба — 400."""
+    from app import characters
+    from app.models_game import AccountIdentity
+
+    vk_user = f"997{uuid.uuid4().int % 10**9}"
+    async with session_factory() as s, s.begin():
+        account = Account()
+        s.add(account)
+        await s.flush()
+        s.add(
+            AccountIdentity(
+                account_id=account.id, platform="vk", platform_user_id=vk_user
+            )
+        )
+        char = await characters.create_character(
+            s, account_id=account.id, name=f"Мини{uuid.uuid4().hex[:6]}",
+            faction_code="azimuth",
+        )
+        char_id = char.id
+        # tutorial_1 авто-активен; для теста принятия делаем tutorial_2 доступным
+        from app.models_game import CharacterQuest, QuestTemplate
+
+        quest2 = await s.scalar(
+            sa.select(QuestTemplate).where(QuestTemplate.code == "tutorial_2")
+        )
+        assert quest2 is not None
+        s.add(CharacterQuest(character_id=char_id, quest_id=quest2.id, status="available"))
+    try:
+        async with await _client() as client:
+            h = {"X-Character-Id": str(char_id)}
+
+            r = await client.get("/api/journal", headers=h)
+            assert r.json()["in_hq"] is False
+            r = await client.post(
+                "/api/quests/accept", headers=h, json={"code": "tutorial_2"}
+            )
+            assert r.status_code == 400  # не в Штабе
+
+            async with session_factory() as s, s.begin():
+                from app.models_game import Character
+
+                row = await s.get(Character, char_id)
+                assert row is not None
+                row.hall = "hq"
+            r = await client.get("/api/journal", headers=h)
+            assert r.json()["in_hq"] is True
+            r = await client.post(
+                "/api/quests/accept", headers=h, json={"code": "tutorial_2"}
+            )
+            assert r.status_code == 200 and r.json()["accepted"] == "tutorial_2"
+
+            r = await client.get("/api/journal", headers=h)
+            statuses = {q["code"]: q["status"] for q in r.json()["quests"]}
+            assert statuses["tutorial_2"] == "active"
+    finally:
+        async with session_factory() as s, s.begin():
+            await s.execute(
+                sa.text("DELETE FROM accounts WHERE id IN "
+                        "(SELECT account_id FROM characters WHERE id = :cid)"),
+                {"cid": char_id},
+            )
+
+
 @requires_db
 async def test_miniapp_vk_launch_params_auto_account(http_seeded):
     """Мини-апп: валидная подпись VK → аккаунт создаётся сам; без персонажа — 404 с подсказкой."""
