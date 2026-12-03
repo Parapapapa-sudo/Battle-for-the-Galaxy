@@ -99,3 +99,27 @@ def test_pick_variant_zero_chance_never_picked():
     variants: list[dict[str, Any]] = [{"chance": 0.0, "id": "never"}, {"id": "fallback"}]
     for s in range(50):
         assert pick_variant(variants, random.Random(s))["id"] == "fallback"
+
+
+def test_pick_variant_luck_favors_positive():
+    variants: list[dict[str, Any]] = [
+        {"chance": 0.2, "id": "good", "polarity": "positive"},
+        {"chance": 0.2, "id": "ok", "polarity": "neutral"},
+        {"chance": 0.6, "id": "bad", "polarity": "negative"},
+    ]
+    counts = {"good": 0, "ok": 0, "bad": 0}
+    for s in range(300):
+        counts[pick_variant(variants, random.Random(s), luck=100)["id"]] += 1
+    # при luck=100: positive ×2, negative ×0.05 → good доминирует
+    assert counts["good"] > counts["ok"]
+    assert counts["good"] > counts["bad"]
+
+
+def test_pick_variant_luck_zero_keeps_base_weights():
+    variants: list[dict[str, Any]] = [
+        {"chance": 0.0, "id": "never", "polarity": "negative"},
+        {"chance": 0.5, "id": "a", "polarity": "positive"},
+        {"id": "b"},
+    ]
+    for s in range(30):
+        assert pick_variant(variants, random.Random(s), luck=0)["id"] in {"a", "b"}

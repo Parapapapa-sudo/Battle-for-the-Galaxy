@@ -167,6 +167,7 @@ async def cmd_me(session: AsyncSession, ctx: CommandContext, args: dict[str, Any
         name=character.name,
         faction=faction_row.name if faction_row else "?",
         xp=character.xp_pool,
+        luck=character.luck,
     )
     if rep_block:
         message += "\n\n" + t("rep_block_title", lang) + "\n" + rep_block

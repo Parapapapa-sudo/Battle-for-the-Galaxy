@@ -184,6 +184,12 @@ async def result_category(session: AsyncSession, recipe: RecipeTemplate) -> str:
     )
 
 
+def t_crit(lang: str) -> str:
+    from app.locale import t
+
+    return t("craft_crit", lang)
+
+
 async def start_craft(
     session: AsyncSession, character: Character, recipe_code: str, qty: int = 1
 ) -> CraftJob | None:
@@ -210,6 +216,13 @@ async def start_craft(
     if missing:
         raise DomainError("missing_materials", "Не хватает материалов: " + ", ".join(missing))
 
+    # удачный крафт: шанс = luck × scale %, результат ×2 (ТЗ)
+    from app import stores as _stores
+
+    crit_scale = int(await _stores.get_param(session, "luck.craft_crit_pct_per_point", 1))
+    import random as _random
+
+    crit = _random.random() * 100 < character.luck * crit_scale
     instant = await result_category(session, recipe) in INSTANT_CATEGORIES
     if not instant:
         jobs = await running_jobs(session, character)
@@ -226,10 +239,16 @@ async def start_craft(
 
     if instant:
         # мгновенный крафт: результат сразу, таймер и слот не нужны
+        total = recipe.result_qty * qty * (2 if crit else 1)
         await characters.grant_items(
             session, character, code=recipe.result_item_code,
-            qty=recipe.result_qty * qty, allow_loss=True,
+            qty=total, allow_loss=True,
         )
+        if crit:
+            await _stores.add_outbox(
+                session, character_id=character.id,
+                text=t_crit(character.lang),
+            )
         from app.quests import track
 
         for _ in range(qty):
@@ -240,10 +259,15 @@ async def start_craft(
         return None
 
     now = datetime.now(UTC)
+    if crit:
+        await _stores.add_outbox(
+            session, character_id=character.id, text=t_crit(character.lang)
+        )
     job = CraftJob(
         character_id=character.id,
         recipe_id=recipe.id,
         qty=qty,
+        crit=crit,
         slot_no=len(jobs) + 1,
         started_at=now,
         finishes_at=now + timedelta(seconds=recipe.duration_sec),
@@ -328,7 +352,7 @@ async def craft_done_handler(session: AsyncSession, payload: dict[str, Any]) -> 
         if recipe is None:
             continue
         due_job.status = "done"
-        total_qty = recipe.result_qty * due_job.qty
+        total_qty = recipe.result_qty * due_job.qty * (2 if due_job.crit else 1)
         from app.quests import track
 
         for _ in range(due_job.qty):

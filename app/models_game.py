@@ -99,6 +99,8 @@ class Character(Base, TimestampMixin):
     hall_page: Mapped[int] = mapped_column(default=0)  # страница кнопок зала (пагинация «Далее ▶»)
     # отслеживаемое задание (код): прогресс приходит в чат при каждом изменении
     tracked_quest: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # удача: сдвигает исходы событий к позитивным и даёт шанс крит-крафта (ТЗ)
+    luck: Mapped[int] = mapped_column(default=0)
     # последняя заправка в Мастерской (кулдаун; с подпиской — вдвое короче)
     last_refuel_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
@@ -579,6 +581,7 @@ class CraftJob(Base, TimestampMixin):
         ForeignKey("recipe_templates.id", ondelete="RESTRICT"), nullable=False
     )
     qty: Mapped[int] = mapped_column(default=1)  # изделий в заказе (крафт ×N)
+    crit: Mapped[bool] = mapped_column(default=False)  # удачный крафт: результат ×2
     slot_no: Mapped[int] = mapped_column(default=1)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     finishes_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

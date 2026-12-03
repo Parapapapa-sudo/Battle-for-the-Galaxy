@@ -347,7 +347,9 @@ async def arrive_event(
     await session.flush()
 
     if template.kind == "automatic":
-        variant = pick_variant(template.script.get("variants", []), rng)
+        variant = pick_variant(
+            template.script.get("variants", []), rng, luck=character.luck
+        )
         await _apply_outcome(session, character, expedition, event, variant, rng)
         from app.battles import get_active_battle
 
@@ -594,6 +596,12 @@ async def _apply_outcome(
 ) -> list[str]:
     """Применяет исход: награды (прямой дроп при полном инвентаре — ТЗ), урон корпусу."""
     effects: list[str] = []
+    luck_delta = int(outcome.get("luck", 0))
+    if luck_delta:
+        character.luck += luck_delta
+        effects.append(
+            t("effect_luck", character.lang, delta=f"+{luck_delta}" if luck_delta > 0 else str(luck_delta))
+        )
     trader = outcome.get("trader")
     if trader:
         effects.append(await _trader_purchase(session, character, trader))
@@ -779,7 +787,9 @@ async def resolve_choice(
     if choice is None:
         raise DomainError("bad_choice", f"Нет варианта «{key}».")
     outcome: dict[str, Any] = (
-        pick_variant(choice["variants"], rng) if "variants" in choice else choice["outcome"]
+        pick_variant(choice["variants"], rng, luck=character.luck)
+        if "variants" in choice
+        else choice["outcome"]
     )
     await _apply_outcome(session, character, expedition, event, outcome, rng)
     await _queue_status(session, character)  # отдельное сообщение о состоянии
@@ -1074,7 +1084,13 @@ def describe_event(
     ]
     if event.status == "resolved":
         outcome = (event.resolution or {}).get("outcome", {})
-        outcome_lines = [t("event_outcome", lang, message=outcome.get("message", ""))]
+        polarity = outcome.get("polarity")
+        icon = {"positive": "✅", "neutral": "➖", "negative": "⚠️"}.get(str(polarity), "📖")
+        outcome_lines = [
+            t("event_outcome", lang, message=outcome.get("message", "")).replace(
+                "📖", icon, 1
+            )
+        ]
         for effect in (event.resolution or {}).get("effects", []):
             outcome_lines.append(f"— {effect}")
         blocks.append("\n".join(outcome_lines))

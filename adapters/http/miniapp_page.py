@@ -297,7 +297,7 @@ async function viewShipInfo() {
   if (me.expedition) {
     html += card("🛰 Экспедиция", row("Глубина", me.expedition.depth) + row("Статус", me.expedition.status));
   }
-  html += card("✨ Прогресс", row("Пул опыта", me.xp_pool) + row("Инвентарь (слотов)", me.inventory_size));
+  html += card("✨ Прогресс", row("Пул опыта", me.xp_pool) + row("🍀 Удача", me.luck) + row("Инвентарь (слотов)", me.inventory_size));
   return html;
 }
 

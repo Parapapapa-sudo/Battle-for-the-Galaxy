@@ -274,6 +274,36 @@ async def test_instant_craft_consumable_and_qty(session, seeded):
 
 
 @requires_db
+async def test_craft_luck_crit_doubles_instant_result(session, seeded):
+    """Удача ≥100 → крит гарантирован: мгновенный крафт выдаёт ×2 результата."""
+    character = await _character(session, seeded, scrap=10)
+    character.luck = 1000  # 1000% шанс крита → 100% срабатывание
+    await session.flush()
+
+    job = await crafting.start_craft(session, character, "craft_nano_patch")
+    assert job is None
+    _, items = await characters.list_inventory(session, character.id)
+    assert sum(r.qty for r in items if r.code == "nano_patch") == 3 + 2  # база 1, крит ×2
+
+
+async def test_craft_luck_crit_doubles_timed_result(session, seeded, bus):
+    """Крит в таймерном крафте: job.crit=True, при завершении — ×2 результата."""
+    character = await _character(session, seeded, scrap=10)
+    character.luck = 1000
+    await session.flush()
+
+    job = await crafting.start_craft(session, character, "craft_repair_kit", qty=1)
+    assert job is not None and job.crit is True
+
+    await _backdate_job(session, job)
+    await session.flush()
+    assert await _run_due(session, bus) >= 1
+    await session.refresh(job)
+    assert job.status == "done"
+    _, items = await characters.list_inventory(session, character.id)
+    assert sum(r.qty for r in items if r.code == "repair_kit") == 2 + 2  # старт 2 + крит ×2
+
+
 async def test_craft_result_goes_to_waiting_when_full(session, seeded, bus):
     """Результат таймера при полном инвентаре — в «Ожидает получения», не теряется (ТЗ)."""
     character = await _character(session, seeded)

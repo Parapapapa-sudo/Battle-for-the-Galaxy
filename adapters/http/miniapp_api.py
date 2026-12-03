@@ -103,6 +103,7 @@ async def me(
             "eon": eon_wallet.balance,
             "quant": quant_wallet.balance,
             "xp_pool": character.xp_pool,
+            "luck": character.luck,
             "inventory_size": character.inventory_size,
             "ship": (
                 {

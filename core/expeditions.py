@@ -53,18 +53,31 @@ def roll_queue(
     return result
 
 
-def pick_variant(variants: list[dict[str, Any]], rng: random.Random | None = None) -> dict[str, Any]:
-    """Первый вариант, чей накопленный chance перекрывает бросок; последний — fallback."""
+def pick_variant(
+    variants: list[dict[str, Any]],
+    rng: random.Random | None = None,
+    luck: int = 0,
+) -> dict[str, Any]:
+    """Взвешенный выбор исхода. Удача сдвигает вероятности по полярности (ТЗ):
+    positive × (1 + luck/100), negative × (1 − luck/100), neutral — как есть.
+    Без luck=0 и без полярности эквивалентно прежним chance-весам."""
     if not variants:
         raise ValueError("variants must be non-empty")
     rng = rng or random.Random()
-    roll = rng.random()
-    acc = 0.0
-    for variant in variants[:-1]:
-        acc += float(variant.get("chance", 0.0))
-        if roll < acc:
-            return variant
-    return variants[-1]
+    explicit = sum(float(v["chance"]) for v in variants if "chance" in v)
+    remainder = max(0.0, 1.0 - explicit)
+    implicit = sum(1 for v in variants if "chance" not in v)
+    weights: list[float] = []
+    for variant in variants:
+        # chance=0 → вес 0; вариант без chance делит остаток вероятности
+        weight = float(variant["chance"]) if "chance" in variant else remainder / max(1, implicit)
+        polarity = variant.get("polarity")
+        if polarity == "positive":
+            weight *= 1 + luck / 100
+        elif polarity == "negative":
+            weight *= max(0.05, 1 - luck / 100)
+        weights.append(weight)
+    return dict(rng.choices(variants, weights=weights, k=1)[0])
 
 
 def danger_label(
