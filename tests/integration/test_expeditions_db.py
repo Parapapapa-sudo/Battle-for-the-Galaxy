@@ -743,32 +743,37 @@ async def test_negative_outcome_malfunction_chance(session, seeded):
 
 @requires_db
 async def test_tip_shown_during_travel(session, seeded):
-    """Подсказки (ТЗ): случайный совет в сообщении ожидания; пустой список — без блока."""
+    """Подсказки (ТЗ): отдельное сообщение с задержкой после старта перелёта."""
+    from app.models import Outbox
+
     character = await _character(session, seeded, fuel=100)
     expedition = await expeditions.launch_expedition(session, character)
-
     await session.execute(
         sa.text("UPDATE config_params SET value='[\"Тестовый совет.\"]'::jsonb WHERE key='tips.list'")
     )
     await session.flush()
-    text = await expeditions.describe_travel(session, character, expedition)
-    assert "💡 Подсказка: Тестовый совет." in text
 
-    # выключено — блока нет
-    await session.execute(
-        sa.text("UPDATE config_params SET value='0' WHERE key='tips.enabled'")
-    )
-    await session.flush()
-    text = await expeditions.describe_travel(session, character, expedition)
-    assert "Подсказка" not in text
+    event, note = await expeditions.proceed(session, character, rng=random.Random(1))
+    assert event is None
+    assert "Подсказка" not in note  # основное сообщение — без подсказки
 
-    # пустой список — блока нет даже при включённых подсказках
-    await session.execute(
-        sa.text("UPDATE config_params SET value='1' WHERE key='tips.enabled'")
-    )
-    await session.execute(
-        sa.text("UPDATE config_params SET value='[]'::jsonb WHERE key='tips.list'")
-    )
+    rows = (await session.scalars(
+        sa.select(Outbox).where(Outbox.character_id == character.id)
+    )).all()
+    tip_msgs = [m for m in rows if "💡 Подсказка: Тестовый совет." in m.text]
+    assert len(tip_msgs) == 1
+    # задержка: отправка не раньше чем через tips.delay_sec
+    from datetime import UTC, datetime
+
+    assert tip_msgs[0].next_attempt_at > datetime.now(UTC)
+
+    # выключено — подсказки нет
+    await session.execute(sa.text("UPDATE config_params SET value='0' WHERE key='tips.enabled'"))
     await session.flush()
-    text = await expeditions.describe_travel(session, character, expedition)
-    assert "Подсказка" not in text
+    expedition.next_event_at = None
+    await session.flush()
+    await expeditions.proceed(session, character, rng=random.Random(2))
+    rows = (await session.scalars(
+        sa.select(Outbox).where(Outbox.character_id == character.id)
+    )).all()
+    assert len([m for m in rows if "💡 Подсказка" in m.text]) == 1  # новых нет

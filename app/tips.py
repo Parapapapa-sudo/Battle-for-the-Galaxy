@@ -1,7 +1,9 @@
-"""Подсказки (ТЗ): случайный совет во время ожиданий (перелёт, ремонт, возврат).
+"""Подсказки (ТЗ): случайный совет ОТДЕЛЬНЫМ сообщением с задержкой.
 
-Список — config tips.list (JSON-массив строк, правится в админ-панели);
-tips.enabled = 0 выключает показ. Пустой список — сообщения без подсказки.
+Отправляется при старте ожидания (перелёт между событиями, «Залатать»,
+возвращение в порт) через outbox с задержкой tips.delay_sec — приходит
+после основного сообщения. Список — config tips.list (JSON, админ-панель);
+tips.enabled = 0 выключает показ.
 """
 import random
 from typing import Any
@@ -9,6 +11,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import stores
+from app.models_game import Character
 
 
 async def random_tip(session: AsyncSession) -> str | None:
@@ -24,9 +27,15 @@ async def random_tip(session: AsyncSession) -> str | None:
     return random.choice(texts)
 
 
-async def with_tip(session: AsyncSession, text: str) -> str:
-    """Добавить блок «💡 Подсказка» к сообщению ожидания (если подсказки есть)."""
+async def send_tip(session: AsyncSession, character: Character) -> None:
+    """Отдельное сообщение-подсказка с задержкой (ТЗ)."""
     tip = await random_tip(session)
     if tip is None:
-        return text
-    return text + f"\n\n💡 Подсказка: {tip}"
+        return
+    delay = float(await stores.get_param(session, "tips.delay_sec", 3))
+    await stores.add_outbox(
+        session,
+        character_id=character.id,
+        text=f"💡 Подсказка: {tip}",
+        delay_sec=delay,
+    )

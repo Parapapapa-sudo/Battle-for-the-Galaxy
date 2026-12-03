@@ -1362,6 +1362,7 @@ CONFIG_SECTIONS: dict[str, tuple[str, list[tuple[str, str, str, float | None, fl
     ]),
     "tips": ("Подсказки", [
         ("tips.enabled", "Показывать подсказки (0/1)", "int", 0, 1),
+        ("tips.delay_sec", "Задержка сообщения-подсказки, сек", "int", 0, 300),
         ("tips.list", "Подсказки (JSON-список строк)", "json", None, None),
     ]),
     "economy": ("Экономика и рынок", [

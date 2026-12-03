@@ -297,6 +297,9 @@ async def proceed(
             fires_at=expedition.next_event_at,
         )
     )
+    from app import tips
+
+    await tips.send_tip(session, character)  # отдельное сообщение с задержкой (ТЗ)
     await session.flush()
     return None, await describe_travel(session, character, expedition)
 
@@ -1092,11 +1095,7 @@ async def describe_travel(
         t("fuel_line", lang, cur=expedition.fuel_remaining, max=capacity)
         + f"\n{bar} {pct}%"
     )
-    from app import tips
-
-    return await tips.with_tip(
-        session, "\n\n".join([t("travel_started", lang), fuel_block])
-    )
+    return "\n\n".join([t("travel_started", lang), fuel_block])
 
 
 # --- «Залатать корабль» (ремонт в экспедиции) -------------------------------------

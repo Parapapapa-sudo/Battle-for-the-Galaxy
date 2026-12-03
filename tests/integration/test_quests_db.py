@@ -193,8 +193,14 @@ async def test_tutorial_chain_progression(session, seeded, bus):
 
     # шаг 4: крафт (завершает цепочку) — нанопластырь крафтится МГНОВЕННО
     character.hall = "workshop"  # крафт — только в Мастерской
-    # запас лома: события экспедиции могли рандомно урезать стартовый запас
-    await characters.grant_items(session, character, code="scrap_metal", qty=10, allow_loss=True)
+    # гарантируем материал независимо от рандома экспедиции: снятие старого лома
+    # освобождает слоты, выдача — ровно 10 (grant с allow_loss при полном
+    # инвентаре терялся, и тест флакал с «scrap_metal не хватает 1»)
+    _, inv_rows = await characters.list_inventory(session, character.id)
+    have_scrap = sum(r.qty for r in inv_rows if r.code == "scrap_metal")
+    if have_scrap:
+        await characters.remove_items(session, character, code="scrap_metal", qty=have_scrap)
+    await characters.grant_items(session, character, code="scrap_metal", qty=10, allow_loss=False)
     await session.flush()
     job = await crafting.start_craft(session, character, "craft_nano_patch")
     assert job is None  # расходник: без таймера, прогресс засчитан сразу

@@ -356,9 +356,8 @@ async def cmd_return(session: AsyncSession, ctx: CommandContext, args: dict[str,
     await expeditions.request_return(session, character)
     from app import tips
 
-    return CommandResult(
-        message=await tips.with_tip(session, t("return_started", character.lang))
-    )
+    await tips.send_tip(session, character)  # отдельное сообщение с задержкой (ТЗ)
+    return CommandResult(message=t("return_started", character.lang))
 
 
 # --- этап 4: бой -----------------------------------------------------------------
@@ -976,11 +975,8 @@ async def cmd_patch(session: AsyncSession, ctx: CommandContext, args: dict[str, 
     delay = await expeditions.start_patch(session, character)
     from app import tips
 
-    return CommandResult(
-        message=await tips.with_tip(
-            session, t("patch_started", character.lang, delay=delay)
-        )
-    )
+    await tips.send_tip(session, character)  # отдельное сообщение с задержкой (ТЗ)
+    return CommandResult(message=t("patch_started", character.lang, delay=delay))
 
 
 async def cmd_sync(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
