@@ -354,7 +354,11 @@ async def cmd_decline(session: AsyncSession, ctx: CommandContext, args: dict[str
 async def cmd_return(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
     character = await _load(session, ctx)
     await expeditions.request_return(session, character)
-    return CommandResult(message=t("return_started", character.lang))
+    from app import tips
+
+    return CommandResult(
+        message=await tips.with_tip(session, t("return_started", character.lang))
+    )
 
 
 # --- этап 4: бой -----------------------------------------------------------------
@@ -970,7 +974,13 @@ async def cmd_repair(session: AsyncSession, ctx: CommandContext, args: dict[str,
 async def cmd_patch(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
     character = await _load(session, ctx)
     delay = await expeditions.start_patch(session, character)
-    return CommandResult(message=t("patch_started", character.lang, delay=delay))
+    from app import tips
+
+    return CommandResult(
+        message=await tips.with_tip(
+            session, t("patch_started", character.lang, delay=delay)
+        )
+    )
 
 
 async def cmd_sync(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:

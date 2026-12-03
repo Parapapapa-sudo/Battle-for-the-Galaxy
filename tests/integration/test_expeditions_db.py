@@ -739,3 +739,36 @@ async def test_negative_outcome_malfunction_chance(session, seeded):
     await session.execute(
         sa.text("UPDATE config_params SET value='33' WHERE key='malfunction.negative_chance_pct'")
     )
+
+
+@requires_db
+async def test_tip_shown_during_travel(session, seeded):
+    """Подсказки (ТЗ): случайный совет в сообщении ожидания; пустой список — без блока."""
+    character = await _character(session, seeded, fuel=100)
+    expedition = await expeditions.launch_expedition(session, character)
+
+    await session.execute(
+        sa.text("UPDATE config_params SET value='[\"Тестовый совет.\"]'::jsonb WHERE key='tips.list'")
+    )
+    await session.flush()
+    text = await expeditions.describe_travel(session, character, expedition)
+    assert "💡 Подсказка: Тестовый совет." in text
+
+    # выключено — блока нет
+    await session.execute(
+        sa.text("UPDATE config_params SET value='0' WHERE key='tips.enabled'")
+    )
+    await session.flush()
+    text = await expeditions.describe_travel(session, character, expedition)
+    assert "Подсказка" not in text
+
+    # пустой список — блока нет даже при включённых подсказках
+    await session.execute(
+        sa.text("UPDATE config_params SET value='1' WHERE key='tips.enabled'")
+    )
+    await session.execute(
+        sa.text("UPDATE config_params SET value='[]'::jsonb WHERE key='tips.list'")
+    )
+    await session.flush()
+    text = await expeditions.describe_travel(session, character, expedition)
+    assert "Подсказка" not in text

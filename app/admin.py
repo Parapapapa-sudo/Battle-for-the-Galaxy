@@ -1360,6 +1360,10 @@ CONFIG_SECTIONS: dict[str, tuple[str, list[tuple[str, str, str, float | None, fl
         ("adaptive.recover_kills", "Убийств без смерти на шаг восстановления", "int", 1, 100),
         ("adaptive.empower_kills", "Убийств без смерти на шаг усиления", "int", 1, 100),
     ]),
+    "tips": ("Подсказки", [
+        ("tips.enabled", "Показывать подсказки (0/1)", "int", 0, 1),
+        ("tips.list", "Подсказки (JSON-список строк)", "json", None, None),
+    ]),
     "economy": ("Экономика и рынок", [
         ("eon.rub_rate", "Курс: 1 Эон = N руб.", "int", 1, 1000),
         ("market.reference_price_quant", "Референс-цена Эона, квантов", "int", 1, 1000000),

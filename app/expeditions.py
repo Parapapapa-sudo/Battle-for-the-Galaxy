@@ -1092,7 +1092,11 @@ async def describe_travel(
         t("fuel_line", lang, cur=expedition.fuel_remaining, max=capacity)
         + f"\n{bar} {pct}%"
     )
-    return "\n\n".join([t("travel_started", lang), fuel_block])
+    from app import tips
+
+    return await tips.with_tip(
+        session, "\n\n".join([t("travel_started", lang), fuel_block])
+    )
 
 
 # --- «Залатать корабль» (ремонт в экспедиции) -------------------------------------
