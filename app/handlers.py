@@ -723,12 +723,9 @@ async def cmd_sell(session: AsyncSession, ctx: CommandContext, args: dict[str, A
     character = await _load(session, ctx)
     code = str(args.get("code", "")).strip()
     qty = int(args.get("qty", 0))
-    price = int(args.get("price", 0))
-    buyout = args.get("buyout")
-    lot = await market.create_lot(
-        session, character,
-        item_code=code, qty=qty, min_price=price,
-        buyout=int(buyout) if buyout else None,
+    price = int(args.get("price", 0))  # цена за 1 шт. — тот же маркет, что в Mini App
+    lot = await market.create_market_lot(
+        session, character, item_code=code, qty=qty, unit_price=price
     )
     return CommandResult(
         message=t(
@@ -751,20 +748,44 @@ async def cmd_lots(session: AsyncSession, ctx: CommandContext, args: dict[str, A
     lines = []
     for lot in lots:
         mine = t("lots_mine", lang) if lot.seller_id == character.id else ""
-        top = t("lots_top", lang, top=lot.top_bid) if lot.top_bid else ""
-        lines.append(
-            t(
-                "lots_item",
-                lang,
-                id8=lot.id.hex[:8],
-                qty=lot.qty,
-                code=lot.item_code,
-                min=lot.min_price_quant,
-                top=top,
-                mine=mine,
+        if lot.unit_price_quant is not None:
+            unit = int(lot.unit_price_quant)
+            lines.append(
+                t(
+                    "lots_item_fixed",
+                    lang,
+                    id8=lot.id.hex[:8],
+                    qty=lot.qty,
+                    code=lot.item_code,
+                    unit=unit,
+                    total=unit * lot.qty,
+                    mine=mine,
+                )
             )
-        )
+        else:  # легаси-лоты со ставками (до истечения)
+            top = t("lots_top", lang, top=lot.top_bid) if lot.top_bid else ""
+            lines.append(
+                t(
+                    "lots_item",
+                    lang,
+                    id8=lot.id.hex[:8],
+                    qty=lot.qty,
+                    code=lot.item_code,
+                    min=lot.min_price_quant,
+                    top=top,
+                    mine=mine,
+                )
+            )
     return CommandResult(message=t("lots_title", lang) + "\n" + "\n".join(lines))
+
+
+async def cmd_lotbuy(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
+    character = await _load(session, ctx)
+    lot_id = str(args.get("lot_id", "")).strip()
+    result = await market.buy_lot_fixed(session, character, lot_id)
+    return CommandResult(
+        message=t("lotbuy_ok", character.lang, qty=result["bought"], total=result["spent"])
+    )
 
 
 async def cmd_bid(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
@@ -1106,11 +1127,11 @@ def parse_command(text: str) -> tuple[str, dict[str, Any]]:
     if cmd == "sell":
         tokens = rest.split()
         if len(tokens) >= 3:
-            args = {"code": tokens[0], "qty": int(tokens[1]), "price": int(tokens[2])}
-            if len(tokens) >= 4:
-                args["buyout"] = int(tokens[3])
-            return cmd, args
+            return cmd, {"code": tokens[0], "qty": int(tokens[1]), "price": int(tokens[2])}
         return cmd, {}
+    if cmd == "lotbuy":
+        tokens = rest.split()
+        return cmd, {"lot_id": tokens[0]} if tokens else {}
     if cmd == "bid":
         tokens = rest.split()
         if len(tokens) >= 2:
@@ -1191,6 +1212,7 @@ CHARACTER_COMMANDS: dict[str, Any] = {
     "confirm": cmd_confirm,
     "sell": cmd_sell,
     "lots": cmd_lots,
+    "lotbuy": cmd_lotbuy,
     "bid": cmd_bid,
     "lotcancel": cmd_lot_cancel,
     "market": cmd_market,

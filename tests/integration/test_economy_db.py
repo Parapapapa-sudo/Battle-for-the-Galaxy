@@ -409,3 +409,23 @@ async def test_market_default_sell_price_is_cheapest_minus_one(session, seeded):
     await market.create_market_lot(session, seller, item_code="scrap_metal", qty=1, unit_price=77)
     cheapest = await market.cheapest_unit_price(session, "scrap_metal")
     assert cheapest == 77  # дефолт продажи в UI: 76
+
+
+@requires_db
+async def test_bot_and_miniapp_share_one_auction(session, seeded):
+    """Единый аукцион (ТЗ): лот из бота виден в маркете Mini App и наоборот."""
+    seller = await _character(session, seeded)
+    buyer = await _character(session, seeded)
+    # «бот» создаёт фикс-лот (cmd_sell → create_market_lot)
+    lot = await market.create_market_lot(session, seller, item_code="scrap_metal", qty=3, unit_price=60)
+    # виден и в списке бота, и в книге Mini App
+    assert any(row.id == lot.id for row in await market.list_lots(session))
+    book = await market.market_book(session, "scrap_metal")
+    assert book and book[0]["lot_id"] == str(lot.id)
+    # ставки на фикс-лот запрещены — только выкуп
+    await economy.credit(session, buyer, economy.QUANT, 500, reason="test")
+    with pytest.raises(DomainError) as exc_info:
+        await market.place_bid(session, buyer, str(lot.id), 100)
+    assert exc_info.value.code == "fixed_price_lot"
+    res = await market.buy_lot_fixed(session, buyer, str(lot.id))
+    assert res == {"bought": 3, "spent": 180}

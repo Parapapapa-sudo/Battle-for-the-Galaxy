@@ -334,7 +334,8 @@ async def item_market_stats(
     }
 
 
-async def list_lots(session: AsyncSession) -> list[AuctionLot]:    return list(
+async def list_lots(session: AsyncSession) -> list[AuctionLot]:
+    return list(
         (
             await session.scalars(
                 sa.select(AuctionLot)
@@ -351,6 +352,11 @@ async def place_bid(
 ) -> AuctionLot:
     await _require_port(session, bidder)
     lot = await _find_lot(session, lot_id)
+    if lot.unit_price_quant is not None:
+        raise DomainError(
+            "fixed_price_lot",
+            f"Лот с фикс-ценой — покупайте командой: lotbuy {lot.id.hex[:8]}",
+        )
     if lot.seller_id == bidder.id:
         raise DomainError("own_lot", "Нельзя ставить на свой лот.")
     current = lot.top_bid or lot.min_price_quant
