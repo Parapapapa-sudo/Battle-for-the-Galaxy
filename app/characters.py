@@ -415,7 +415,8 @@ async def list_inventory(
                       ItemTemplate.rarity, ItemTemplate.category)
             .join(InventoryItem, InventoryItem.item_template_id == ItemTemplate.id)
             .where(InventoryItem.inventory_id == inventory.id)
-            .order_by(InventoryItem.acquired_at, InventoryItem.id)
+            # группировка по предмету (ТЗ): одинаковые лежат рядом, взгляд не разбегается
+            .order_by(ItemTemplate.name, InventoryItem.acquired_at, InventoryItem.id)
         )
     ).all()
     items = [
