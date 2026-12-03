@@ -481,6 +481,14 @@ MODULES: list[dict[str, Any]] = [
         max_per_ship=2,
     ),
     dict(
+        code="fortuna_nav",
+        name="Навигатор «Фортуна»",
+        kind="skill",
+        faction="azimuth",
+        params={"luck_bonus": {"base": 2, "per_level": 1}},
+        max_per_ship=1,
+    ),
+    dict(
         code="lumen_amplifier",
         name="Усилитель Синода",
         kind="ability",

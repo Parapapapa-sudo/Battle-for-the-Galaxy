@@ -216,13 +216,15 @@ async def start_craft(
     if missing:
         raise DomainError("missing_materials", "Не хватает материалов: " + ", ".join(missing))
 
-    # удачный крафт: шанс = luck × scale %, результат ×2 (ТЗ)
+    # удачный крафт: шанс = эффективная удача (база+модули+баффы) × scale %, результат ×2 (ТЗ)
+    from app import luck as luck_app
     from app import stores as _stores
 
     crit_scale = int(await _stores.get_param(session, "luck.craft_crit_pct_per_point", 1))
     import random as _random
 
-    crit = _random.random() * 100 < character.luck * crit_scale
+    luck = await luck_app.effective_luck(session, character)
+    crit = _random.random() * 100 < luck * crit_scale
     instant = await result_category(session, recipe) in INSTANT_CATEGORIES
     if not instant:
         jobs = await running_jobs(session, character)

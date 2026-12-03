@@ -101,6 +101,8 @@ class Character(Base, TimestampMixin):
     tracked_quest: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # удача: сдвигает исходы событий к позитивным и даёт шанс крит-крафта (ТЗ)
     luck: Mapped[int] = mapped_column(default=0)
+    # сколько раз удача уже повышалась из событий — вероятность следующего роста /3 (ТЗ)
+    luck_gains: Mapped[int] = mapped_column(default=0)
     # последняя заправка в Мастерской (кулдаун; с подпиской — вдвое короче)
     last_refuel_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True

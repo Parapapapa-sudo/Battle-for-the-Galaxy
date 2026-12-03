@@ -97,6 +97,24 @@ def _skill_attack_bonus(template: ModuleTemplate, level: int) -> int:
     return effect_value(int(bonus.get("base", 0)), int(bonus.get("per_level", 0)), level)
 
 
+def _skill_luck_bonus(template: ModuleTemplate, level: int) -> int:
+    bonus = (template.params or {}).get("luck_bonus")
+    if not bonus:
+        return 0
+    return effect_value(int(bonus.get("base", 0)), int(bonus.get("per_level", 0)), level)
+
+
+async def luck_from_modules(session: AsyncSession, character: Character) -> int:
+    """Суммарный бонус удачи установленных модулей-навыков (ТЗ: источник удачи)."""
+    thresholds = await _thresholds(session)
+    total = 0
+    for instance, template in await _instances(session, character.id):
+        if instance.installed_slot is None:
+            continue
+        total += _skill_luck_bonus(template, module_level(instance.xp_invested, thresholds))
+    return total
+
+
 async def install_module(session: AsyncSession, character: Character, module_code: str) -> None:
     await _require_dock(session, character)
     rows = await _instances(session, character.id)

@@ -18,6 +18,7 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import characters, stores
+from app import luck as luck_app
 from app.locale import t
 from app.models import Timer
 from app.models_game import (
@@ -348,7 +349,9 @@ async def arrive_event(
 
     if template.kind == "automatic":
         variant = pick_variant(
-            template.script.get("variants", []), rng, luck=character.luck
+            template.script.get("variants", []),
+            rng,
+            luck=await luck_app.effective_luck(session, character),
         )
         await _apply_outcome(session, character, expedition, event, variant, rng)
         from app.battles import get_active_battle
@@ -602,6 +605,11 @@ async def _apply_outcome(
         effects.append(
             t("effect_luck", character.lang, delta=f"+{luck_delta}" if luck_delta > 0 else str(luck_delta))
         )
+    # положительный исход события может повысить удачу (ТЗ; шанс затухает ×3)
+    if str(outcome.get("polarity")) == "positive" and await luck_app.roll_event_luck_gain(
+        session, character, rng
+    ):
+        effects.append(t("effect_luck_gain", character.lang))
     trader = outcome.get("trader")
     if trader:
         effects.append(await _trader_purchase(session, character, trader))
@@ -787,7 +795,9 @@ async def resolve_choice(
     if choice is None:
         raise DomainError("bad_choice", f"Нет варианта «{key}».")
     outcome: dict[str, Any] = (
-        pick_variant(choice["variants"], rng, luck=character.luck)
+        pick_variant(
+            choice["variants"], rng, luck=await luck_app.effective_luck(session, character)
+        )
         if "variants" in choice
         else choice["outcome"]
     )

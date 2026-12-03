@@ -93,6 +93,7 @@ async def me(
             )
         )
         from app import economy
+        from app import luck as luck_app
         from app.images import icon_url
 
         eon_wallet = await economy.get_wallet(session, character.id, economy.EON)
@@ -103,7 +104,7 @@ async def me(
             "eon": eon_wallet.balance,
             "quant": quant_wallet.balance,
             "xp_pool": character.xp_pool,
-            "luck": character.luck,
+            "luck": await luck_app.effective_luck(session, character),
             "inventory_size": character.inventory_size,
             "ship": (
                 {
