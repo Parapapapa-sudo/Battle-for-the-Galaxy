@@ -7,7 +7,17 @@ from datetime import datetime
 from typing import Any
 
 import sqlalchemy as sa
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, String, Text, UniqueConstraint, func
+from sqlalchemy import (
+    BigInteger,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.mutable import MutableDict, MutableList
 from sqlalchemy.orm import Mapped, mapped_column
@@ -225,11 +235,11 @@ class ItemTemplate(Base, TimestampMixin):
     sellable: Mapped[bool] = mapped_column(default=True)
     tradable: Mapped[bool] = mapped_column(default=True)
     losable_on_defeat: Mapped[bool] = mapped_column(default=False)
-    # бонусный дроп после события экспедиции (админ-панель): шанс %, 0 = не выпадает
-    drop_weight: Mapped[int] = mapped_column(default=0)
-    # дроп при победе в бою (админ-панель): шанс %, 0 = не выпадает;
+    # бонусный дроп после события экспедиции (админ-панель): шанс % (дробный), 0 = не выпадает
+    drop_weight: Mapped[float] = mapped_column(Float, default=0)
+    # дроп при победе в бою (админ-панель): шанс % (дробный), 0 = не выпадает;
     # количество — общий диапазон drop_qty_min/max
-    battle_drop_weight: Mapped[int] = mapped_column(default=0)
+    battle_drop_weight: Mapped[float] = mapped_column(Float, default=0)
     drop_qty_min: Mapped[int] = mapped_column(default=1)
     drop_qty_max: Mapped[int] = mapped_column(default=1)
     params: Mapped[dict[str, Any]] = mapped_column(MutDict, default=dict)  # {"heal": 15} и т.п.

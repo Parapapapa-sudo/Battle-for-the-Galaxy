@@ -189,8 +189,8 @@ textarea.mono, input.mono { font-family: ui-monospace, Consolas, monospace; font
       <label><input type="checkbox" id="it-losable"> Теряется при поражении</label>
     </div>
     <div class="formrow">
-      <input id="it-drop-weight" type="number" min="0" max="100" placeholder="Дроп в экспедиции, %" title="Вероятность выпадения после события экспедиции, %">
-      <input id="it-battle-drop" type="number" min="0" max="100" placeholder="Дроп в бою, %" title="Вероятность выпадения при победе в бою, %">
+      <input id="it-drop-weight" type="number" min="0" max="100" step="any" placeholder="Дроп в экспедиции, %" title="Вероятность выпадения после события экспедиции, % (можно дробную, напр. 0.001)">
+      <input id="it-battle-drop" type="number" min="0" max="100" step="any" placeholder="Дроп в бою, %" title="Вероятность выпадения при победе в бою, % (можно дробную, напр. 0.001)">
       <input id="it-qty-min" type="number" min="1" placeholder="Количество: от" title="Количество выпадаемых предметов: от">
       <input id="it-qty-max" type="number" min="1" placeholder="Количество: до" title="Количество выпадаемых предметов: до">
     </div>

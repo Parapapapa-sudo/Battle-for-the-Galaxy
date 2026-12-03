@@ -465,9 +465,21 @@ def _validate_item(
             errors.append(f"{field}: от {lo} до {hi}")
         return value
 
+    def _pct(field: str, default: float) -> float:
+        """Процент 0–100, дробный допустим (0.001%)."""
+        raw = pick(field, default)
+        try:
+            value = float(raw)
+        except (TypeError, ValueError):
+            errors.append(f"{field}: число")
+            return default
+        if not 0 <= value <= 100:
+            errors.append(f"{field}: от 0 до 100")
+        return value
+
     stack_limit = _int("stack_limit", 1, 1, 1_000_000)
-    drop_weight = _int("drop_weight", 0, 0, 100)
-    battle_drop_weight = _int("battle_drop_weight", 0, 0, 100)
+    drop_weight = _pct("drop_weight", 0)
+    battle_drop_weight = _pct("battle_drop_weight", 0)
     drop_qty_min = _int("drop_qty_min", 1, 1, 1_000_000)
     drop_qty_max = _int("drop_qty_max", 1, 1, 1_000_000)
     if drop_qty_max < drop_qty_min:

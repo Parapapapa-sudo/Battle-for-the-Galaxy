@@ -695,15 +695,29 @@ async def _apply_outcome(
         await session.flush()
         return effects
 
-    for grant in outcome.get("grants", []):
+    grants = outcome.get("grants", [])
+    grant_names: dict[str, str] = {}
+    if grants:
+        grant_names = {
+            str(code): str(name)
+            for code, name in (
+                await session.execute(
+                    sa.select(ItemTemplate.code, ItemTemplate.name).where(
+                        ItemTemplate.code.in_([str(g["code"]) for g in grants])
+                    )
+                )
+            ).all()
+        }
+    for grant in grants:
         code, qty = str(grant["code"]), int(grant["qty"])
         given = await characters.grant_items(
             session, character, code=code, qty=qty, allow_loss=True
         )
+        label = grant_names.get(code, code)
         if given > 0:
-            effects.append(t("effect_got", character.lang, qty=given, code=code))
+            effects.append(t("effect_got", character.lang, qty=given, code=label))
         if given < qty:
-            effects.append(t("effect_lost_full", character.lang, qty=qty - given, code=code))
+            effects.append(t("effect_lost_full", character.lang, qty=qty - given, code=label))
 
     damage = int(outcome.get("hull_damage", 0))
     if damage > 0:
@@ -759,9 +773,11 @@ async def _roll_expedition_drop(
             session, character, code=template.code, qty=qty, allow_loss=True
         )
         if given > 0:
-            lines.append(t("effect_got", character.lang, qty=given, code=template.code))
+            lines.append(t("effect_got", character.lang, qty=given, code=template.name))
         if given < qty:
-            lines.append(t("effect_lost_full", character.lang, qty=qty - given, code=template.code))
+            lines.append(
+                t("effect_lost_full", character.lang, qty=qty - given, code=template.name)
+            )
     return lines
 
 

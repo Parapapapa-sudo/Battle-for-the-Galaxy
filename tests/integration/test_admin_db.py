@@ -100,6 +100,13 @@ async def test_item_editor_create_update_validate(session, seeded):
     assert updated["name"] == "Кристалл глубин" and updated["is_unique"] is True
     assert updated["drop_qty_min"] == updated["drop_qty_max"] == 2
 
+    # дробный процент дропа (0.001%) — допустим (ТЗ)
+    updated = await admin.update_item(session, owner, "test_crystal", {
+        "name": "Кристалл глубин", "category": "special", "drop_weight": 0.001,
+        "battle_drop_weight": 0.5,
+    })
+    assert updated["drop_weight"] == 0.001 and updated["battle_drop_weight"] == 0.5
+
     # валидация: пустое название, кривой диапазон, плохая редкость, дроп > 100%
     for bad in (
         {"name": "", "category": "resource"},
