@@ -149,7 +149,7 @@ async def test_seeds_idempotent(session):
     # итог, а не счётчик: часть контента могла вставить миграция 0044
     total_modules = await session.scalar(sa.select(sa.func.count()).select_from(ModuleTemplate))
     total_recipes = await session.scalar(sa.select(sa.func.count()).select_from(RecipeTemplate))
-    assert total_modules == 9 and total_recipes == 10  # 5+4 модуля, 5+5 рецептов
+    assert total_modules == 14 and total_recipes == 15  # 9+5 модулей, 10+5 рецептов
     assert first["shop_offers"] == 5
     assert first["quests"] == 4
     second = await ensure_seeds(session)

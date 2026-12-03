@@ -114,6 +114,7 @@ _STAT_BONUS_KEYS = {
     "crit_damage_pct": "crit_damage_bonus",
     "accuracy": "accuracy_bonus",
     "evasion": "evasion_bonus",
+    "hull_bonus": "hull_bonus",
 }
 
 
@@ -139,6 +140,7 @@ async def effective_combat_stats(
         "crit_damage_pct": int(base.get("crit_damage", crit_damage_base)),
         "accuracy": int(base.get("accuracy", 0)),
         "evasion": int(base.get("evasion", 0)),
+        "hull_bonus": int(base.get("hull_bonus", 0)),
     }
     thresholds = await _thresholds(session)
     for instance, mod_template in await _instances(session, character.id):
@@ -150,13 +152,19 @@ async def effective_combat_stats(
     return stats
 
 
-async def character_combat_potential(session: AsyncSession, character: Character) -> int:
-    """Боевой потенциал (ТЗ): √(эфф. прочность × средний урон за ход)."""
+async def effective_max_hull(session: AsyncSession, character: Character) -> int:
+    """Макс. прочность: база корпуса + модули (hull_bonus), с учётом травм (ТЗ)."""
     from app.expeditions import get_ship
 
-    stats = await effective_combat_stats(session, character)
     ship = await get_ship(session, character.id)
-    cap = max_hull(ship.base_max_hull, ship.malfunctions)
+    stats = await effective_combat_stats(session, character)
+    return max_hull(ship.base_max_hull + stats["hull_bonus"], ship.malfunctions)
+
+
+async def character_combat_potential(session: AsyncSession, character: Character) -> int:
+    """Боевой потенциал (ТЗ): √(эфф. прочность × средний урон за ход)."""
+    stats = await effective_combat_stats(session, character)
+    cap = await effective_max_hull(session, character)
     return combat_potential(
         cap, stats["might"], stats["crit_chance_pct"], stats["crit_damage_pct"]
     )
@@ -213,6 +221,12 @@ async def uninstall_module(session: AsyncSession, character: Character, module_c
     if target is None:
         raise DomainError("no_module", f"Модуль «{module_code}» не установлен.")
     target[0].installed_slot = None  # прогресс сохраняется (ТЗ)
+    # снятие hull-модуля может опустить максимум ниже текущей прочности — клампим
+    from app.expeditions import get_ship
+
+    ship = await get_ship(session, character.id)
+    cap = await effective_max_hull(session, character)
+    ship.current_hull = min(ship.current_hull, cap)
     await session.flush()
 
 

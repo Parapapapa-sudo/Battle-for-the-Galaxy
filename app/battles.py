@@ -45,7 +45,6 @@ from core.battle import (
     scaled_enemy_stats,
 )
 from core.errors import DomainError
-from core.hull import max_hull
 
 
 async def get_active_battle(session: AsyncSession, character_id: uuid.UUID) -> Battle | None:
@@ -519,7 +518,9 @@ async def player_use_item(
     heal_flat = int(params.get("heal", 0))
     heal_pct = int(params.get("heal_pct", 0))
     if heal_flat > 0 or heal_pct > 0:
-        cap = max_hull(ship.base_max_hull, ship.malfunctions)
+        from app.modules import effective_max_hull
+
+        cap = await effective_max_hull(session, character)
         heal = heal_flat + cap * heal_pct // 100  # нано-боты: % от максимума + фикс (ТЗ)
         before = ship.current_hull
         ship.current_hull = min(cap, before + heal)
@@ -624,23 +625,35 @@ async def player_ability(
         )
 
     spread = int(await stores.get_param(session, "combat.damage_spread_pct", 10))
-    base = roll_damage(int(battle.player_snapshot.get("attack", 5)), rng, spread_pct=spread)
-    damage = apply_incoming_modifiers(
-        max(1, round(base * float(ability.get("damage_mult", 1.0)))),
-        loadout.passives,
-        loadout.weaknesses,
-    )
-    state["enemy_hull"] = max(0, int(state.get("enemy_hull", loadout.hull)) - damage)
+    heal_pct = float(ability.get("heal_pct", 0))
+    if heal_pct > 0:
+        # лечебная способность (ТЗ: ремонтный дрон): % от эффективного максимума
+        from app.modules import effective_max_hull
+
+        ship = await expeditions.get_ship(session, character.id)
+        cap = await effective_max_hull(session, character)
+        before = ship.current_hull
+        ship.current_hull = min(cap, before + max(1, round(cap * heal_pct / 100)))
+        summary = f"«{ability.get('name', combat_cmd)}»: +{ship.current_hull - before} прочности."
+    else:
+        base = roll_damage(int(battle.player_snapshot.get("attack", 5)), rng, spread_pct=spread)
+        damage = apply_incoming_modifiers(
+            max(1, round(base * float(ability.get("damage_mult", 1.0)))),
+            loadout.passives,
+            loadout.weaknesses,
+        )
+        state["enemy_hull"] = max(0, int(state.get("enemy_hull", loadout.hull)) - damage)
+        summary = f"«{ability.get('name', combat_cmd)}»: -{damage} прочности противнику."
     cooldown = int(ability.get("cooldown", 0))
     if cooldown > 0:
         cooldowns[str(ability.get("combat_cmd"))] = turn_no + cooldown
     state["player_cooldowns"] = cooldowns
 
-    summary = f"«{ability.get('name', combat_cmd)}»: -{damage} прочности противнику."
     await _write_turn(
         session, battle, actor="player",
         action={"kind": "ability", "code": ability.get("combat_cmd")},
-        summary=summary, log=[f"база {base}", f"множитель {ability.get('damage_mult', 1.0)}"],
+        summary=summary,
+        log=[f"лечение {heal_pct}%" if heal_pct > 0 else f"множитель {ability.get('damage_mult', 1.0)}"],
     )
     if int(state["enemy_hull"]) <= 0:
         await _finish_win(session, character, battle, loadout, rng)
@@ -702,7 +715,11 @@ async def _hp_block(session: AsyncSession, battle: Battle, lang: str) -> str:
     snap = battle.enemy_snapshot
     state = battle.state
     ship = await expeditions.get_ship(session, battle.character_id)
-    cap = max_hull(ship.base_max_hull, ship.malfunctions)
+    character = await session.get(Character, battle.character_id)
+    assert character is not None
+    from app.modules import effective_max_hull
+
+    cap = await effective_max_hull(session, character)
     bar_p, pct_p = hp_bar(ship.current_hull, cap)
     bar_e, pct_e = hp_bar(int(state.get("enemy_hull", 0)), int(snap.get("max_hull", 0)))
     player = t("hp_player", lang, cur=ship.current_hull, max=cap) + f"\n{bar_p} {pct_p}%"

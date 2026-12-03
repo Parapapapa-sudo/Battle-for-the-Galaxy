@@ -162,3 +162,53 @@ async def test_boss_tier_stronger_than_normal(session, seeded):
     loadout_elite = await battles._battle_loadout(session, battle)
     bp_elite = (loadout_elite.hull * loadout_elite.damage * 1.04) ** 0.5
     assert bp_elite > bp_normal
+
+
+@requires_db
+async def test_hull_module_raises_max_hull_and_uninstall_clamps(session, seeded):
+    """Hull-модуль (ТЗ): +20 к макс. прочности; при снятии текущая прочность клампится."""
+    from app.models_game import Ship
+
+    character = await _character(session, seeded)
+    character.hall = "workshop"
+    await modules.grant_module(session, character, "reinforced_plating")
+    await modules.install_module(session, character, "reinforced_plating")
+    assert await modules.effective_max_hull(session, character) == 120
+
+    ship = await session.get(Ship, character.id)
+    assert ship is not None
+    ship.current_hull = 120
+    await session.flush()
+    await modules.uninstall_module(session, character, "reinforced_plating")
+    await session.refresh(ship)
+    assert ship.current_hull == 100  # кламп до базового максимума
+
+
+@requires_db
+async def test_repair_drone_heals_in_battle(session, seeded):
+    """Способность-ремонт (ТЗ): drone_fix лечит 15% макс. прочности вместо урона."""
+    from app.models_game import Ship
+
+    character = await _character(session, seeded)
+    character.hall = "workshop"
+    await modules.grant_module(session, character, "repair_drone")
+    await modules.install_module(session, character, "repair_drone")
+    battle = await battles.start_battle(session, character, enemy_code="pirate_captain")
+    ship = await session.get(Ship, character.id)
+    assert ship is not None
+    ship.current_hull = 50
+    await session.flush()
+
+    battle = await battles.player_ability(session, character, "drone_fix", rng=random.Random(1))
+    await session.refresh(ship)
+    # враг отвечает после способности, поэтому точное значение плавает —
+    # лечение проверяем по журналу хода
+    from app.models_game import BattleTurn
+
+    turns = (
+        await session.scalars(
+            sa.select(BattleTurn).where(BattleTurn.battle_id == battle.id)
+        )
+    ).all()
+    heal_turn = next(t for t in turns if t.actor == "player")
+    assert "+15 прочности" in heal_turn.summary

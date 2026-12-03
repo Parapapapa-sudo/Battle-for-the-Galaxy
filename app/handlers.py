@@ -25,7 +25,6 @@ from app.models_game import (
     RecipeTemplate,
 )
 from core.errors import DomainError
-from core.hull import max_hull
 
 # --- account scope ------------------------------------------------------------
 
@@ -216,20 +215,22 @@ async def cmd_ship(session: AsyncSession, ctx: CommandContext, args: dict[str, A
     character = await _load(session, ctx)
     lang = character.lang
     ship, template = await characters.get_ship(session, character.id)
+    from app import modules as modules_app
+
     return CommandResult(
         message=t(
             "ship_card",
             lang,
             name=template.name,
             hull=ship.current_hull,
-            max=max_hull(ship.base_max_hull, ship.malfunctions),
+            max=await modules_app.effective_max_hull(session, character),
             mal=ship.malfunctions,
             fuel=ship.fuel,
             status=ship.status,
         ),
         data={
             "hull": ship.current_hull,
-            "max_hull": max_hull(ship.base_max_hull, ship.malfunctions),
+            "max_hull": await modules_app.effective_max_hull(session, character),
             "malfunctions": ship.malfunctions,
             "fuel": ship.fuel,
             "status": ship.status,

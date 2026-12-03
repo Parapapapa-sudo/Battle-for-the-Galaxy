@@ -443,6 +443,61 @@ RECIPES: list[dict[str, Any]] = [
         duration_sec=1800,
         cancel_return_pct=50,
     ),
+    dict(
+        code="craft_reinforced_plating",
+        name="Усиленная броня",
+        result_item_code="reinforced_plating",
+        result_module_code="reinforced_plating",
+        result_qty=1,
+        materials=[{"code": "scrap_metal", "qty": 20}, {"code": "durastal", "qty": 3},
+                   {"code": "microchips", "qty": 1}],
+        duration_sec=600,
+        cancel_return_pct=50,
+    ),
+    dict(
+        code="craft_nano_lattice",
+        name="Нано-решётка",
+        result_item_code="nano_lattice",
+        result_module_code="nano_lattice",
+        result_qty=1,
+        materials=[{"code": "titanostal", "qty": 2}, {"code": "null_metal", "qty": 1},
+                   {"code": "microchips", "qty": 3}],
+        duration_sec=1800,
+        cancel_return_pct=50,
+    ),
+    dict(
+        code="craft_plasma_volley",
+        name="Плазменный залп",
+        result_item_code="plasma_volley",
+        result_module_code="plasma_volley",
+        result_qty=1,
+        materials=[{"code": "plasma_concentrate", "qty": 3}, {"code": "energy_crystal", "qty": 2},
+                   {"code": "durastal", "qty": 2}],
+        duration_sec=900,
+        cancel_return_pct=50,
+    ),
+    dict(
+        code="craft_repair_drone",
+        name="Ремонтный дрон",
+        result_item_code="repair_drone",
+        result_module_code="repair_drone",
+        result_qty=1,
+        materials=[{"code": "biogel", "qty": 3}, {"code": "microchips", "qty": 2},
+                   {"code": "osmium_ore", "qty": 1}],
+        duration_sec=900,
+        cancel_return_pct=50,
+    ),
+    dict(
+        code="craft_emp_burst",
+        name="ЭМИ-импульс",
+        result_item_code="emp_burst",
+        result_module_code="emp_burst",
+        result_qty=1,
+        materials=[{"code": "ion_gas", "qty": 4}, {"code": "microchips", "qty": 2},
+                   {"code": "psi_crystal", "qty": 1}],
+        duration_sec=900,
+        cancel_return_pct=50,
+    ),
 ]
 
 
@@ -709,6 +764,46 @@ MODULES: list[dict[str, Any]] = [
         kind="skill",
         faction="cinder",
         params={"evasion_bonus": {"base": 10, "per_level": 3}},
+        max_per_ship=1,
+    ),
+    dict(
+        code="reinforced_plating",
+        name="Усиленная броня",
+        kind="skill",
+        faction="helion",
+        params={"hull_bonus": {"base": 20, "per_level": 5}},
+        max_per_ship=1,
+    ),
+    dict(
+        code="nano_lattice",
+        name="Нано-решётка",
+        kind="skill",
+        faction="lumen",
+        params={"hull_bonus": {"base": 40, "per_level": 10}},
+        max_per_ship=1,
+    ),
+    dict(
+        code="plasma_volley",
+        name="Плазменный залп",
+        kind="ability",
+        faction="cinder",
+        params={"ability": {"combat_cmd": "volley", "name": "Плазменный залп", "damage_mult": 2.5, "cooldown": 4}},
+        max_per_ship=1,
+    ),
+    dict(
+        code="repair_drone",
+        name="Ремонтный дрон",
+        kind="ability",
+        faction="helion",
+        params={"ability": {"combat_cmd": "drone_fix", "name": "Ремонтный дрон", "heal_pct": 15, "cooldown": 5}},
+        max_per_ship=1,
+    ),
+    dict(
+        code="emp_burst",
+        name="ЭМИ-импульс",
+        kind="ability",
+        faction="dark_cartel",
+        params={"ability": {"combat_cmd": "emp", "name": "ЭМИ-импульс", "damage_mult": 1.4, "cooldown": 2}},
         max_per_ship=1,
     ),
     dict(
@@ -1066,24 +1161,6 @@ async def ensure_seeds(session: AsyncSession) -> dict[str, int]:
 
     await session.flush()  # чтобы у заглушек-фракций появились id
 
-    # --- модули (способности/навыки) ---
-    for spec in MODULES:
-        existing = await session.scalar(
-            sa.select(ModuleTemplate).where(ModuleTemplate.code == spec["code"])
-        )
-        if existing is None:
-            session.add(
-                ModuleTemplate(
-                    code=spec["code"],
-                    name=spec["name"],
-                    kind=spec["kind"],
-                    faction_id=faction_rows[spec["faction"]].id,
-                    params=spec["params"],
-                    max_per_ship=spec["max_per_ship"],
-                )
-            )
-            created["modules"] += 1
-
     for spec in NEUTRAL_FACTIONS:
         offers = list(spec.get("trader_offers") or [])
         if spec["code"] not in existing_factions:
@@ -1101,6 +1178,24 @@ async def ensure_seeds(session: AsyncSession) -> dict[str, int]:
             if offers and row.trader_offers != offers:
                 row.trader_offers = offers  # сиды — авторитет для dev-контента
             faction_rows[spec["code"]] = row
+
+    # --- модули (способности/навыки) ---
+    for spec in MODULES:
+        existing = await session.scalar(
+            sa.select(ModuleTemplate).where(ModuleTemplate.code == spec["code"])
+        )
+        if existing is None:
+            session.add(
+                ModuleTemplate(
+                    code=spec["code"],
+                    name=spec["name"],
+                    kind=spec["kind"],
+                    faction_id=faction_rows[spec["faction"]].id,
+                    params=spec["params"],
+                    max_per_ship=spec["max_per_ship"],
+                )
+            )
+            created["modules"] += 1
 
     # базовый шаблон события-посланника (draft: в очередь событий не входит,
     # снапшот собирается динамически под случайную фракцию)

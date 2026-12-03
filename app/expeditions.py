@@ -1041,7 +1041,9 @@ async def describe_ship_status(session: AsyncSession, character: Character) -> s
 
     lang = character.lang
     ship = await get_ship(session, character.id)
-    cap = max_hull(ship.base_max_hull, ship.malfunctions)
+    from app.modules import effective_max_hull
+
+    cap = await effective_max_hull(session, character)
     bar, pct = hp_bar(ship.current_hull, max(1, cap))
     inventory, rows = await characters.list_inventory(session, character.id)
     hull_block = t("status_hull", lang, cur=ship.current_hull, max=cap) + f"\n{bar} {pct}%"
@@ -1140,7 +1142,9 @@ async def start_patch(session: AsyncSession, character: Character) -> int:
     if offered is not None:
         raise DomainError("event_pending", "Сначала завершите событие.")
     ship = await get_ship(session, character.id)
-    cap = max_hull(ship.base_max_hull, ship.malfunctions)
+    from app.modules import effective_max_hull
+
+    cap = await effective_max_hull(session, character)
     if ship.current_hull >= cap:
         raise DomainError("hull_full", "Корабль в полном порядке, ремонт не нужен.")
 
@@ -1172,7 +1176,12 @@ async def patch_complete(session: AsyncSession, payload: dict[str, Any]) -> None
     character = await session.get(Character, expedition.character_id)
     lang = character.lang if character is not None else "ru"
     ship = await get_ship(session, expedition.character_id)
-    cap = max_hull(ship.base_max_hull, ship.malfunctions)
+    if character is not None:
+        from app.modules import effective_max_hull
+
+        cap = await effective_max_hull(session, character)
+    else:
+        cap = max_hull(ship.base_max_hull, ship.malfunctions)
     expedition.patch_eta = None
 
     rng = _random.Random()

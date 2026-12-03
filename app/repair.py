@@ -12,7 +12,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import characters, economy, stores
 from app.models_game import Character, Ship
 from core.errors import DomainError
-from core.hull import max_hull
+
+
+async def _cap(session: AsyncSession, character: Character) -> int:
+    """Эффективный максимум прочности: корпус + модули, с учётом травм (ТЗ)."""
+    from app.modules import effective_max_hull
+
+    return await effective_max_hull(session, character)
 
 
 async def _ship(session: AsyncSession, character: Character) -> Ship:
@@ -22,9 +28,8 @@ async def _ship(session: AsyncSession, character: Character) -> Ship:
     return ship
 
 
-def quote(ship: Ship, *, per_hull: int, per_malfunction: int) -> int:
+def quote(ship: Ship, *, cap: int, per_hull: int, per_malfunction: int) -> int:
     """Стоимость ремонта за кванты: недостающая прочность + поломки."""
-    cap = max_hull(ship.base_max_hull, ship.malfunctions)
     missing = max(0, cap - ship.current_hull)
     return missing * per_hull + ship.malfunctions * per_malfunction
 
@@ -34,9 +39,7 @@ async def needs_repair(session: AsyncSession, character: Character) -> bool:
     ship = await session.get(Ship, character.id)
     if ship is None:
         return False
-    return ship.malfunctions > 0 or ship.current_hull < max_hull(
-        ship.base_max_hull, ship.malfunctions
-    )
+    return ship.malfunctions > 0 or ship.current_hull < await _cap(session, character)
 
 
 async def repair_ship(
@@ -66,7 +69,7 @@ async def repair_ship(
                 "В инвентаре нет ремкомплекта. Его можно создать в Мастерской или купить у торговца.",
             )
         ship.malfunctions = max(0, ship.malfunctions - 1)
-        cap = max_hull(ship.base_max_hull, ship.malfunctions)
+        cap = await _cap(session, character)
         ship.current_hull = cap
         await session.flush()
         return {
@@ -79,7 +82,8 @@ async def repair_ship(
 
     per_hull = int(await stores.get_param(session, "repair.quant_per_hull", 4))
     per_malfunction = int(await stores.get_param(session, "repair.quant_per_malfunction", 150))
-    price = quote(ship, per_hull=per_hull, per_malfunction=per_malfunction)
+    cap = await _cap(session, character)
+    price = quote(ship, cap=cap, per_hull=per_hull, per_malfunction=per_malfunction)
     wallet = await economy.get_wallet(session, character.id, economy.QUANT)
     if wallet.balance < price:
         raise DomainError(
@@ -89,12 +93,13 @@ async def repair_ship(
         )
     await economy.debit(session, character, economy.QUANT, price, reason="ship_repair")
     ship.malfunctions = 0
-    ship.current_hull = ship.base_max_hull
+    cap = await _cap(session, character)
+    ship.current_hull = cap
     await session.flush()
     return {
         "method": "quant",
         "hull": ship.current_hull,
-        "max_hull": ship.base_max_hull,
+        "max_hull": cap,
         "malfunctions": 0,
         "price": price,
     }
