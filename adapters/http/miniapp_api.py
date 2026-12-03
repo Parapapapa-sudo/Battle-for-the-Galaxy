@@ -100,11 +100,15 @@ async def me(
         eon_wallet = await economy.get_wallet(session, character.id, economy.EON)
         quant_wallet = await economy.get_wallet(session, character.id, economy.QUANT)
         combat_stats: dict[str, int] | None = None
+        buffs_list: list[dict[str, Any]] = []
         if ship is not None:
             combat_stats = await modules_app.effective_combat_stats(session, character)
             combat_stats["potential"] = await modules_app.character_combat_potential(
                 session, character
             )
+            from app import buffs as buffs_app
+
+            buffs_list = await buffs_app.active_buffs(session, character)
         return {
             "name": character.name,
             "app_bg": icon_url("ui", "app_bg"),
@@ -113,6 +117,7 @@ async def me(
             "xp_pool": character.xp_pool,
             "luck": await luck_app.effective_luck(session, character),
             "combat": combat_stats,
+            "buffs": buffs_list,
             "inventory_size": character.inventory_size,
             "ship": (
                 {

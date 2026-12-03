@@ -296,10 +296,17 @@ async function viewShipInfo() {
   }
   if (me.combat) {
     const c = me.combat;
+    let buffsHtml = "";
+    if (me.buffs && me.buffs.length) {
+      buffsHtml = me.buffs.map(b => {
+        const left = b.expires_at ? Math.max(0, Math.round((new Date(b.expires_at) - Date.now()) / 60000)) : "?";
+        return row((b.group === "attack" ? "⚔️" : "🛡") + " " + b.label, "+" + b.value + " · ещё " + left + " мин");
+      }).join("");
+    }
     html += card("⚔️ Боевые характеристики",
       row("Мощь", c.might) + row("Крит", c.crit_chance_pct + "% (+" + c.crit_damage_pct + "%)") +
       row("Точность", c.accuracy) + row("Уклонение", c.evasion) +
-      row("🏅 Боевой потенциал", c.potential));
+      row("🏅 Боевой потенциал", c.potential) + buffsHtml);
   }
   if (me.expedition) {
     html += card("🛰 Экспедиция", row("Глубина", me.expedition.depth) + row("Статус", me.expedition.status));
@@ -487,6 +494,7 @@ async function viewCraft() {
   }
   const CATS = [
     ["consumable", "💊 Расходуемое"],
+    ["buff", "✨ Усиления (на 1 час)"],
     ["module_active", "⚡ Активные модули"],
     ["module_passive", "🔩 Пассивные модули"],
     ["repair_kit", "🧰 Ремонт"],
@@ -494,7 +502,7 @@ async function viewCraft() {
     ["component", "🧩 Компоненты"],
     ["special", "💎 Особое"],
   ];
-  const INSTANT = new Set(["consumable"]);
+  const INSTANT = new Set(["consumable", "buff"]);
   const craftCard = (r) => {
     const mats = r.materials.map(m =>
       `<span class="mat ${m.have < m.need ? "lack" : ""}">${m.icon ? `<img src="${m.icon}">` : ""}${m.name} ${m.need}/${m.have}</span>`

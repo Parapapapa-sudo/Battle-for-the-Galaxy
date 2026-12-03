@@ -149,6 +149,12 @@ async def effective_combat_stats(
         level = module_level(instance.xp_invested, thresholds)
         for stat, param_key in _STAT_BONUS_KEYS.items():
             stats[stat] += _skill_stat_bonus(mod_template, level, param_key)
+    # временные бонусы из расходников (ТЗ): 1 атакующий + 1 защитный
+    from app.buffs import buff_stats
+
+    for stat, value in (await buff_stats(session, character)).items():
+        if stat in stats:
+            stats[stat] += value
     return stats
 
 

@@ -575,6 +575,9 @@ class RecipeTemplate(Base, TimestampMixin):
     result_item_code: Mapped[str] = mapped_column(String(64), nullable=False)
     # крафт модуля (ТЗ): результат — ModuleInstance, а не предмет инвентаря
     result_module_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # крафт временного бонуса (ТЗ): эффект применяется СРАЗУ после крафта
+    # {"stat", "value", "group": "attack"|"defense", "duration_sec"}
+    result_buff: Mapped[dict[str, Any] | None] = mapped_column(MutDict, nullable=True)
     result_qty: Mapped[int] = mapped_column(default=1)
     materials: Mapped[list[Any]] = mapped_column(MutList, default=list)
     duration_sec: Mapped[int] = mapped_column(default=60)

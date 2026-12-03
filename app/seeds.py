@@ -337,6 +337,8 @@ FACTION_QUESTS: list[dict[str, Any]] = [
 ]
 
 # --- Заглушки рецептов крафта ---
+
+
 RECIPES: list[dict[str, Any]] = [
     dict(
         code="craft_nano_patch",
@@ -506,6 +508,58 @@ RECIPES: list[dict[str, Any]] = [
         materials=[{"code": "ion_gas", "qty": 4}, {"code": "microchips", "qty": 2},
                    {"code": "psi_crystal", "qty": 1}],
         duration_sec=900,
+        cancel_return_pct=50,
+    ),
+    # --- стимуляторы: эффект применяется сразу после крафта (ТЗ) ---
+    dict(
+        code="craft_stim_fury",
+        name="Стим «Ярость» (+10 мощи на 1 ч)",
+        result_item_code="stim_fury",
+        result_buff={"stat": "might", "value": 10, "group": "attack", "duration_sec": 3600},
+        result_qty=1,
+        materials=[{"code": "biogel", "qty": 2}, {"code": "ion_gas", "qty": 2}],
+        duration_sec=60,
+        cancel_return_pct=50,
+    ),
+    dict(
+        code="craft_stim_aim",
+        name="Стим «Прицел» (+10% крит на 1 ч)",
+        result_item_code="stim_aim",
+        result_buff={"stat": "crit_chance_pct", "value": 10, "group": "attack", "duration_sec": 3600},
+        result_qty=1,
+        materials=[{"code": "biogel", "qty": 1}, {"code": "energy_crystal", "qty": 1},
+                   {"code": "ion_gas", "qty": 1}],
+        duration_sec=60,
+        cancel_return_pct=50,
+    ),
+    dict(
+        code="craft_stim_oracle",
+        name="Стим «Оракул» (+25 точности на 1 ч)",
+        result_item_code="stim_oracle",
+        result_buff={"stat": "accuracy", "value": 25, "group": "attack", "duration_sec": 3600},
+        result_qty=1,
+        materials=[{"code": "microchips", "qty": 1}, {"code": "ion_gas", "qty": 2}],
+        duration_sec=60,
+        cancel_return_pct=50,
+    ),
+    dict(
+        code="craft_gel_bastion",
+        name="Гель «Бастион» (+50 прочности на 1 ч)",
+        result_item_code="gel_bastion",
+        result_buff={"stat": "hull_bonus", "value": 50, "group": "defense", "duration_sec": 3600},
+        result_qty=1,
+        materials=[{"code": "biogel", "qty": 3}, {"code": "scrap_metal", "qty": 5}],
+        duration_sec=60,
+        cancel_return_pct=50,
+    ),
+    dict(
+        code="craft_stim_phantom",
+        name="Стим «Фантом» (+25 уклонения на 1 ч)",
+        result_item_code="stim_phantom",
+        result_buff={"stat": "evasion", "value": 25, "group": "defense", "duration_sec": 3600},
+        result_qty=1,
+        materials=[{"code": "biogel", "qty": 2}, {"code": "xeno_mass", "qty": 1}],
+        duration_sec=60,
         cancel_return_pct=50,
     ),
 ]
@@ -1389,6 +1443,7 @@ async def ensure_seeds(session: AsyncSession) -> dict[str, int]:
                     name=spec["name"],
                     result_item_code=spec["result_item_code"],
                     result_module_code=spec.get("result_module_code"),
+                    result_buff=spec.get("result_buff"),
                     result_qty=spec["result_qty"],
                     materials=spec["materials"],
                     duration_sec=spec["duration_sec"],

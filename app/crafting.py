@@ -70,6 +70,11 @@ async def list_recipes(session: AsyncSession, character: Character) -> list[dict
     ).all():
         names[code] = name
         categories[code] = category
+    # бафф-рецепты: результат — сам эффект, имя берём из рецепта (ТЗ)
+    for r in recipes:
+        if r.result_buff:
+            names[r.result_item_code] = r.name
+            categories[r.result_item_code] = "buff"
     # рецепты модулей: имя и категория — из шаблонов модулей (ТЗ: крафт модулей,
     # разделение на активные/пассивные)
     from app.models_game import ModuleTemplate
@@ -173,7 +178,7 @@ async def running_jobs(session: AsyncSession, character: Character) -> list[Craf
 
 
 # расходники крафтятся мгновенно; модули/запчасти — за время (ТЗ заказчика)
-INSTANT_CATEGORIES = {"consumable"}
+INSTANT_CATEGORIES = {"consumable", "buff"}
 
 
 def max_craftable(materials: list[dict[str, Any]], owned: dict[str, int]) -> int:
@@ -187,6 +192,8 @@ def max_craftable(materials: list[dict[str, Any]], owned: dict[str, int]) -> int
 
 
 async def result_category(session: AsyncSession, recipe: RecipeTemplate) -> str:
+    if recipe.result_buff:
+        return "buff"  # временный бонус: применяется сразу после крафта (ТЗ)
     if recipe.result_module_code:
         # крафт модулей — всегда за время; категория по типу (ТЗ)
         from app.models_game import ModuleTemplate
@@ -267,15 +274,31 @@ async def start_craft(
     if instant:
         # мгновенный крафт: результат сразу, таймер и слот не нужны
         total = recipe.result_qty * qty * (2 if crit else 1)
-        await characters.grant_items(
-            session, character, code=recipe.result_item_code,
-            qty=total, allow_loss=True,
-        )
-        if crit:
-            await _stores.add_outbox(
-                session, character_id=character.id,
-                text=t_crit(character.lang),
+        if recipe.result_buff:
+            # временный бонус применяется сразу после крафта (ТЗ); крит — ×2 длительность
+            from app import buffs
+
+            buff_spec = dict(recipe.result_buff)
+            if crit:
+                buff_spec["duration_sec"] = int(buff_spec.get("duration_sec", 3600)) * 2
+            for _ in range(qty):
+                await buffs.apply_buff(session, character, buff_spec)
+            label = buffs.STAT_LABELS.get(str(buff_spec["stat"]), str(buff_spec["stat"]))
+            minutes = int(buff_spec.get("duration_sec", 3600)) // 60
+            note = f"✨ {label} +{int(buff_spec['value'])} на {minutes} мин."
+            if crit:
+                note = t_crit(character.lang) + "\n" + note
+            await _stores.add_outbox(session, character_id=character.id, text=note)
+        else:
+            await characters.grant_items(
+                session, character, code=recipe.result_item_code,
+                qty=total, allow_loss=True,
             )
+            if crit:
+                await _stores.add_outbox(
+                    session, character_id=character.id,
+                    text=t_crit(character.lang),
+                )
         from app.quests import track
 
         for _ in range(qty):
