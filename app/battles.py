@@ -42,6 +42,7 @@ from core.battle import (
     roll_hit,
     roll_loot,
     roll_retreat,
+    scaled_enemy_stats,
 )
 from core.errors import DomainError
 from core.hull import max_hull
@@ -116,10 +117,39 @@ async def start_battle(
         raise DomainError("battle_active", "Бой уже идёт.")
     template = await _load_enemy(session, enemy_code)
     loadout = await _loadout(session, template)
-    # адаптивная сложность (ТЗ): статы врага масштабируются смещением игрока;
-    # множитель фиксируется в снапшоте — бой не меняется при сдвиге сложности
+    # подгонка под боевой потенциал игрока (ТЗ): целевой БП = БП игрока × фактор тира;
+    # шаблон задаёт пропорцию прочность/урон, потенциал — размер
     from app import adaptive
+    from app.modules import character_combat_potential
 
+    potential_scale = 1.0
+    if int(await stores.get_param(session, "enemy.scale_enabled", 1)):
+        tier_defaults = {"normal": 80, "dangerous": 100, "elite": 125, "boss": 150}
+        tier_pct = int(
+            await stores.get_param(
+                session,
+                f"enemy.tier_factor_{loadout.category}",
+                tier_defaults.get(loadout.category, 100),
+            )
+        )
+        target_bp = await character_combat_potential(session, character) * tier_pct / 100
+        hull, damage, potential_scale = scaled_enemy_stats(
+            loadout.hull,
+            loadout.damage,
+            target_bp,
+            loadout.crit_chance_pct,
+            loadout.crit_damage_pct,
+        )
+        import dataclasses
+
+        loadout = dataclasses.replace(
+            loadout,
+            hull=hull,
+            damage=damage,
+            xp=max(0, round(loadout.xp * potential_scale)),
+        )
+    # адаптивная сложность (ТЗ): статы врага масштабируются смещением игрока;
+    # множители фиксируются в снапшоте — бой не меняется при сдвиге сложности
     scale = await adaptive.stat_multiplier(session, character)
     loadout = _scaled_loadout(loadout, scale)
 
@@ -143,6 +173,7 @@ async def start_battle(
             "weaknesses": loadout.weaknesses,
             "reputation": dict(template.reputation or {}),
             "adaptive_scale": scale,
+            "potential_scale": potential_scale,
             "accuracy": loadout.accuracy,
             "evasion": loadout.evasion,
             "crit_chance_pct": loadout.crit_chance_pct,
@@ -630,7 +661,19 @@ async def _battle_loadout(session: AsyncSession, battle: Battle) -> EnemyLoadout
     template = await session.get(EnemyTemplate, battle.enemy_template_id)
     assert template is not None
     loadout = await _loadout(session, template)
-    return _scaled_loadout(loadout, float(battle.enemy_snapshot.get("adaptive_scale", 1.0)))
+    snap = battle.enemy_snapshot
+    # те же множители, что при старте боя: подгонка под потенциал, затем адаптивный
+    p_scale = float(snap.get("potential_scale", 1.0))
+    if p_scale != 1.0:
+        import dataclasses
+
+        loadout = dataclasses.replace(
+            loadout,
+            hull=max(1, round(loadout.hull * p_scale)),
+            damage=max(1, round(loadout.damage * p_scale)),
+            xp=max(0, round(loadout.xp * p_scale)),
+        )
+    return _scaled_loadout(loadout, float(snap.get("adaptive_scale", 1.0)))
 
 
 # --- представление --------------------------------------------------------------

@@ -79,6 +79,30 @@ def combat_potential(
     return round(math.sqrt(max(1, max_hull) * max(0.0, dps)))
 
 
+def scaled_enemy_stats(
+    hull: int,
+    damage: int,
+    target_bp: float,
+    crit_chance_pct: int = DEFAULT_CRIT_CHANCE_PCT,
+    crit_damage_pct: int = DEFAULT_CRIT_DAMAGE_PCT,
+) -> tuple[int, int, float]:
+    """Обратная развёртка боевого потенциала (ТЗ): статы врага под целевой БП.
+
+    Шаблон задаёт «форму» (пропорцию прочность/урон), потенциал игрока — «размер»:
+    hull и damage умножаются на s = target_bp / БП_шаблона, поэтому итоговый
+    потенциал врага равен целевому, а характер противника сохраняется.
+    Возвращает (hull, damage, s).
+    """
+    import math
+
+    if hull <= 0 or damage <= 0 or target_bp <= 0:
+        return max(1, hull), max(1, damage), 1.0
+    dps = damage * (1 + crit_chance_pct / 100 * crit_damage_pct / 100)
+    base_bp = math.sqrt(hull * dps)
+    s = target_bp / base_bp
+    return max(1, round(hull * s)), max(1, round(damage * s)), s
+
+
 def roll_damage(base: int, rng: random.Random, *, spread_pct: int = 10) -> int:
     """Урон base ± spread%. Минимум 1."""
     low = base * (100 - spread_pct) // 100

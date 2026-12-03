@@ -113,3 +113,52 @@ async def test_combat_potential_shown_and_positive(session, seeded):
     potential = await modules.character_combat_potential(session, character)
     # старт: прочность 100, мощь 5, крит 20/20 → √(100 × 5.2) ≈ 23
     assert potential == 23
+
+
+@requires_db
+async def test_enemy_scales_with_player_potential(session, seeded):
+    """Опасный тир (100%) подгоняется под БП игрока; опыт масштабируется тем же s (ТЗ)."""
+    from app.modules import character_combat_potential
+
+    character = await _character(session, seeded)
+    bp0 = await character_combat_potential(session, character)  # 23
+
+    battle = await battles.start_battle(session, character, enemy_code="pirate_raider")
+    snap = battle.enemy_snapshot
+    assert snap["potential_scale"] != 1.0 or bp0 == 24  # подгонка применилась
+    loadout = await battles._battle_loadout(session, battle)
+    enemy_bp = (loadout.hull * loadout.damage * 1.04) ** 0.5
+    assert abs(enemy_bp - bp0) <= 2  # допуск округления
+    assert loadout.xp == round(30 * snap["potential_scale"])
+
+
+@requires_db
+async def test_enemy_scaling_disabled_by_config(session, seeded):
+    character = await _character(session, seeded)
+    await session.execute(
+        sa.text("UPDATE config_params SET value='0' WHERE key='enemy.scale_enabled'")
+    )
+    battle = await battles.start_battle(session, character, enemy_code="pirate_captain")
+    assert battle.enemy_snapshot["max_hull"] == 120  # база шаблона без подгонки
+    assert battle.enemy_snapshot["potential_scale"] == 1.0
+    await session.execute(
+        sa.text("UPDATE config_params SET value='1' WHERE key='enemy.scale_enabled'")
+    )
+
+
+@requires_db
+async def test_boss_tier_stronger_than_normal(session, seeded):
+    """Босс целится в 150% БП игрока, обычный — в 80%: босс объективно сильнее."""
+    character = await _character(session, seeded)
+    await session.execute(
+        sa.text("UPDATE config_params SET value='100' WHERE key='combat.retreat_chance_pct'")
+    )
+    battle = await battles.start_battle(session, character, enemy_code="pirate_scout")
+    loadout_normal = await battles._battle_loadout(session, battle)
+    bp_normal = (loadout_normal.hull * loadout_normal.damage * 1.04) ** 0.5
+    await battles.player_retreat(session, character, rng=random.Random(1))
+
+    battle = await battles.start_battle(session, character, enemy_code="pirate_captain")
+    loadout_elite = await battles._battle_loadout(session, battle)
+    bp_elite = (loadout_elite.hull * loadout_elite.damage * 1.04) ** 0.5
+    assert bp_elite > bp_normal

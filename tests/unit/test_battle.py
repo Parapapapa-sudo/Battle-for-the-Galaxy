@@ -200,3 +200,18 @@ def test_combat_potential_balance_example():
     assert tanky == glassy
     assert combat_potential(100, 5) < tanky  # стартовый корабль слабее
     assert combat_potential(400, 20) < combat_potential(500, 20)
+
+
+def test_scaled_enemy_stats_matches_target_bp():
+    from core.battle import combat_potential, scaled_enemy_stats
+
+    # целевой БП достигается, пропорция прочность/урон сохраняется
+    hull, damage, s = scaled_enemy_stats(40, 8, 36.0)
+    assert combat_potential(hull, damage) == 36
+    assert abs(hull / damage - 40 / 8) < 0.5
+    # усиление и ослабление симметричны
+    h2, d2, s2 = scaled_enemy_stats(40, 8, 9.0)
+    assert combat_potential(h2, d2) == 9
+    assert s > 1 > s2
+    # нулевые входы не ломают и не масштабируются
+    assert scaled_enemy_stats(0, 0, 100.0) == (1, 1, 1.0)
