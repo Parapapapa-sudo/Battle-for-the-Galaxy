@@ -75,6 +75,7 @@ RU: dict[str, str] = {
     "effect_luck_gain": "🍀 Вам повезло! Удача повысилась (+1).",
     "evade_ok": "Вы проскочили мимо — погоня отстала.",
     "evade_fail": "Проскочить не удалось — они перехватили вас!",
+    "effect_fuel_restore": "⛽ Топливный тайник: +{qty} топлива.",
     "craft_crit": "🍀 Удачный крафт! Результат удвоен.",
     "rep_stage_suffix": "({stage})",
     "faction_quest_accepted": "📜 Принято задание фракции: «{name}». Оно отслеживается.",
@@ -255,7 +256,10 @@ RU: dict[str, str] = {
     "status_malfunctions": "⚙️ Поломки: {n}",
     "status_inventory": "📦 Инвентарь: свободно {free}/{total} слотов",
     "status_inventory_unlimited": "📦 Инвентарь: без лимита",
-    "hull_too_low": "🛡 Прочность вашего корабля не позволяет продолжить исследование космоса.",
+    "hull_too_low": (
+        "🛡 Прочность вашего корабля не позволяет продолжить исследование космоса.\n\n"
+        "Используйте способность «Залатать», чтобы восстановить корабль."
+    ),
     "travel_started": "🚀 Вы отправились в путешествие по просторам космоса. Впереди ждут приключения!",
     "fuel_line": "⛽ Топливо: {cur}/{max}",
     "travel_eta": "⏳ Следующее событие через {wait}с.",
@@ -373,6 +377,7 @@ EN: dict[str, str] = {
     "effect_luck_gain": "🍀 Lucky you! Luck increased (+1).",
     "evade_ok": "You slipped past — the pursuit fell behind.",
     "evade_fail": "No slipping past — they intercepted you!",
+    "effect_fuel_restore": "⛽ Fuel cache: +{qty} fuel.",
     "craft_crit": "🍀 Lucky craft! Output doubled.",
     "rep_stage_suffix": "({stage})",
     "faction_quest_accepted": "📜 Faction quest accepted: «{name}». It is now tracked.",
@@ -545,7 +550,10 @@ EN: dict[str, str] = {
     "status_malfunctions": "⚙️ Malfunctions: {n}",
     "status_inventory": "📦 Inventory: {free}/{total} slots free",
     "status_inventory_unlimited": "📦 Inventory: unlimited",
-    "hull_too_low": "🛡 Your ship's hull integrity is too low to continue exploring space.",
+    "hull_too_low": (
+        "🛡 Your ship's hull integrity is too low to continue exploring space.\n\n"
+        "Use the «Patch up» ability to restore your ship."
+    ),
     "travel_started": "🚀 You set off on a journey through the vastness of space. Adventures await!",
     "fuel_line": "⛽ Fuel: {cur}/{max}",
     "travel_eta": "⏳ Next event in {wait}s.",

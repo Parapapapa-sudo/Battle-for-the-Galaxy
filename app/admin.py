@@ -327,6 +327,8 @@ def _coerce_config_type(current: Any, value: Any, key: str) -> Any:
             raise DomainError("bad_config", f"«{key}»: ожидается целое число.")
         if isinstance(value, int):
             return value
+        if isinstance(value, float) and value.is_integer():
+            return int(value)
         try:
             return int(str(value).strip())
         except (TypeError, ValueError):
@@ -1296,6 +1298,10 @@ CONFIG_SECTIONS: dict[str, tuple[str, list[tuple[str, str, str, float | None, fl
         ("defeat.loss_max_pct", "Потеря добычи при поражении: до, %", "int", 0, 100),
         ("expedition.faction_quest_chance_pct", "Шанс посланника нейтральной фракции, %", "int", 0, 100),
         ("expedition.trader_chance_pct", "Шанс торговца нейтральной фракции, %", "int", 0, 100),
+        ("expedition.fuel_cache_low_pct", "Топливный тайник: шанс при топливе <50%, %", "float", 0, 100),
+        ("expedition.fuel_cache_critical_pct", "Топливный тайник: шанс при топливе <25%, %", "float", 0, 100),
+        ("expedition.fuel_cache_low_below_pct", "Топливный тайник: порог «мало», % запаса", "float", 0, 100),
+        ("expedition.fuel_cache_critical_below_pct", "Топливный тайник: порог «критично», % запаса", "float", 0, 100),
         ("danger.low_max", "Опасность «низкая»: до", "int", 1, 10),
         ("danger.high_min", "Опасность «высокая»: от", "int", 1, 10),
         ("expedition.elite_unlock_wins", "Побед до элитных событий", "int", 0, 1000),

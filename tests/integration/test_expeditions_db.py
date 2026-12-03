@@ -643,3 +643,53 @@ async def test_neutral_and_negative_outcomes_give_no_rewards(session, seeded):
 
     ion_gas.drop_weight = 0  # откат, чтобы не влиять на другие тесты
     await session.flush()
+
+
+@requires_db
+async def test_fuel_cache_appears_on_low_fuel_and_restores(session, seeded):
+    """Топливный тайник (ТЗ): при <25% запаса — шанс 10% (форсим 100%), +10% запаса."""
+    character = await _character(session, seeded, fuel=100)
+    expedition = await expeditions.launch_expedition(session, character)
+    await session.execute(
+        sa.text(
+            "UPDATE config_params SET value='0' WHERE key IN "
+            "('expedition.faction_quest_chance_pct','expedition.trader_chance_pct')"
+        )
+    )
+    await session.execute(
+        sa.text(
+            "UPDATE config_params SET value='100.0' "
+            "WHERE key='expedition.fuel_cache_critical_pct'"
+        )
+    )
+    expedition.fuel_remaining = 20  # 20% от запаса 100 — критический порог
+    await session.flush()
+
+    event = await _go(session, character, expedition, rng=random.Random(1))
+    assert event is not None and event.snapshot["code"] == "fuel_cache"
+    await session.refresh(expedition)
+    assert expedition.fuel_remaining == 30  # +10% от максимального запаса (100)
+
+
+@requires_db
+async def test_fuel_cache_not_offered_on_high_fuel(session, seeded):
+    """При топливе ≥50% тайник не выпадает, даже если шансы выкручены."""
+    character = await _character(session, seeded, fuel=100)
+    expedition = await expeditions.launch_expedition(session, character)
+    await session.execute(
+        sa.text(
+            "UPDATE config_params SET value='0' WHERE key IN "
+            "('expedition.faction_quest_chance_pct','expedition.trader_chance_pct')"
+        )
+    )
+    await session.execute(
+        sa.text(
+            "UPDATE config_params SET value='100.0' WHERE key IN "
+            "('expedition.fuel_cache_critical_pct','expedition.fuel_cache_low_pct')"
+        )
+    )
+    expedition.fuel_remaining = 80
+    await session.flush()
+
+    event = await _go(session, character, expedition, rng=random.Random(1))
+    assert event is not None and event.snapshot["code"] != "fuel_cache"

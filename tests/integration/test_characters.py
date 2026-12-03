@@ -135,7 +135,14 @@ async def test_seeds_idempotent(session):
 
     first = await ensure_seeds(session)
     assert first["factions"] == 9 and first["items"] == 19 and first["ships"] == 4  # 4 игровых + 5 нейтральных
-    assert first["events"] == 16 and first["event_tables"] == 1
+    # итог, а не счётчик созданных: fuel_cache могла вставить миграция 0037
+    import sqlalchemy as sa
+
+    from app.models_game import EventTemplate
+
+    total_events = await session.scalar(sa.select(sa.func.count()).select_from(EventTemplate))
+    # 8 базовых + 8 патрулей + топливный тайник + служебный faction_quest_offer
+    assert total_events == 18 and first["event_tables"] == 1
     assert first["enemies"] == 35 and first["enemy_abilities"] == 1 and first["loot_tables"] == 7
     assert first["modules"] == 5 and first["recipes"] == 5 and first["shop_offers"] == 5
     assert first["quests"] == 4

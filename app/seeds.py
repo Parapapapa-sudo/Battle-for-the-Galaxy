@@ -909,6 +909,29 @@ EVENTS += [
     for faction, (name, description) in _PATROL_META.items()
 ]
 
+# Служебное событие: не входит в таблицу (weight=0), выдаётся по условию топлива
+# (<50% запаса — 1%, <25% — 10%; настройки expedition.fuel_cache_*).
+EVENTS.append(
+    dict(
+        code="fuel_cache",
+        name="Топливный тайник",
+        description="Сканеры находят среди обломков спрятанный топливный тайник.",
+        kind="automatic",
+        fuel_cost=0,
+        danger_min=1,
+        danger_max=1,
+        weight=0,
+        script={
+            "variants": [
+                {
+                    "message": "Вы подобрали спрятанные запасы топлива.",
+                    "fuel_restore_pct": 10,
+                }
+            ]
+        },
+    )
+)
+
 
 async def ensure_seeds(session: AsyncSession) -> dict[str, int]:
     """Идемпотентно создаёт контент-заглушки. Возвращает число созданных записей."""
@@ -1093,6 +1116,8 @@ async def ensure_seeds(session: AsyncSession) -> dict[str, int]:
         ).all()
     )
     for spec in EVENTS:
+        if int(spec["weight"]) <= 0:
+            continue  # служебные события в таблицу не входят (выдача по условию)
         event_row = event_rows[spec["code"]]
         if event_row.id not in linked:
             session.add(

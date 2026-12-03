@@ -32,6 +32,7 @@ from app.models_game import (
     ItemTemplate,
     Reputation,
     Ship,
+    ShipTemplate,
 )
 from core.errors import DomainError
 from core.expeditions import QueueEntry, danger_label, pick_variant, roll_queue
@@ -320,6 +321,25 @@ async def arrive_event(
 
     await _extend_queue_if_needed(session, character, expedition, rng)
     code = expedition.event_queue[expedition.queue_pos]
+
+    # топливный тайник (ТЗ): <50% запаса — 1%, <25% — 10%; заменяет очередное событие
+    ship = await get_ship(session, character.id)
+    ship_template = await session.get(ShipTemplate, ship.template_id)
+    capacity = (
+        int((ship_template.base_stats or {}).get("fuel_capacity", 100)) if ship_template else 100
+    )
+    fuel_pct = expedition.fuel_remaining * 100 / max(1, capacity)
+    crit_below = float(await stores.get_param(session, "expedition.fuel_cache_critical_below_pct", 25))
+    low_below = float(await stores.get_param(session, "expedition.fuel_cache_low_below_pct", 50))
+    if fuel_pct < crit_below:
+        cache_chance = float(await stores.get_param(session, "expedition.fuel_cache_critical_pct", 10))
+    elif fuel_pct < low_below:
+        cache_chance = float(await stores.get_param(session, "expedition.fuel_cache_low_pct", 1))
+    else:
+        cache_chance = 0.0
+    if cache_chance and rng.random() * 100 < cache_chance:
+        code = "fuel_cache"
+
     template = await session.scalar(sa.select(EventTemplate).where(EventTemplate.code == code))
     if template is None:
         raise DomainError("content_error", f"Шаблон события не найден: {code}")
@@ -731,6 +751,27 @@ async def _apply_outcome(
         if ship.current_hull == 0:
             await _apply_defeat(session, character, expedition, rng)
             effects.append(t("effect_ship_down", character.lang))
+
+    # восстановление топлива (% от максимального запаса) — топливный тайник (ТЗ)
+    fuel_restore_pct = float(outcome.get("fuel_restore_pct", 0))
+    if fuel_restore_pct > 0:
+        ship = await get_ship(session, character.id)
+        ship_template = await session.get(ShipTemplate, ship.template_id)
+        capacity = (
+            int((ship_template.base_stats or {}).get("fuel_capacity", 100))
+            if ship_template
+            else 100
+        )
+        added = max(1, round(capacity * fuel_restore_pct / 100))
+        before_fuel = expedition.fuel_remaining
+        expedition.fuel_remaining = min(capacity, expedition.fuel_remaining + added)
+        effects.append(
+            t(
+                "effect_fuel_restore",
+                character.lang,
+                qty=expedition.fuel_remaining - before_fuel,
+            )
+        )
 
     if grants_allowed:
         effects.extend(await _roll_expedition_drop(session, character, rng))
