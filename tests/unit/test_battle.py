@@ -169,3 +169,34 @@ def test_hp_bar_zero_max() -> None:
 
     bar, pct = hp_bar(0, 0)
     assert bar == "□□□□□□□□□□" and pct == 0
+
+
+def test_hit_chance_bounds():
+    from core.battle import hit_chance_pct
+
+    assert hit_chance_pct(0, 0) == 100  # равные рейтинги — всегда попадание
+    assert hit_chance_pct(30, 10) == 100  # избыток точности не даёт >100
+    assert hit_chance_pct(0, 50) == 50
+    assert hit_chance_pct(0, 500) == 25  # пол: «неуязвимость» недостижима
+    assert hit_chance_pct(0, 500, min_hit_pct=5) == 5
+
+
+def test_roll_crit_extremes():
+    import random
+
+    from core.battle import crit_multiplier, roll_crit
+
+    assert all(roll_crit(100, random.Random(s)) for s in range(20))
+    assert not any(roll_crit(0, random.Random(s)) for s in range(20))
+    assert crit_multiplier(20) == 1.2
+
+
+def test_combat_potential_balance_example():
+    """ТЗ-пример: 500 прочности/20 мощи == 100 прочности/100 мощи."""
+    from core.battle import combat_potential
+
+    tanky = combat_potential(500, 20)
+    glassy = combat_potential(100, 100)
+    assert tanky == glassy
+    assert combat_potential(100, 5) < tanky  # стартовый корабль слабее
+    assert combat_potential(400, 20) < combat_potential(500, 20)

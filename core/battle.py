@@ -25,10 +25,58 @@ class EnemyLoadout:
     abilities: list[dict[str, Any]] = field(default_factory=list)
     passives: dict[str, Any] = field(default_factory=dict)
     weaknesses: dict[str, Any] = field(default_factory=dict)
+    # боевые рейтинги (ТЗ): точность/уклонение и крит; дефолты — как у игрока
+    accuracy: int = 0
+    evasion: int = 0
+    crit_chance_pct: int = 20
+    crit_damage_pct: int = 20
 
     @property
     def has_passives_or_weaknesses(self) -> bool:
         return bool(self.passives or self.weaknesses)
+
+
+# --- боевые рейтинги (ТЗ): мощь, крит, точность/уклонение -------------------------
+
+DEFAULT_CRIT_CHANCE_PCT = 20
+DEFAULT_CRIT_DAMAGE_PCT = 20
+
+
+def hit_chance_pct(accuracy: int, evasion: int, *, min_hit_pct: int = 25) -> int:
+    """Шанс попадания: 100 + точность атакующего − уклонение цели, пол — min_hit.
+
+    Пол не даёт собрать «неуязвимый» билд стеком уклонения (ТЗ)."""
+    return max(min_hit_pct, min(100, 100 + accuracy - evasion))
+
+
+def roll_hit(accuracy: int, evasion: int, rng: random.Random, *, min_hit_pct: int = 25) -> bool:
+    return rng.random() * 100 < hit_chance_pct(accuracy, evasion, min_hit_pct=min_hit_pct)
+
+
+def roll_crit(crit_chance_pct: int, rng: random.Random) -> bool:
+    return rng.random() * 100 < crit_chance_pct
+
+
+def crit_multiplier(crit_damage_pct: int) -> float:
+    """Множитель урона крита: +20% → ×1.2."""
+    return 1 + crit_damage_pct / 100
+
+
+def combat_potential(
+    max_hull: int,
+    might: int,
+    crit_chance_pct: int = DEFAULT_CRIT_CHANCE_PCT,
+    crit_damage_pct: int = DEFAULT_CRIT_DAMAGE_PCT,
+) -> int:
+    """Боевой потенциал (ТЗ): √(прочность × средний урон за ход).
+
+    Равенство оценки = равное время взаимного уничтожения: 500 прочности при
+    мощи 20 и 100 прочности при мощи 100 дают одинаковый потенциал (ТЗ-пример).
+    """
+    import math
+
+    dps = might * (1 + crit_chance_pct / 100 * crit_damage_pct / 100)
+    return round(math.sqrt(max(1, max_hull) * max(0.0, dps)))
 
 
 def roll_damage(base: int, rng: random.Random, *, spread_pct: int = 10) -> int:

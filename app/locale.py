@@ -66,6 +66,11 @@ RU: dict[str, str] = {
     ),
     # profile / inventory / ship
     "profile": "👤 {name} — {faction}\n\n✨ Опыт (пул): {xp}",
+    "profile_combat": (
+        "⚔️ Мощь: {might} • 💥 Крит: {cc}% (+{cd}%)\n"
+        "🎯 Точность: {acc} • 🌀 Уклонение: {eva}\n"
+        "🏅 Боевой потенциал: {bp}"
+    ),
     "rep_block_title": "⭐ Репутация:",
     "rep_line": "— {faction}: {value} ({stage})",
     "rep_hatred": "Ненависть", "rep_hostile": "Враждебность", "rep_neutral": "Нейтралитет",
@@ -291,8 +296,12 @@ RU: dict[str, str] = {
     "battle_retreat_hint": "Отступление: попытка 1/1, шанс {label}.",
     "chance_low": "низкий", "chance_medium": "средний", "chance_high": "высокий",
     "sum_enemy_attack": "{name} атакует: -{damage} прочности.",
+    "sum_enemy_crit": "💥 Критический удар! {name} наносит -{damage} прочности.",
+    "sum_enemy_miss": "{name} промахивается!",
     "sum_enemy_ability": "{name} использует «{ability}»: -{damage} прочности.",
     "sum_player_attack": "Ваш удар: -{damage} прочности противнику.",
+    "sum_player_crit": "💥 Критический удар! -{damage} прочности противнику.",
+    "sum_player_miss": "Вы промахнулись!",
     "sum_victory": "Победа! +{xp} опыта.{loot}",
     "sum_victory_loot": " Добыча: {list}.",
     "sum_defeat": "Корабль выведен из строя — отступаем в космопорт.",
@@ -368,6 +377,11 @@ EN: dict[str, str] = {
         "If buttons disappear — type ui."
     ),
     "profile": "👤 {name} — {faction}\n\n✨ XP pool: {xp}",
+    "profile_combat": (
+        "⚔️ Might: {might} • 💥 Crit: {cc}% (+{cd}%)\n"
+        "🎯 Accuracy: {acc} • 🌀 Evasion: {eva}\n"
+        "🏅 Combat potential: {bp}"
+    ),
     "rep_block_title": "⭐ Reputation:",
     "rep_line": "— {faction}: {value} ({stage})",
     "rep_hatred": "Hatred", "rep_hostile": "Hostility", "rep_neutral": "Neutrality",
@@ -582,8 +596,12 @@ EN: dict[str, str] = {
     "battle_retreat_hint": "Retreat: attempt 1/1, chance {label}.",
     "chance_low": "low", "chance_medium": "medium", "chance_high": "high",
     "sum_enemy_attack": "{name} attacks: -{damage} hull.",
+    "sum_enemy_crit": "💥 Critical hit! {name} deals -{damage} hull.",
+    "sum_enemy_miss": "{name} misses!",
     "sum_enemy_ability": "{name} uses «{ability}»: -{damage} hull.",
     "sum_player_attack": "Your strike: -{damage} enemy hull.",
+    "sum_player_crit": "💥 Critical hit! -{damage} enemy hull.",
+    "sum_player_miss": "You missed!",
     "sum_victory": "Victory! +{xp} XP.{loot}",
     "sum_victory_loot": " Loot: {list}.",
     "sum_defeat": "Ship disabled — retreating to the spaceport.",

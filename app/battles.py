@@ -34,9 +34,12 @@ from app.models_game import (
 from core.battle import (
     EnemyLoadout,
     apply_incoming_modifiers,
+    crit_multiplier,
     enemy_choose_action,
     hp_bar,
+    roll_crit,
     roll_damage,
+    roll_hit,
     roll_loot,
     roll_retreat,
 )
@@ -95,6 +98,10 @@ async def _loadout(session: AsyncSession, template: EnemyTemplate) -> EnemyLoado
         abilities=abilities,
         passives=dict(template.passives or {}),
         weaknesses=dict(template.weaknesses or {}),
+        accuracy=int(stats.get("accuracy", 0)),
+        evasion=int(stats.get("evasion", 0)),
+        crit_chance_pct=int(stats.get("crit_chance", 20)),
+        crit_damage_pct=int(stats.get("crit_damage", 20)),
     )
 
 
@@ -120,8 +127,9 @@ async def start_battle(
     ship_template = await session.get(ShipTemplate, ship.template_id)
     assert ship_template is not None
 
-    from app.modules import effective_attack
+    from app.modules import effective_combat_stats
 
+    combat_stats = await effective_combat_stats(session, character)
     battle = Battle(
         character_id=character.id,
         expedition_id=expedition.id if expedition else None,
@@ -135,8 +143,18 @@ async def start_battle(
             "weaknesses": loadout.weaknesses,
             "reputation": dict(template.reputation or {}),
             "adaptive_scale": scale,
+            "accuracy": loadout.accuracy,
+            "evasion": loadout.evasion,
+            "crit_chance_pct": loadout.crit_chance_pct,
+            "crit_damage_pct": loadout.crit_damage_pct,
         },
-        player_snapshot={"attack": await effective_attack(session, character)},
+        player_snapshot={
+            "attack": combat_stats["might"],  # мощь — базовый урон (ТЗ)
+            "crit_chance_pct": combat_stats["crit_chance_pct"],
+            "crit_damage_pct": combat_stats["crit_damage_pct"],
+            "accuracy": combat_stats["accuracy"],
+            "evasion": combat_stats["evasion"],
+        },
         state={
             "enemy_hull": loadout.hull,
             "turn_no": 1,
@@ -190,11 +208,24 @@ async def _enemy_round(
     cooldowns: dict[str, int] = dict(state.get("cooldowns", {}))
     action = enemy_choose_action(loadout, cooldowns, turn_no, rng)
 
+    ship = await expeditions.get_ship(session, character.id)
+    min_hit = int(await stores.get_param(session, "combat.min_hit_pct", 25))
+    player_evasion = int(battle.player_snapshot.get("evasion", 0))
+    # уклонение игрока против точности врага (ТЗ)
+    if not roll_hit(loadout.accuracy, player_evasion, rng, min_hit_pct=min_hit):
+        summary = t("sum_enemy_miss", lang, name=loadout.name)
+        await _write_turn(
+            session, battle, actor="enemy", action={**action, "miss": True},
+            summary=summary, log=["промах: уклонение игрока"],
+        )
+        return summary
+
     spread = int(await stores.get_param(session, "combat.damage_spread_pct", 10))
     base = roll_damage(loadout.damage, rng, spread_pct=spread)
-    damage = max(1, round(base * float(action.get("damage_mult", 1.0))))
+    crit = roll_crit(loadout.crit_chance_pct, rng)
+    crit_mult = crit_multiplier(loadout.crit_damage_pct) if crit else 1.0
+    damage = max(1, round(base * float(action.get("damage_mult", 1.0)) * crit_mult))
 
-    ship = await expeditions.get_ship(session, character.id)
     ship.current_hull = max(0, ship.current_hull - damage)
 
     if action["kind"] == "ability" and int(action.get("cooldown", 0)) > 0:
@@ -205,11 +236,14 @@ async def _enemy_round(
         summary = t(
             "sum_enemy_ability", lang, name=loadout.name, ability=action.get("name", ""), damage=damage
         )
+    elif crit:
+        summary = t("sum_enemy_crit", lang, name=loadout.name, damage=damage)
     else:
         summary = t("sum_enemy_attack", lang, name=loadout.name, damage=damage)
     await _write_turn(
         session, battle, actor="enemy", action=action, summary=summary,
-        log=[f"базовый урон {base}", f"множитель {action.get('damage_mult', 1.0)}", f"итог {damage}"],
+        log=[f"базовый урон {base}", f"множитель {action.get('damage_mult', 1.0)}",
+             f"крит: {crit}", f"итог {damage}"],
     )
     return summary
 
@@ -356,14 +390,28 @@ async def _player_attack_round(
     lang: str = "ru",
 ) -> str:
     state = battle.state
+    snap = battle.player_snapshot
     spread = int(await stores.get_param(session, "combat.damage_spread_pct", 10))
-    base = roll_damage(int(battle.player_snapshot.get("attack", 5)), rng, spread_pct=spread)
+    min_hit = int(await stores.get_param(session, "combat.min_hit_pct", 25))
+    # точность против уклонения (ТЗ); промах — ход потерян
+    if not roll_hit(int(snap.get("accuracy", 0)), loadout.evasion, rng, min_hit_pct=min_hit):
+        summary = t("sum_player_miss", lang)
+        await _write_turn(
+            session, battle, actor="player", action={"kind": "attack", "miss": True},
+            summary=summary, log=["промах: уклонение противника"],
+        )
+        return summary
+    base = roll_damage(int(snap.get("attack", 5)), rng, spread_pct=spread)
+    crit = roll_crit(int(snap.get("crit_chance_pct", 20)), rng)
+    if crit:
+        base = max(1, round(base * crit_multiplier(int(snap.get("crit_damage_pct", 20)))))
     damage = apply_incoming_modifiers(base, loadout.passives, loadout.weaknesses)
     state["enemy_hull"] = max(0, int(state.get("enemy_hull", loadout.hull)) - damage)
-    summary = t("sum_player_attack", lang, damage=damage)
+    summary = t("sum_player_crit" if crit else "sum_player_attack", lang, damage=damage)
     await _write_turn(
-        session, battle, actor="player", action={"kind": "attack"}, summary=summary,
-        log=[f"базовая атака {base}", f"после пассивов/слабостей {damage}"],
+        session, battle, actor="player",
+        action={"kind": "attack", "crit": crit}, summary=summary,
+        log=[f"базовая атака {base}", f"крит: {crit}", f"после пассивов/слабостей {damage}"],
     )
     return summary
 

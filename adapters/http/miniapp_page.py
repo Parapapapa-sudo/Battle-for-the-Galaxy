@@ -294,6 +294,13 @@ async function viewShipInfo() {
       row("Прочность", s.hull) + row("Поломки", s.malfunctions) +
       row("Топливо", s.fuel) + row("Статус", status));
   }
+  if (me.combat) {
+    const c = me.combat;
+    html += card("⚔️ Боевые характеристики",
+      row("Мощь", c.might) + row("Крит", c.crit_chance_pct + "% (+" + c.crit_damage_pct + "%)") +
+      row("Точность", c.accuracy) + row("Уклонение", c.evasion) +
+      row("🏅 Боевой потенциал", c.potential));
+  }
   if (me.expedition) {
     html += card("🛰 Экспедиция", row("Глубина", me.expedition.depth) + row("Статус", me.expedition.status));
   }

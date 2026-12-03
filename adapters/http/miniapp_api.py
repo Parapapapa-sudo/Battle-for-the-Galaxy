@@ -94,10 +94,17 @@ async def me(
         )
         from app import economy
         from app import luck as luck_app
+        from app import modules as modules_app
         from app.images import icon_url
 
         eon_wallet = await economy.get_wallet(session, character.id, economy.EON)
         quant_wallet = await economy.get_wallet(session, character.id, economy.QUANT)
+        combat_stats: dict[str, int] | None = None
+        if ship is not None:
+            combat_stats = await modules_app.effective_combat_stats(session, character)
+            combat_stats["potential"] = await modules_app.character_combat_potential(
+                session, character
+            )
         return {
             "name": character.name,
             "app_bg": icon_url("ui", "app_bg"),
@@ -105,6 +112,7 @@ async def me(
             "quant": quant_wallet.balance,
             "xp_pool": character.xp_pool,
             "luck": await luck_app.effective_luck(session, character),
+            "combat": combat_stats,
             "inventory_size": character.inventory_size,
             "ship": (
                 {

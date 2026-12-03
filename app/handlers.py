@@ -172,6 +172,19 @@ async def cmd_me(session: AsyncSession, ctx: CommandContext, args: dict[str, Any
     )
     if rep_block:
         message += "\n\n" + t("rep_block_title", lang) + "\n" + rep_block
+    from app import modules as modules_app
+
+    stats = await modules_app.effective_combat_stats(session, character)
+    message += "\n\n" + t(
+        "profile_combat",
+        lang,
+        might=stats["might"],
+        cc=stats["crit_chance_pct"],
+        cd=stats["crit_damage_pct"],
+        acc=stats["accuracy"],
+        eva=stats["evasion"],
+        bp=await modules_app.character_combat_potential(session, character),
+    )
     return CommandResult(
         message=message,
         data={

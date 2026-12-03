@@ -16,7 +16,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import stores
 from app.models_game import Character, ModuleInstance, ModuleTemplate, ShipTemplate
+from core.battle import (
+    DEFAULT_CRIT_CHANCE_PCT,
+    DEFAULT_CRIT_DAMAGE_PCT,
+    combat_potential,
+)
 from core.errors import DomainError
+from core.hull import max_hull
 from core.progression import effect_value, level_for_xp, reset_cost
 
 
@@ -90,11 +96,70 @@ async def list_modules(session: AsyncSession, character: Character) -> list[dict
     return result
 
 
-def _skill_attack_bonus(template: ModuleTemplate, level: int) -> int:
-    bonus = (template.params or {}).get("attack_bonus")
+def _skill_stat_bonus(template: ModuleTemplate, level: int, key: str) -> int:
+    bonus = (template.params or {}).get(key)
     if not bonus:
         return 0
     return effect_value(int(bonus.get("base", 0)), int(bonus.get("per_level", 0)), level)
+
+
+def _skill_attack_bonus(template: ModuleTemplate, level: int) -> int:
+    return _skill_stat_bonus(template, level, "attack_bonus")
+
+
+# характеристика → ключ бонуса в params модуля (ТЗ: мощь, крит, точность, уклонение)
+_STAT_BONUS_KEYS = {
+    "might": "attack_bonus",
+    "crit_chance_pct": "crit_chance_bonus",
+    "crit_damage_pct": "crit_damage_bonus",
+    "accuracy": "accuracy_bonus",
+    "evasion": "evasion_bonus",
+}
+
+
+async def effective_combat_stats(
+    session: AsyncSession, character: Character
+) -> dict[str, int]:
+    """Боевые характеристики: база корабля + бонусы установленных модулей (ТЗ)."""
+    from app.expeditions import get_ship
+
+    ship = await get_ship(session, character.id)
+    template = await session.get(ShipTemplate, ship.template_id)
+    assert template is not None
+    base = template.base_stats or {}
+    crit_chance_base = int(
+        await stores.get_param(session, "combat.crit_chance_base", DEFAULT_CRIT_CHANCE_PCT)
+    )
+    crit_damage_base = int(
+        await stores.get_param(session, "combat.crit_damage_base", DEFAULT_CRIT_DAMAGE_PCT)
+    )
+    stats = {
+        "might": int(base.get("attack", 5)),
+        "crit_chance_pct": int(base.get("crit_chance", crit_chance_base)),
+        "crit_damage_pct": int(base.get("crit_damage", crit_damage_base)),
+        "accuracy": int(base.get("accuracy", 0)),
+        "evasion": int(base.get("evasion", 0)),
+    }
+    thresholds = await _thresholds(session)
+    for instance, mod_template in await _instances(session, character.id):
+        if instance.installed_slot is None:
+            continue
+        level = module_level(instance.xp_invested, thresholds)
+        for stat, param_key in _STAT_BONUS_KEYS.items():
+            stats[stat] += _skill_stat_bonus(mod_template, level, param_key)
+    return stats
+
+
+async def character_combat_potential(session: AsyncSession, character: Character) -> int:
+    """Боевой потенциал (ТЗ): √(эфф. прочность × средний урон за ход)."""
+    from app.expeditions import get_ship
+
+    stats = await effective_combat_stats(session, character)
+    ship = await get_ship(session, character.id)
+    cap = max_hull(ship.base_max_hull, ship.malfunctions)
+    return combat_potential(
+        cap, stats["might"], stats["crit_chance_pct"], stats["crit_damage_pct"]
+    )
 
 
 def _skill_luck_bonus(template: ModuleTemplate, level: int) -> int:
@@ -196,20 +261,8 @@ async def reset_build(session: AsyncSession, character: Character) -> int:
 
 
 async def effective_attack(session: AsyncSession, character: Character) -> int:
-    """Пересчёт характеристик: база корабля + бонусы установленных навыков (ТЗ)."""
-    from app.expeditions import get_ship
-
-    ship = await get_ship(session, character.id)
-    template = await session.get(ShipTemplate, ship.template_id)
-    assert template is not None
-    base = int((template.base_stats or {}).get("attack", 5))
-    thresholds = await _thresholds(session)
-    bonus = 0
-    for instance, mod_template in await _instances(session, character.id):
-        if instance.installed_slot is None:
-            continue
-        bonus += _skill_attack_bonus(mod_template, module_level(instance.xp_invested, thresholds))
-    return base + bonus
+    """Мощь (базовый урон) — частный случай effective_combat_stats (ТЗ)."""
+    return (await effective_combat_stats(session, character))["might"]
 
 
 async def installed_abilities(session: AsyncSession, character: Character) -> list[dict[str, Any]]:
