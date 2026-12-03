@@ -210,6 +210,9 @@ async def _pay_seller(
             session, seller, economy.QUANT, gross - commission,
             reason="auction_sale", ref_id=lot_id,
         )
+        from app.quests import track
+
+        await track(session, seller, "market_sale")  # ежедневки/достижения (ТЗ)
 
 
 async def _grant_market_items(
@@ -437,6 +440,9 @@ async def _settle_lot(session: AsyncSession, lot: AuctionLot) -> None:
         )
     lot.status = "sold"
     await _record_sale(lot, lot.qty, price)
+    from app.quests import track
+
+    await track(session, seller, "market_sale")
     await stores.add_outbox(
         session, character_id=seller.id, text=f"Лот «{template.name}» продан за {price} Квантов."
     )

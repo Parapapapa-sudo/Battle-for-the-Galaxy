@@ -1031,6 +1031,16 @@ async def cmd_quests(session: AsyncSession, ctx: CommandContext, args: dict[str,
         for _state, quest in available:
             lines.append(t("quest_available_item", lang, name=quest.name, description=quest.description))
         blocks.append("\n\n".join(lines))
+    # ежедневные задания (ТЗ): 3 в день, авто-награда
+    from app import dailies as dailies_mod
+
+    daily_lines = ["📅 Ежедневные задания:"]
+    for d in await dailies_mod.describe_dailies(session, character):
+        mark = "✅" if d["done"] else "▫️"
+        daily_lines.append(
+            f"{mark} {d['name']} — {d['progress']}/{d['count']} (+{d['reward_quant']} 🪙)"
+        )
+    blocks.append("\n".join(daily_lines))
     now = datetime.now(UTC)
     events = (
         await session.scalars(

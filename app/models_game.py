@@ -118,6 +118,8 @@ class Character(Base, TimestampMixin):
     adaptive_pct: Mapped[float] = mapped_column(Float, default=0)
     # убийства без смерти (серия для шагов адаптивной сложности)
     kill_streak: Mapped[int] = mapped_column(default=0)
+    # ежедневные задания (ТЗ): {"date": "YYYY-MM-DD", "quests": [...]} — см. app/dailies
+    daily_state: Mapped[dict[str, Any]] = mapped_column(MutDict, default=dict)
     # последняя заправка в Мастерской (кулдаун; с подпиской — вдвое короче)
     last_refuel_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True

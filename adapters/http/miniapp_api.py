@@ -449,8 +449,13 @@ async def journal(character: Character = Depends(current_character)) -> dict[str
                 sa.select(CharacterTitle).where(CharacterTitle.character_id == character.id)
             )
         ).all()
+        from app import achievements as achievements_mod
+        from app import dailies as dailies_mod
         from app import reputation as reputation_app
         from app.models_game import Faction
+
+        achievements_out = [achievements_mod.describe(t.title_code) for t in titles]
+        dailies_out = await dailies_mod.describe_dailies(session, character)
 
         # взаимоотношения фракции игрока с остальными ОСНОВНЫМИ фракциями
         own = await session.get(Faction, character.faction_id)
@@ -476,7 +481,8 @@ async def journal(character: Character = Depends(current_character)) -> dict[str
                 )
         return {
             "quests": quests_out,
-            "achievements": [{"code": t.title_code} for t in titles],
+            "achievements": achievements_out,
+            "dailies": dailies_out,
             "reputation": await reputation_app.list_reputations(session, character),
             "own_faction": own.name if own else "?",
             "faction_relations": faction_relations,

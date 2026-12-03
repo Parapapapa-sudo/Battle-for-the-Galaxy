@@ -1158,6 +1158,9 @@ async def start_patch(session: AsyncSession, character: Character) -> int:
             fires_at=expedition.patch_eta,
         )
     )
+    from app.quests import track
+
+    await track(session, character, "patch_used")  # ежедневки (ТЗ)
     await session.flush()
     return delay
 

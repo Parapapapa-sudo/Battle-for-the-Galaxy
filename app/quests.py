@@ -223,6 +223,12 @@ async def track(session: AsyncSession, character: Character, event_type: str, da
 
     await _track_faction_event(session, character, event_type)
 
+    # ежедневные задания и достижения (ТЗ) — на тех же событиях
+    from app import achievements, dailies
+
+    await dailies.track_event(session, character, event_type)
+    await achievements.check(session, character, event_type)
+
 
 def _quest_complete(quest_state: CharacterQuest, quest: QuestTemplate) -> bool:
     for idx, objective in enumerate(quest.objectives):
@@ -281,6 +287,11 @@ async def _complete_quest(
     if rep_lines:
         text += "\n" + "\n".join(rep_lines)
     await stores.add_outbox(session, character_id=character.id, text=text)
+
+    # достижение «Ветеран кампании» и т.п. — по числу завершённых (ТЗ)
+    from app import achievements
+
+    await achievements.check(session, character, "quest_completed")
 
     # следующее в цепочке — становится ДОСТУПНЫМ (ждёт принятия); только у цепочек
     nxt = None

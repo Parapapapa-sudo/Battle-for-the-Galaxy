@@ -581,8 +581,14 @@ async function viewJournal() {
         <div class="qd">${q.description}</div>
         ${q.progress ? `<div class="qp">${q.progress}</div>` : ""}</div>`).join("")
     : `<div class="note">Заданий нет.</div>`;
+  const dailies = (j.dailies && j.dailies.length)
+    ? j.dailies.map(d => `<div class="quest">
+        <div class="qn">${d.done ? "✅" : "📅"} ${d.name}</div>
+        <div class="qp">${d.progress}/${d.count} · награда ${d.reward_quant} 🪙</div></div>`).join("")
+    : `<div class="note">Ежедневных заданий нет.</div>`;
   const ach = j.achievements.length
-    ? j.achievements.map(a => `<div class="row"><span>🏅 ${a.code}</span></div>`).join("")
+    ? j.achievements.map(a => `<div class="quest"><div class="qn">🏅 ${a.name}</div>
+        <div class="qd">${a.description || ""}</div></div>`).join("")
     : `<div class="note">Достижений пока нет — они появятся за подвиги в игре.</div>`;
   const rep = j.reputation.length
     ? j.reputation.map(r => row(r.faction, (r.value > 0 ? "+" : "") + r.value + " · " + r.stage)).join("")
@@ -590,7 +596,8 @@ async function viewJournal() {
   const rel = (j.faction_relations && j.faction_relations.length)
     ? j.faction_relations.map(r => row(r.faction, (r.value > 0 ? "+" : "") + r.value + " · " + r.stage)).join("")
     : `<div class="note">Нет данных.</div>`;
-  return card("📜 Задания", quests)
+  return card("📅 Ежедневные задания", dailies)
+    + card("📜 Задания", quests)
     + card("🏅 Достижения", ach)
     + card("⭐ Репутация", rep)
     + card("🤝 Отношения «" + (j.own_faction || "?") + "» с фракциями", rel);
