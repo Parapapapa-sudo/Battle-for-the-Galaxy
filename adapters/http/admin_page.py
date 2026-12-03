@@ -619,8 +619,9 @@ function renderConfigSections() {
       } else {
         const min = f.min === null ? "" : ' min="' + f.min + '"';
         const max = f.max === null ? "" : ' max="' + f.max + '"';
+        const step = f.type === "float" ? ' step="any"' : "";
         fields += '<div class="formrow"><span class="lbl">' + esc(f.label) + "</span>" +
-          '<input id="' + id + '" type="' + (f.type === "str" ? "text" : "number") + '"' + min + max +
+          '<input id="' + id + '" type="' + (f.type === "str" ? "text" : "number") + '"' + min + max + step +
           ' value="' + esc(f.value === null ? "" : f.value) + '" style="flex:2"></div>';
       }
     });

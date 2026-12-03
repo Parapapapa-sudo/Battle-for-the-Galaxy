@@ -109,6 +109,12 @@ async def start_battle(
         raise DomainError("battle_active", "Бой уже идёт.")
     template = await _load_enemy(session, enemy_code)
     loadout = await _loadout(session, template)
+    # адаптивная сложность (ТЗ): статы врага масштабируются смещением игрока;
+    # множитель фиксируется в снапшоте — бой не меняется при сдвиге сложности
+    from app import adaptive
+
+    scale = await adaptive.stat_multiplier(session, character)
+    loadout = _scaled_loadout(loadout, scale)
 
     ship = await expeditions.get_ship(session, character.id)
     ship_template = await session.get(ShipTemplate, ship.template_id)
@@ -128,6 +134,7 @@ async def start_battle(
             "passives": loadout.passives,
             "weaknesses": loadout.weaknesses,
             "reputation": dict(template.reputation or {}),
+            "adaptive_scale": scale,
         },
         player_snapshot={"attack": await effective_attack(session, character)},
         state={
@@ -220,6 +227,11 @@ async def _finish_win(
     ship = await expeditions.get_ship(session, character.id)
     ship.status = "expedition" if battle.expedition_id else "dock"
 
+    from app import adaptive
+
+    await adaptive.on_enemy_killed(session, character)
+    loot_mult = await adaptive.loot_multiplier(session, character)
+
     from app.quests import track
 
     await track(session, character, "battle_won", {"enemy": loadout.code})
@@ -237,7 +249,7 @@ async def _finish_win(
         ).all()
         entries = [
             {"qty_min": r.qty_min, "qty_max": r.qty_max, "weight": r.weight,
-             "chance": float(r.chance), "code": r.code}
+             "chance": min(1.0, float(r.chance) * loot_mult), "code": r.code}
             for r in rows
         ]
         for grant in roll_loot(entries, rng):
@@ -268,7 +280,7 @@ async def _finish_win(
             .order_by(ItemTemplate.code)
         )
     ).all():
-        if rng.random() * 100 >= item_tpl.battle_drop_weight:
+        if rng.random() * 100 >= item_tpl.battle_drop_weight * loot_mult:
             continue
         qty = rng.randint(item_tpl.drop_qty_min, max(item_tpl.drop_qty_min, item_tpl.drop_qty_max))
         given = await characters.grant_items(
@@ -316,6 +328,9 @@ async def _finish_loss(
     """Поражение (ТЗ): автовозврат, поломки, потеря доли добычи экспедиции."""
     lang = character.lang
     battle.status = "lost"
+    from app import adaptive
+
+    await adaptive.on_player_death(session, character)  # адаптивная сложность (ТЗ)
     repair_delay = int(await stores.get_param(session, "expedition.return_delay_sec", 30))
     battle.state["outcome_message"] = t("defeat_title", lang, delay=repair_delay)
     summary = t("sum_defeat", lang)
@@ -550,10 +565,24 @@ async def _require_active_battle(session: AsyncSession, character: Character) ->
     return battle
 
 
+def _scaled_loadout(loadout: EnemyLoadout, scale: float) -> EnemyLoadout:
+    """Статы противника × адаптивный множитель (ТЗ); минимум 1."""
+    if scale == 1.0:
+        return loadout
+    import dataclasses
+
+    return dataclasses.replace(
+        loadout,
+        hull=max(1, round(loadout.hull * scale)),
+        damage=max(1, round(loadout.damage * scale)),
+    )
+
+
 async def _battle_loadout(session: AsyncSession, battle: Battle) -> EnemyLoadout:
     template = await session.get(EnemyTemplate, battle.enemy_template_id)
     assert template is not None
-    return await _loadout(session, template)
+    loadout = await _loadout(session, template)
+    return _scaled_loadout(loadout, float(battle.enemy_snapshot.get("adaptive_scale", 1.0)))
 
 
 # --- представление --------------------------------------------------------------

@@ -113,6 +113,11 @@ class Character(Base, TimestampMixin):
     luck: Mapped[int] = mapped_column(default=0)
     # сколько раз удача уже повышалась из событий — вероятность следующего роста /3 (ТЗ)
     luck_gains: Mapped[int] = mapped_column(default=0)
+    # адаптивная сложность (ТЗ): смещение % [-cap, +cap]; <0 — помощь после гибелей,
+    # >0 — усиление врагов за серию побед; множит статы врагов и шанс лута
+    adaptive_pct: Mapped[float] = mapped_column(Float, default=0)
+    # убийства без смерти (серия для шагов адаптивной сложности)
+    kill_streak: Mapped[int] = mapped_column(default=0)
     # последняя заправка в Мастерской (кулдаун; с подпиской — вдвое короче)
     last_refuel_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True

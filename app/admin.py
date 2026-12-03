@@ -335,6 +335,13 @@ def _coerce_config_type(current: Any, value: Any, key: str) -> Any:
         if not isinstance(value, dict):
             raise DomainError("bad_config", f"«{key}»: ожидается JSON-объект.")
         return value
+    if isinstance(current, float):
+        if isinstance(value, bool):
+            raise DomainError("bad_config", f"«{key}»: ожидается число.")
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            raise DomainError("bad_config", f"«{key}»: ожидается число.") from None
     if isinstance(current, list):
         if not isinstance(value, list):
             raise DomainError("bad_config", f"«{key}»: ожидается JSON-список.")
@@ -1264,7 +1271,7 @@ async def delete_content(
 # --- структурированные секции конфигурации (вкладки «Конфигурации») ---------------------
 
 # (key, label, type[int|str|json], min, max)
-CONFIG_SECTIONS: dict[str, tuple[str, list[tuple[str, str, str, int | None, int | None]]]] = {
+CONFIG_SECTIONS: dict[str, tuple[str, list[tuple[str, str, str, float | None, float | None]]]] = {
     "character": ("Базовые параметры персонажа", [
         ("inventory.base_size", "Размер инвентаря (слотов)", "int", 1, 1000),
         ("warehouse.base_size", "Размер склада (слотов)", "int", 1, 1000),
@@ -1327,6 +1334,12 @@ CONFIG_SECTIONS: dict[str, tuple[str, list[tuple[str, str, str, int | None, int 
         ("combat.victory_quant_max", "Кванты за победу: до", "int", 0, 100000),
         ("combat.allowed_consumables", "Разрешённые расходники (JSON-список)", "json", None, None),
     ]),
+    "adaptive": ("Адаптивная сложность", [
+        ("adaptive.step_pct", "Шаг смещения сложности, %", "float", 0.1, 100),
+        ("adaptive.cap_pct", "Максимум смещения (±), %", "float", 1, 100),
+        ("adaptive.recover_kills", "Убийств без смерти на шаг восстановления", "int", 1, 100),
+        ("adaptive.empower_kills", "Убийств без смерти на шаг усиления", "int", 1, 100),
+    ]),
     "economy": ("Экономика и рынок", [
         ("eon.rub_rate", "Курс: 1 Эон = N руб.", "int", 1, 1000),
         ("market.reference_price_quant", "Референс-цена Эона, квантов", "int", 1, 1000000),
@@ -1367,7 +1380,7 @@ _SECTION_PAIRS: dict[str, list[tuple[str, str, bool]]] = {
 
 
 def _coerce_config_value(
-    key: str, label: str, ftype: str, lo: int | None, hi: int | None, raw: Any
+    key: str, label: str, ftype: str, lo: float | None, hi: float | None, raw: Any
 ) -> Any:
     import json as _json
 
@@ -1379,6 +1392,14 @@ def _coerce_config_value(
         if (lo is not None and value < lo) or (hi is not None and value > hi):
             raise DomainError("bad_config", f"«{label}»: от {lo} до {hi}")
         return value
+    if ftype == "float":
+        try:
+            fvalue = float(str(raw).strip())
+        except (TypeError, ValueError):
+            raise DomainError("bad_config", f"«{label}»: число") from None
+        if (lo is not None and fvalue < lo) or (hi is not None and fvalue > hi):
+            raise DomainError("bad_config", f"«{label}»: от {lo} до {hi}")
+        return fvalue
     if ftype == "json":
         if isinstance(raw, str):
             try:

@@ -769,9 +769,12 @@ async def _roll_expedition_drop(
             sa.select(ItemTemplate).where(ItemTemplate.drop_weight > 0).order_by(ItemTemplate.code)
         )
     ).all()
+    from app import adaptive
+
+    loot_mult = await adaptive.loot_multiplier(session, character)
     lines: list[str] = []
     for template in templates:
-        if rng.random() * 100 >= template.drop_weight:
+        if rng.random() * 100 >= template.drop_weight * loot_mult:
             continue
         qty = rng.randint(template.drop_qty_min, max(template.drop_qty_min, template.drop_qty_max))
         given = await characters.grant_items(
