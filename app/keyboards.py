@@ -179,9 +179,14 @@ async def keyboard_for_character(
         # в пути между событиями — только инвентарь (мини-апп)
         if expedition.next_event_at is not None and expedition.next_event_at > now:
             return vk_keyboard([[("app:inv", t("kb_inv", lang))]], lang)
-        # свободное плавание: [Исследовать][Залатать] / [Инвентарь (мини-апп)][В космопорт]
+        # свободное плавание (ТЗ): [Исследовать] / [Залатать][Инвентарь] / [В космопорт]
         return vk_keyboard(
-            [["go", "patch"], [("app:inv", t("kb_inv", lang)), "return"]], lang
+            [
+                ["go"],
+                ["patch", ("app:inv", t("kb_inv", lang))],
+                ["return"],
+            ],
+            lang,
         )
 
     # космопорт: залы (ТЗ заказчика). Основной — точка входа после экспедиции.
