@@ -336,24 +336,22 @@ async def _finish_win(
     if pvp_battle:
         from app import pvp as pvp_app
 
-        steal, opponent_name = await pvp_app.steal_quant(session, character, battle)
-        money_line = (
-            f"🏴‍☠️ +{steal} квантов (трофей с «{opponent_name}»)"
-            if steal > 0
-            else f"🏴‍☠️ «{opponent_name}» оказался без квантов"
-        )
-        defender_id = battle.enemy_snapshot.get("character_id")
-        if defender_id:
-            import uuid as _uuid
-
+        trophy, opponent_name = await pvp_app.trophy_quant(session, character, battle)
+        money_line = f"🏴‍☠️ +{trophy} квантов (трофей за перехват «{opponent_name}»)"
+        defender = await pvp_app.defender_of(session, battle)
+        await pvp_app.apply_rating(session, character, defender)
+        if defender is not None:
             await stores.add_outbox(
                 session,
-                character_id=_uuid.UUID(str(defender_id)),
+                character_id=defender.id,
                 text=(
-                    f"⚔ Капитан {character.name} перехватил вас в космосе и победил!"
-                    + (f" Потеряно {steal} квантов." if steal > 0 else "")
+                    f"⚔ Капитан {character.name} перехватил ваш корабль и победил. "
+                    "Ваши ресурсы в безопасности — но рейтинг капитана снижен."
                 ),
             )
+            from app import achievements
+
+            await achievements.check(session, defender, "pvp_won")
         from app.quests import track
 
         await track(session, character, "pvp_won")
@@ -434,18 +432,24 @@ async def _finish_loss(
     from app import adaptive
 
     await adaptive.on_player_death(session, character)  # адаптивная сложность (ТЗ)
-    # PvP: защитник отбился — уведомляем его (ТЗ)
-    if battle.enemy_snapshot.get("pvp") and battle.enemy_snapshot.get("character_id"):
-        import uuid as _uuid
+    # PvP: защитник отбился — он победил в рейтинге; уведомляем (ТЗ)
+    if battle.enemy_snapshot.get("pvp"):
+        from app import pvp as pvp_app
 
-        await stores.add_outbox(
-            session,
-            character_id=_uuid.UUID(str(battle.enemy_snapshot["character_id"])),
-            text=(
-                f"🛡 Капитан {character.name} попытался перехватить вас, "
-                "но ваш корабль отбился!"
-            ),
-        )
+        defender = await pvp_app.defender_of(session, battle)
+        if defender is not None:
+            await pvp_app.apply_rating(session, defender, character)
+            await stores.add_outbox(
+                session,
+                character_id=defender.id,
+                text=(
+                    f"🛡 Капитан {character.name} попытался перехватить вас, "
+                    "но ваш корабль отбился! Рейтинг капитана повышен."
+                ),
+            )
+            from app import achievements
+
+            await achievements.check(session, defender, "pvp_won")
     repair_delay = int(await stores.get_param(session, "expedition.return_delay_sec", 30))
     outcome_message = t("defeat_title", lang, delay=repair_delay)
     # негативный исход боя: шанс дополнительной поломки (ТЗ)

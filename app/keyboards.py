@@ -35,6 +35,8 @@ LABEL_KEY = {
     "recipes": "kb_recipes",
     "go": "kb_go",
     "exp": "kb_exp",
+    "pvppeace": "kb_pvppeace",
+    "pvpfight": "kb_pvpfight",
     "return": "kb_return",
     "sync": "kb_sync",
     "patch": "kb_patch",
@@ -143,12 +145,23 @@ async def keyboard_for_character(
         ]
         return vk_keyboard(rows, lang)
 
+    # PvP: защитнику пришло предложение мира — кнопки ответа поверх всего (ТЗ)
+    from app import pvp as pvp_app
+    from app.characters import load_character as _load_char
+
+    _char = await _load_char(session, character_id)
+    if await pvp_app.has_pending_peace(session, _char):
+        return vk_keyboard([["pvppeace", "pvpfight"]], lang)
+
     expedition = await get_ongoing_expedition(session, character_id)
     if expedition is not None:
         if expedition.status == "returning":
             return vk_keyboard([[("app:inv", t("kb_inv", lang)), "sync"]], lang)
         offered = await _current_offered_event(session, expedition)
         if offered is not None and offered.snapshot.get("kind") == "interactive":
+            if (offered.resolution or {}).get("peace_pending"):
+                # ждём ответа соперника — выборы заблокированы (ТЗ)
+                return vk_keyboard([[("app:inv", t("kb_inv", lang))]], lang)
             return vk_keyboard(_event_choice_rows(offered.snapshot, lang), lang)
         from datetime import UTC, datetime
 

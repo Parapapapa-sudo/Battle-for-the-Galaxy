@@ -281,9 +281,23 @@ async def shop(character: Character = Depends(current_character)) -> dict[str, A
                 if weekly_cost > o.price_eon:
                     discount = round((1 - o.price_eon / weekly_cost) * 100)
             icon = icon_url("shop", o.code)
+            contents = None
             if o.kind == "items":
                 first = (o.payload.get("items") or [{}])[0]
                 icon = icon_url("items", str(first.get("code", ""))) or icon
+                # состав набора с именами предметов — для описания (ТЗ)
+                from app.models_game import ItemTemplate
+
+                contents = []
+                for item in o.payload.get("items") or []:
+                    name = await session.scalar(
+                        sa.select(ItemTemplate.name).where(
+                            ItemTemplate.code == str(item.get("code", ""))
+                        )
+                    )
+                    contents.append(
+                        {"name": name or str(item.get("code", "?")), "qty": int(item.get("qty", 1))}
+                    )
             out.append(
                 {
                     "code": o.code,
@@ -293,6 +307,7 @@ async def shop(character: Character = Depends(current_character)) -> dict[str, A
                     "title": await market.offer_title(session, o, character.lang),
                     "price_eon": await market.offer_price(session, character, o),
                     "discount_pct": discount,
+                    "contents": contents,
                     "payload": o.payload if o.kind == "upgrade" else None,
                 }
             )

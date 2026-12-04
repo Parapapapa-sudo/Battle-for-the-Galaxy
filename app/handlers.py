@@ -184,6 +184,10 @@ async def cmd_me(session: AsyncSession, ctx: CommandContext, args: dict[str, Any
         eva=stats["evasion"],
         bp=await modules_app.character_combat_potential(session, character),
     )
+    message += "\n" + t(
+        "profile_pvp", lang,
+        rating=character.pvp_rating, wins=character.pvp_wins, losses=character.pvp_losses,
+    )
     return CommandResult(
         message=message,
         data={
@@ -341,6 +345,20 @@ async def cmd_choice(session: AsyncSession, ctx: CommandContext, args: dict[str,
     return CommandResult(
         message=expeditions.describe_event(event, lang=character.lang), image_pack=None
     )
+
+
+async def cmd_pvppeace(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
+    character = await _load(session, ctx)
+    from app import pvp as pvp_app
+
+    return CommandResult(message=await pvp_app.respond_peace(session, character, accept=True))
+
+
+async def cmd_pvpfight(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
+    character = await _load(session, ctx)
+    from app import pvp as pvp_app
+
+    return CommandResult(message=await pvp_app.respond_peace(session, character, accept=False))
 
 
 async def cmd_decline(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
@@ -1237,6 +1255,8 @@ CHARACTER_COMMANDS: dict[str, Any] = {
     "lots": cmd_lots,
     "lotbuy": cmd_lotbuy,
     "bid": cmd_bid,
+    "pvppeace": cmd_pvppeace,
+    "pvpfight": cmd_pvpfight,
     "lotcancel": cmd_lot_cancel,
     "market": cmd_market,
     "shop": cmd_shop,

@@ -120,6 +120,10 @@ class Character(Base, TimestampMixin):
     kill_streak: Mapped[int] = mapped_column(default=0)
     # ежедневные задания (ТЗ): {"date": "YYYY-MM-DD", "quests": [...]} — см. app/dailies
     daily_state: Mapped[dict[str, Any]] = mapped_column(MutDict, default=dict)
+    # PvP-рейтинг капитанов (ТЗ): Elo-lite, старт 1000
+    pvp_rating: Mapped[int] = mapped_column(default=1000)
+    pvp_wins: Mapped[int] = mapped_column(default=0)
+    pvp_losses: Mapped[int] = mapped_column(default=0)
     # последняя заправка в Мастерской (кулдаун; с подпиской — вдвое короче)
     last_refuel_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True

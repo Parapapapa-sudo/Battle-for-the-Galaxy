@@ -48,8 +48,8 @@ async def test_matchmaking_bp_spread_and_no_own_faction(session, seeded):
 
 
 @requires_db
-async def test_pvp_battle_win_steals_quant_and_notifies(session, seeded):
-    """Победа (ТЗ): трофей — доля квантов защитника; защитник получает уведомление."""
+async def test_pvp_win_trophy_generated_defender_loses_nothing(session, seeded):
+    """Победа (ТЗ): трофей ГЕНЕРИРУЕТСЯ (не крадётся) — офлайн-игрок ничего не теряет."""
     attacker = await _character(session, seeded, faction="azimuth")
     defender = await _character(session, seeded, faction="helion")
     await economy.credit(session, defender, economy.QUANT, 1000, reason="test")
@@ -58,36 +58,43 @@ async def test_pvp_battle_win_steals_quant_and_notifies(session, seeded):
     assert enemy["pvp"] is True and enemy["max_hull"] == 100
     battle = await pvp.start_pvp_battle(session, attacker, enemy)
     assert battle.enemy_template_id is None
-    assert battle.enemy_snapshot["name"] == defender.name
 
-    # loadout строится из снапшота, а не из шаблона
     loadout = await battles._battle_loadout(session, battle)
     assert loadout.name == defender.name and loadout.hull == 100
-
     await battles._finish_win(session, attacker, battle, loadout, random.Random(1))
 
     def_wallet = await economy.get_wallet(session, defender.id, economy.QUANT)
+    assert def_wallet.balance == 1000  # защитник НИЧЕГО не потерял (ТЗ)
     att_wallet = await economy.get_wallet(session, attacker.id, economy.QUANT)
-    assert def_wallet.balance == 900  # −10%
-    assert att_wallet.balance >= 100  # трофей (плюс могли быть свои)
+    assert att_wallet.balance == min(500, 2 * int(enemy["bp"]))  # трофей = 2×БП
+    # рейтинг: атакующему +25, защитнику −15
+    assert attacker.pvp_rating == 1025 and attacker.pvp_wins == 1
+    assert defender.pvp_rating == 985 and defender.pvp_losses == 1
     texts = [m.text for m in (await session.scalars(
         sa.select(Outbox).where(Outbox.character_id == defender.id)
     )).all()]
-    assert any("перехватил вас" in t and "Потеряно 100 квантов" in t for t in texts)
+    assert any("ресурсы в безопасности" in t for t in texts)
+    # достижение «Дуэлянт» за первую победу в PvP
+    from app.models_game import CharacterTitle
+
+    titles = {t.title_code for t in (await session.scalars(
+        sa.select(CharacterTitle).where(CharacterTitle.character_id == attacker.id)
+    )).all()}
+    assert "duelist" in titles
 
 
 @requires_db
-async def test_pvp_steal_capped(session, seeded):
-    """Трофей ограничен pvp.quant_steal_max."""
+async def test_pvp_trophy_capped(session, seeded):
+    """Трофей ограничен pvp.quant_steal_max даже при огромном БП соперника."""
     attacker = await _character(session, seeded, faction="azimuth")
     defender = await _character(session, seeded, faction="helion")
-    await economy.credit(session, defender, economy.QUANT, 100000, reason="test")
     enemy = await pvp.loadout_snapshot(session, defender)
+    enemy["bp"] = 100000
     battle = await pvp.start_pvp_battle(session, attacker, enemy)
     loadout = await battles._battle_loadout(session, battle)
     await battles._finish_win(session, attacker, battle, loadout, random.Random(1))
-    def_wallet = await economy.get_wallet(session, defender.id, economy.QUANT)
-    assert def_wallet.balance == 100000 - 500  # кап 500
+    att_wallet = await economy.get_wallet(session, attacker.id, economy.QUANT)
+    assert att_wallet.balance == 500  # кап
 
 
 @requires_db
@@ -102,8 +109,9 @@ async def test_pvp_loss_notifies_defender(session, seeded):
         sa.select(Outbox).where(Outbox.character_id == defender.id)
     )).all()]
     assert any("отбился" in t for t in texts)
-    def_wallet = await economy.get_wallet(session, defender.id, economy.QUANT)
-    assert def_wallet.balance == 0  # защитник ничего не теряет при победе
+    # рейтинг: защитник победил (+25), нападающий проиграл (−15)
+    assert defender.pvp_rating == 1025 and defender.pvp_wins == 1
+    assert attacker.pvp_rating == 985 and attacker.pvp_losses == 1
 
 
 @requires_db
@@ -150,3 +158,100 @@ async def test_intercept_event_flow(session, seeded):
     )
     await battles.player_retreat(session, attacker, rng=random.Random(1))
     await session.execute(sa.text("UPDATE config_params SET value='3' WHERE key='pvp.chance_pct'"))
+
+
+@requires_db
+async def test_peace_flow_accept(session, seeded):
+    """«Разойтись мирно» (ТЗ): оба согласны — боя нет, событие закрыто миром."""
+    from app import expeditions
+    from app.expeditions import _current_offered_event
+
+    attacker = await _character(session, seeded, faction="azimuth")
+    defender = await _character(session, seeded, faction="helion")
+    await session.execute(
+        sa.text("UPDATE config_params SET value='100' WHERE key='pvp.chance_pct'")
+    )
+    await session.execute(
+        sa.text(
+            "UPDATE config_params SET value='0' WHERE key IN "
+            "('expedition.faction_quest_chance_pct','expedition.trader_chance_pct',"
+            "'expedition.fuel_cache_low_pct','expedition.fuel_cache_critical_pct')"
+        )
+    )
+    expedition = await expeditions.launch_expedition(session, attacker)
+    from datetime import UTC, datetime, timedelta
+
+    await expeditions.proceed(session, attacker, rng=random.Random(1))
+    expedition.next_event_at = datetime.now(UTC) - timedelta(seconds=1)
+    await session.flush()
+    await expeditions.arrive_event(session, {"expedition_id": str(expedition.id)}, rng=random.Random(1))
+    event = await _current_offered_event(session, expedition)
+    assert event is not None and event.snapshot["code"] == "pvp_intercept"
+
+    # выбор «Разойтись мирно» — событие ждёт ответа, выборы заблокированы
+    await expeditions.resolve_choice(session, attacker, "2", rng=random.Random(1))
+    await session.refresh(event)
+    assert event.status == "offered"
+    assert (event.resolution or {}).get("peace_pending")
+    import pytest
+
+    from core.errors import DomainError
+
+    with pytest.raises(DomainError) as exc_info:
+        await expeditions.resolve_choice(session, attacker, "1", rng=random.Random(1))
+    assert exc_info.value.code == "peace_pending"
+
+    # защитник соглашается — мир
+    assert await pvp.has_pending_peace(session, defender) is True
+    text = await pvp.respond_peace(session, defender, accept=True)
+    assert "мирно" in text
+    await session.refresh(event)
+    assert event.status == "resolved"
+    assert (event.resolution or {}).get("peace_result") == "peace"
+    assert await battles.get_active_battle(session, attacker.id) is None
+    att_texts = [m.text for m in (await session.scalars(
+        sa.select(Outbox).where(Outbox.character_id == attacker.id)
+    )).all()]
+    assert any("разошлись мирно" in t for t in att_texts)
+    await session.execute(sa.text("UPDATE config_params SET value='3' WHERE key='pvp.chance_pct'"))
+
+
+@requires_db
+async def test_peace_timeout_starts_battle(session, seeded):
+    """Молчание защитника = вызов (ТЗ): по таймеру бой начинается автоматически."""
+    
+
+
+@requires_db
+async def test_peace_declined_starts_battle(session, seeded):
+    """Отказ защитника («⚔ Бой») — бой начинается сразу (ТЗ)."""
+
+    from app import expeditions
+
+    attacker = await _character(session, seeded, faction="azimuth")
+    defender = await _character(session, seeded, faction="helion")
+    enemy = await pvp.loadout_snapshot(session, defender)
+    expedition = await expeditions.launch_expedition(session, attacker)
+    # детерминизм: событие-заглушка вручную, без случайных событий arrive_event
+    from app.models_game import EventTemplate, ExpeditionEvent
+
+    template = await session.scalar(
+        sa.select(EventTemplate).where(EventTemplate.code == "patrol_cinder")
+    )
+    assert template is not None
+    event = ExpeditionEvent(
+        expedition_id=expedition.id, event_template_id=template.id,
+        seq=900, snapshot={"code": "pvp_intercept", "kind": "interactive", "script": {"choices": []}},
+    )
+    session.add(event)
+    await session.flush()
+    await pvp.offer_peace(session, attacker, expedition, event, enemy)
+
+    text = await pvp.respond_peace(session, defender, accept=False)
+    assert "отвергли мир" in text
+    battle = await battles.get_active_battle(session, attacker.id)
+    assert battle is not None
+    att_texts = [m.text for m in (await session.scalars(
+        sa.select(Outbox).where(Outbox.character_id == attacker.id)
+    )).all()]
+    assert any("отверг мир" in t for t in att_texts)

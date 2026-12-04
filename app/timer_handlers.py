@@ -69,6 +69,11 @@ async def build_timer_handlers() -> TimerHandlers:
 
         await arrive_event(session, payload)
 
+    async def pvp_peace(session: AsyncSession, payload: stores.Params) -> None:
+        from app.pvp import peace_timeout
+
+        await peace_timeout(session, payload)
+
     return {
         "ping": ping,
         "exp_return_arrival": exp_return_arrival,
@@ -81,6 +86,7 @@ async def build_timer_handlers() -> TimerHandlers:
         "faction_event_end": faction_event_end,
         "ship_patch": ship_patch,
         "exp_event": exp_event,
+        "pvp_peace": pvp_peace,
     }
 
 

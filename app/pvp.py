@@ -9,12 +9,14 @@
 """
 import random
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import stores
+from app.models import Timer
 from app.models_game import Battle, Character, Expedition, ExpeditionEvent, Faction, Ship
 from core.errors import DomainError
 
@@ -131,7 +133,7 @@ async def offer_intercept(
         "script": {
             "choices": [
                 {"key": "1", "text": "Принять бой", "outcome": {"pvp_battle": {"enemy": enemy}}},
-                {"key": "2", "text": "Проскочить", "outcome": {"evade": {"pvp_enemy": enemy}}},
+                {"key": "2", "text": "Разойтись мирно", "outcome": {"pvp_peace": {"enemy": enemy}}},
             ]
         },
     }
@@ -195,30 +197,204 @@ async def start_pvp_battle(
     return battle
 
 
-async def steal_quant(
+async def trophy_quant(
     session: AsyncSession, winner: Character, battle: Battle
 ) -> tuple[int, str]:
-    """Трофей победителя: доля квантов защитника (ТЗ). Возвращает (сумма, имя)."""
+    """Трофей победителя (ТЗ): генерируется от БП соперника — офлайн-игрок
+    ничего НЕ теряет (ночные рейды по спящим не окупаются грабежом)."""
     from app import economy
 
     info = battle.enemy_snapshot
     name = str(info.get("name", "соперник"))
-    defender = None
-    if info.get("character_id"):
-        defender = await session.get(Character, uuid.UUID(str(info["character_id"])))
-    if defender is None:
-        return 0, name
-    pct = int(await stores.get_param(session, "pvp.quant_steal_pct", 10))
+    per_bp = int(await stores.get_param(session, "pvp.trophy_per_bp", 2))
     cap = int(await stores.get_param(session, "pvp.quant_steal_max", 500))
-    wallet = await economy.get_wallet(session, defender.id, economy.QUANT)
-    steal = min(wallet.balance * pct // 100, cap)
-    if steal > 0:
-        await economy.debit(
-            session, defender, economy.QUANT, steal,
-            reason="pvp_loss", ref_id=str(battle.id),
-        )
+    amount = min(cap, per_bp * int(info.get("bp", 50)))
+    if amount > 0:
         await economy.credit(
-            session, winner, economy.QUANT, steal,
+            session, winner, economy.QUANT, amount,
             reason="pvp_trophy", ref_id=str(battle.id),
         )
-    return steal, name
+    return amount, name
+
+
+async def apply_rating(
+    session: AsyncSession, winner: Character, loser: Character | None
+) -> None:
+    """Elo-lite (ТЗ): победителю +win, проигравшему −loss (не ниже 0)."""
+    win_k = int(await stores.get_param(session, "pvp.rating_win", 25))
+    loss_k = int(await stores.get_param(session, "pvp.rating_loss", 15))
+    winner.pvp_wins += 1
+    winner.pvp_rating += win_k
+    if loser is not None:
+        loser.pvp_losses += 1
+        loser.pvp_rating = max(0, loser.pvp_rating - loss_k)
+    await session.flush()
+
+
+async def defender_of(session: AsyncSession, battle: Battle) -> Character | None:
+    raw = battle.enemy_snapshot.get("character_id")
+    if not raw:
+        return None
+    return await session.get(Character, uuid.UUID(str(raw)))
+
+
+# --- «Разойтись мирно» (ТЗ): бой только если хотя бы один не согласен -------------
+
+
+async def offer_peace(
+    session: AsyncSession,
+    attacker: Character,
+    expedition: Expedition,
+    event: ExpeditionEvent,
+    enemy: dict[str, Any],
+) -> int:
+    """Предложение мира защитнику; возвращает таймаут (сек).
+
+    Событие остаётся открытым с маркером peace_pending: выборы нападающего
+    блокируются, клавиатура защитника получает кнопки «Мир»/«Бой»; по таймеру
+    без ответа — бой (молчание = согласие на бой, ТЗ).
+    """
+    timeout = int(await stores.get_param(session, "pvp.peace_timeout_sec", 60))
+    expires = datetime.now(UTC) + timedelta(seconds=timeout)
+    event.resolution = {
+        "peace_pending": {
+            "defender_id": str(enemy.get("character_id", "")),
+            "enemy": enemy,
+            "expires_at": expires.isoformat(),
+        }
+    }
+    session.add(
+        Timer(
+            type="pvp_peace",
+            character_id=attacker.id,
+            payload={"event_id": str(event.id)},
+            fires_at=expires,
+        )
+    )
+    defender_id = str(enemy.get("character_id", ""))
+    if defender_id:
+        await stores.add_outbox(
+            session,
+            character_id=uuid.UUID(defender_id),
+            text=(
+                f"🤝 Капитан {attacker.name} предлагает разойтись мирно.\n"
+                f"У вас {timeout} сек: «🤝 Мир» — разойтись, «⚔ Бой» — сражаться. "
+                "Молчание будет считаться вызовом."
+            ),
+        )
+    await session.flush()
+    return timeout
+
+
+async def _pending_peace_event(
+    session: AsyncSession, defender: Character
+) -> ExpeditionEvent | None:
+    return await session.scalar(
+        sa.select(ExpeditionEvent).where(
+            ExpeditionEvent.status == "offered",
+            ExpeditionEvent.resolution["peace_pending"]["defender_id"].astext
+            == str(defender.id),
+        )
+    )
+
+
+async def has_pending_peace(session: AsyncSession, defender: Character) -> bool:
+    return await _pending_peace_event(session, defender) is not None
+
+
+async def _finish_peace_event(
+    session: AsyncSession, event: ExpeditionEvent, *, outcome_key: str, effects: list[str]
+) -> None:
+    event.status = "resolved"
+    event.resolved_at = datetime.now(UTC)
+    event.resolution = {**(event.resolution or {}), "peace_result": outcome_key, "effects": effects}
+
+
+async def respond_peace(session: AsyncSession, defender: Character, *, accept: bool) -> str:
+    """Ответ защитника: «Мир» — оба разошлись; «Бой» — бой начинается немедленно."""
+    from app.expeditions import get_ship  # noqa: F401  (корабль нужен старту боя)
+
+    event = await _pending_peace_event(session, defender)
+    if event is None:
+        raise DomainError("no_peace", "Нет активного предложения мира.")
+    pending = dict((event.resolution or {}).get("peace_pending") or {})
+    enemy = dict(pending.get("enemy") or {})
+    attacker = await session.get(Character, await _event_owner(session, event))
+    assert attacker is not None
+    expedition = await session.get(Expedition, event.expedition_id)
+    await stores.cancel_timer(
+        session, timer_type="pvp_peace", payload_id_key="event_id", payload_id=str(event.id)
+    )
+    if accept:
+        await _finish_peace_event(
+            session, event, outcome_key="peace",
+            effects=[f"🤝 Вы разошлись мирно с капитаном {enemy.get('name', '?')}."],
+        )
+        await stores.add_outbox(
+            session,
+            character_id=attacker.id,
+            text=f"🤝 Капитан {defender.name} согласился — вы разошлись мирно.",
+        )
+        await session.flush()
+        return "🤝 Вы разошлись мирно. Путь свободен."
+    # отказ = бой
+    battle = await start_pvp_battle(session, attacker, enemy, expedition=expedition)
+    from app.battles import describe_battle_intro
+
+    await _finish_peace_event(
+        session, event, outcome_key="battle",
+        effects=[f"⚔ Капитан {defender.name} отверг мир — бой!"],
+    )
+    await stores.add_outbox(
+        session,
+        character_id=attacker.id,
+        text=(
+            f"⚔ Капитан {defender.name} отверг мир!\n\n"
+            + await describe_battle_intro(session, battle, attacker.lang)
+        ),
+    )
+    await session.flush()
+    return "⚔ Вы отвергли мир — ваш корабль вступил в бой (с тенью нападающего)!"
+
+
+async def _event_owner(session: AsyncSession, event: ExpeditionEvent) -> uuid.UUID:
+    expedition = await session.get(Expedition, event.expedition_id)
+    assert expedition is not None
+    return expedition.character_id
+
+
+async def peace_timeout(session: AsyncSession, payload: dict[str, Any]) -> None:
+    """Таймер мира истёк: молчание = вызов (ТЗ) — бой начинается автоматически."""
+    event = await session.get(ExpeditionEvent, uuid.UUID(str(payload["event_id"])))
+    if event is None or event.status != "offered":
+        return
+    pending = dict((event.resolution or {}).get("peace_pending") or {})
+    if not pending:
+        return
+    enemy = dict(pending.get("enemy") or {})
+    attacker = await session.get(Character, await _event_owner(session, event))
+    assert attacker is not None
+    expedition = await session.get(Expedition, event.expedition_id)
+    battle = await start_pvp_battle(session, attacker, enemy, expedition=expedition)
+    from app.battles import describe_battle_intro
+
+    await _finish_peace_event(
+        session, event, outcome_key="timeout",
+        effects=["⚔ Соперник не ответил на предложение мира — бой!"],
+    )
+    await stores.add_outbox(
+        session,
+        character_id=attacker.id,
+        text=(
+            "⚔ Соперник не ответил — бой!\n\n"
+            + await describe_battle_intro(session, battle, attacker.lang)
+        ),
+    )
+    defender_id = str(pending.get("defender_id", ""))
+    if defender_id:
+        await stores.add_outbox(
+            session,
+            character_id=uuid.UUID(defender_id),
+            text="⚔ Время на ответ истекло — ваш корабль вступил в бой с перехватчиком.",
+        )
+    await session.flush()

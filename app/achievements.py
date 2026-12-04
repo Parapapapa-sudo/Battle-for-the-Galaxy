@@ -41,6 +41,12 @@ ACHIEVEMENTS: list[dict[str, Any]] = [
      "description": "Продайте 10 лотов на аукционе."},
     {"code": "veteran", "name": "Ветеран кампании", "metric": "quests_done", "threshold": 4,
      "description": "Завершите цепочку обучающих заданий."},
+    {"code": "duelist", "name": "Дуэлянт", "metric": "pvp_wins", "threshold": 1,
+     "description": "Одержите первую победу в PvP-перехвате."},
+    {"code": "terror_10", "name": "Террор сектора", "metric": "pvp_wins", "threshold": 10,
+     "description": "Одержите 10 побед в PvP-перехватах."},
+    {"code": "terror_50", "name": "Легенда перехватов", "metric": "pvp_wins", "threshold": 50,
+     "description": "Одержите 50 побед в PvP-перехватах."},
 ]
 
 # событие track() → метрики, которые могло изменить (лишних COUNT-запросов нет)
@@ -50,6 +56,7 @@ _EVENT_METRICS: dict[str, set[str]] = {
     "crafted": {"crafts_done", "modules_crafted"},
     "market_sale": {"lots_sold"},
     "quest_completed": {"quests_done"},
+    "pvp_won": {"pvp_wins"},
 }
 
 BY_CODE = {a["code"]: a for a in ACHIEVEMENTS}
@@ -95,6 +102,8 @@ async def _metric(session: AsyncSession, character: Character, metric: str) -> i
                 AuctionLot.seller_id == cid, AuctionLot.sold_qty > 0
             )
         ) or 0)
+    if metric == "pvp_wins":
+        return int(character.pvp_wins)
     if metric == "quests_done":
         return int(await session.scalar(
             sa.select(sa.func.count()).select_from(CharacterQuest).where(

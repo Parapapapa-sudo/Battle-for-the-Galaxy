@@ -576,7 +576,9 @@ function openOffer(code) {
   const desc = o.kind === "subscription"
     ? "Подписка: расширенный инвентарь и дополнительный слот крафта." + (o.discount_pct ? ` Выгода при покупке на месяц: −${o.discount_pct}%.` : "")
     : o.kind === "upgrade" ? "Постоянное улучшение корабля. Действует сразу и навсегда."
-    : "Набор предметов: выдаётся сразу после покупки.";
+    : (o.contents && o.contents.length
+        ? "Состав набора:<br>" + o.contents.map(c => "• " + c.name + " ×" + c.qty).join("<br>") + "<br>Выдаётся сразу после покупки."
+        : "Набор предметов: выдаётся сразу после покупки.");
   $c().innerHTML = `<button class="back" onclick="render()">← Назад</button>` + toast()
     + `<div class="card"><div class="bigicon">${o.icon ? `<img src="${o.icon}" style="width:96px;height:96px;object-fit:contain">` : "🎁"}</div>
        <div class="iname">${o.title}</div>

@@ -677,6 +677,19 @@ async def _apply_outcome(
             effects.append(line)
     battle_spec = outcome.get("battle")
     pvp_spec = outcome.get("pvp_battle")
+    peace_spec = outcome.get("pvp_peace")
+    if isinstance(peace_spec, dict) and isinstance(peace_spec.get("enemy"), dict):
+        # «Разойтись мирно» (ТЗ): предложение защитнику; бой — если он против или молчит
+        from app import pvp as pvp_app
+
+        enemy = dict(peace_spec["enemy"])
+        timeout = await pvp_app.offer_peace(session, character, expedition, event, enemy)
+        effects.append(
+            f"🤝 Вы предложили капитану {enemy.get('name', '?')} разойтись мирно. "
+            f"Ожидание ответа: до {timeout} сек."
+        )
+        await session.flush()
+        return effects
     evade = outcome.get("evade")
     if isinstance(evade, dict):
         # уйти с курса можно не всегда: та же вероятность, что и побег из боя (ТЗ)
@@ -942,6 +955,10 @@ async def resolve_choice(
     event = await _current_offered_event(session, expedition)
     if event is None:
         raise DomainError("no_event", "Нет активного события — идите дальше (go).")
+    if (event.resolution or {}).get("peace_pending"):
+        raise DomainError(
+            "peace_pending", "Ожидание ответа соперника на предложение мира…"
+        )
     snapshot = event.snapshot
 
     choices = snapshot.get("script", {}).get("choices", [])
@@ -1322,7 +1339,12 @@ def describe_event(
         t("event_title", lang, name=snap.get("name", "?"), danger=label),
         snap.get("description", ""),
     ]
-    if event.status == "resolved":
+    if (event.resolution or {}).get("peace_pending"):
+        # ожидание ответа соперника на «Разойтись мирно» (ТЗ)
+        blocks.append(
+            "🤝 Предложение мира отправлено. Ожидание ответа соперника…"
+        )
+    elif event.status == "resolved":
         outcome = (event.resolution or {}).get("outcome", {})
         polarity = outcome.get("polarity")
         icon = {"positive": "✅", "neutral": "➖", "negative": "⚠️"}.get(str(polarity), "📖")
