@@ -696,6 +696,31 @@ async def _apply_outcome(
     battle_spec = outcome.get("battle")
     pvp_spec = outcome.get("pvp_battle")
     peace_spec = outcome.get("pvp_peace")
+    wait_spec = outcome.get("wait")
+    if isinstance(wait_spec, dict):
+        # «Ожидание» (ТЗ): событие остаётся открытым до таймера; прерывание без награды
+        from app import eventgames
+
+        await eventgames.start_wait(session, character, expedition, event, wait_spec)
+        duration = int(wait_spec.get("duration_sec", 1200))
+        effects.append(
+            f"⏳ Вы заняты: ожидание {duration // 60} мин. "
+            "Прервать можно кнопкой ниже — но тогда награда сгорит."
+        )
+        await session.flush()
+        return effects
+    search_spec = outcome.get("search")
+    if isinstance(search_spec, dict):
+        # «Поиск на планете» (ТЗ): попытки + таймеры + окно реакции
+        from app import eventgames
+
+        await eventgames.start_search(session, character, expedition, event, search_spec)
+        effects.append(
+            f"🪐 Вы высаживаетесь. Попыток поиска: {int(search_spec.get('attempts', 3))}. "
+            "Жмите «Искать» и следите за сигналом!"
+        )
+        await session.flush()
+        return effects
     if isinstance(peace_spec, dict) and isinstance(peace_spec.get("enemy"), dict):
         # «Разойтись мирно» (ТЗ): предложение защитнику; бой — если он против или молчит
         from app import pvp as pvp_app
@@ -979,9 +1004,14 @@ async def resolve_choice(
     event = await _current_offered_event(session, expedition)
     if event is None:
         raise DomainError("no_event", "Нет активного события — идите дальше (go).")
-    if (event.resolution or {}).get("peace_pending"):
+    resolution = event.resolution or {}
+    if resolution.get("peace_pending"):
         raise DomainError(
             "peace_pending", "Ожидание ответа соперника на предложение мира…"
+        )
+    if resolution.get("wait_pending") or resolution.get("search"):
+        raise DomainError(
+            "event_busy", "Действие уже идёт — дождитесь результата или прервите его."
         )
     snapshot = event.snapshot
 
@@ -1392,11 +1422,25 @@ def describe_event(
         t("event_title", lang, name=snap.get("name", "?"), danger=label),
         snap.get("description", ""),
     ]
-    if (event.resolution or {}).get("peace_pending"):
+    resolution = event.resolution or {}
+    if resolution.get("peace_pending"):
         # ожидание ответа соперника на «Разойтись мирно» (ТЗ)
         blocks.append(
             "🤝 Предложение мира отправлено. Ожидание ответа соперника…"
         )
+    elif resolution.get("wait_pending"):
+        ends_at = str((resolution["wait_pending"] or {}).get("ends_at", ""))
+        blocks.append(f"⏳ Идёт ожидание (до {ends_at[:16].replace('T', ' ')} UTC)…")
+    elif resolution.get("search"):
+        state = resolution["search"] or {}
+        phase = str(state.get("phase", "idle"))
+        left = int(state.get("attempts_left", 0))
+        if phase == "searching":
+            blocks.append(f"🔍 Идут поиски… (попыток: {left})")
+        elif phase == "react":
+            blocks.append(f"❗ СИГНАЛ! Успейте взять! (попыток: {left})")
+        else:
+            blocks.append(f"🪐 Попыток поиска: {left}. Жмите «Искать».")
     elif event.status == "resolved":
         outcome = (event.resolution or {}).get("outcome", {})
         polarity = outcome.get("polarity")

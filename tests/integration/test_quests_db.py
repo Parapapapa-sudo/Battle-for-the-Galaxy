@@ -109,7 +109,15 @@ async def test_tutorial_chain_progression(session, seeded, bus):
                 (c for c in choices if "battle" in (c.get("outcome") or {})), None
             )
             safe_choice = next(
-                (c for c in choices if "battle" not in (c.get("outcome") or {})), choices[0]
+                (
+                    c
+                    for c in choices
+                    if not any(
+                        k in (c.get("outcome") or {})
+                        for k in ("battle", "wait", "search", "pvp_battle", "pvp_peace")
+                    )
+                ),
+                choices[0],
             )
             chosen = battle_choice if battle_choice is not None else safe_choice
             await expeditions.resolve_choice(
@@ -155,7 +163,14 @@ async def test_tutorial_chain_progression(session, seeded, bus):
             break
         if event.snapshot["kind"] == "interactive":
             safe = next(
-                (c for c in event.snapshot["script"]["choices"] if "battle" not in (c.get("outcome") or {})),
+                (
+                    c
+                    for c in event.snapshot["script"]["choices"]
+                    if not any(
+                        k in (c.get("outcome") or {})
+                        for k in ("battle", "wait", "search", "pvp_battle", "pvp_peace")
+                    )
+                ),
                 event.snapshot["script"]["choices"][-1],
             )
             await expeditions.resolve_choice(
@@ -233,7 +248,14 @@ async def test_quest_tracking_sends_progress_to_chat(session, seeded):
     assert event is not None
     if event.snapshot["kind"] == "interactive":
         safe = next(
-            (c for c in event.snapshot["script"]["choices"] if "battle" not in (c.get("outcome") or {})),
+            (
+                c
+                for c in event.snapshot["script"]["choices"]
+                if not any(
+                    k in (c.get("outcome") or {})
+                    for k in ("battle", "wait", "search", "pvp_battle", "pvp_peace")
+                )
+            ),
             event.snapshot["script"]["choices"][-1],
         )
         await expeditions.resolve_choice(session, character, str(safe["key"]), rng=random.Random(1))

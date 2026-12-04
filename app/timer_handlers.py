@@ -79,6 +79,21 @@ async def build_timer_handlers() -> TimerHandlers:
 
         await complete(session, payload)
 
+    async def event_wait(session: AsyncSession, payload: stores.Params) -> None:
+        from app.eventgames import complete_wait
+
+        await complete_wait(session, payload)
+
+    async def event_search_react(session: AsyncSession, payload: stores.Params) -> None:
+        from app.eventgames import search_signal
+
+        await search_signal(session, payload)
+
+    async def event_search_expire(session: AsyncSession, payload: stores.Params) -> None:
+        from app.eventgames import search_expire
+
+        await search_expire(session, payload)
+
     return {
         "ping": ping,
         "exp_return_arrival": exp_return_arrival,
@@ -93,6 +108,9 @@ async def build_timer_handlers() -> TimerHandlers:
         "exp_event": exp_event,
         "pvp_peace": pvp_peace,
         "side_job_done": side_job_done,
+        "event_wait": event_wait,
+        "event_search_react": event_search_react,
+        "event_search_expire": event_search_expire,
     }
 
 

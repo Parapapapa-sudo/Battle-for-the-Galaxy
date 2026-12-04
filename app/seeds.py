@@ -1155,6 +1155,64 @@ EVENTS += [
     for faction, (name, description) in _PATROL_META.items()
 ]
 
+# Долгоживущие события (ТЗ): «Ожидание» и «Поиск на планете»
+EVENTS += [
+    dict(
+        code="radar_station_wait",
+        name="Станция дальнего радара",
+        description=(
+            "Станция просит помощи: нужен лишний экипаж на 20 минут, "
+            "пока идёт калибровка антенн. Награда гарантирована за полную смену."
+        ),
+        kind="interactive",
+        fuel_cost=2,
+        danger_min=1,
+        danger_max=3,
+        weight=4,
+        script={
+            "choices": [
+                {
+                    "key": "1",
+                    "text": "Помочь станции (20 мин)",
+                    "outcome": {
+                        "message": "Вы швартуетесь у станции.",
+                        "wait": {
+                            "duration_sec": 1200,
+                            "kits": [1, 2],
+                            "quant": [200, 400],
+                            "drops": True,
+                        },
+                    },
+                },
+                {"key": "2", "text": "Пройти мимо", "outcome": {"message": "Вы не стали задерживаться."}},
+            ]
+        },
+    ),
+    dict(
+        code="planet_search",
+        name="Заброшенная планета",
+        description=(
+            "Под обломками древней колонии сканеры ловят сигналы. "
+            "Попыток ограниченное число — и находку нужно забирать быстро!"
+        ),
+        kind="interactive",
+        fuel_cost=2,
+        danger_min=3,
+        danger_max=6,
+        weight=4,
+        script={
+            "choices": [
+                {
+                    "key": "1",
+                    "text": "Начать поиски",
+                    "outcome": {"message": "Вы садитесь на поверхность.", "search": {"attempts": 3}},
+                },
+                {"key": "2", "text": "Не рисковать", "outcome": {"message": "Планета подождёт других."}},
+            ]
+        },
+    ),
+]
+
 # События-месторождения (ТЗ): редкие/эпические ресурсы добываются СОБЫТИЕМ,
 # а не молчаливым дропом; шанс появления жилы = drop_weight предмета.
 for _spec in ITEMS:

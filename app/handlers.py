@@ -347,6 +347,34 @@ async def cmd_choice(session: AsyncSession, ctx: CommandContext, args: dict[str,
     )
 
 
+async def cmd_waitabort(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
+    character = await _load(session, ctx)
+    from app import eventgames
+
+    return CommandResult(message=await eventgames.abort_wait(session, character))
+
+
+async def cmd_searchgo(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
+    character = await _load(session, ctx)
+    from app import eventgames
+
+    return CommandResult(message=await eventgames.search_go(session, character))
+
+
+async def cmd_searchtake(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
+    character = await _load(session, ctx)
+    from app import eventgames
+
+    return CommandResult(message=await eventgames.search_take(session, character))
+
+
+async def cmd_searchleave(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
+    character = await _load(session, ctx)
+    from app import eventgames
+
+    return CommandResult(message=await eventgames.search_leave(session, character))
+
+
 async def cmd_sidejob(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
     """Подработка в Штабе (ТЗ): смена 6ч; «sidejob abort» — прервать без награды."""
     from app import sidejob
@@ -1265,6 +1293,10 @@ CHARACTER_COMMANDS: dict[str, Any] = {
     "pvppeace": cmd_pvppeace,
     "pvpfight": cmd_pvpfight,
     "sidejob": cmd_sidejob,
+    "waitabort": cmd_waitabort,
+    "searchgo": cmd_searchgo,
+    "searchtake": cmd_searchtake,
+    "searchleave": cmd_searchleave,
     "lotcancel": cmd_lot_cancel,
     "market": cmd_market,
     "shop": cmd_shop,

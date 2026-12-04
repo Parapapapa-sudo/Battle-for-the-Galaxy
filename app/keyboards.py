@@ -166,9 +166,35 @@ async def keyboard_for_character(
             return vk_keyboard([[("app:inv", t("kb_inv", lang)), "sync"]], lang)
         offered = await _current_offered_event(session, expedition)
         if offered is not None and offered.snapshot.get("kind") == "interactive":
-            if (offered.resolution or {}).get("peace_pending"):
+            resolution = offered.resolution or {}
+            if resolution.get("peace_pending"):
                 # ждём ответа соперника — выборы заблокированы (ТЗ)
                 return vk_keyboard([[("app:inv", t("kb_inv", lang))]], lang)
+            if resolution.get("wait_pending"):
+                # «Ожидание»: только прерывание и инвентарь (ТЗ)
+                return vk_keyboard(
+                    [[("waitabort", t("kb_wait_abort", lang))], [("app:inv", t("kb_inv", lang))]],
+                    lang,
+                )
+            search = resolution.get("search")
+            if isinstance(search, dict):
+                # «Поиск на планете»: кнопки по фазе (ТЗ)
+                phase = str(search.get("phase", "idle"))
+                left = int(search.get("attempts_left", 0))
+                if phase == "react":
+                    search_rows: list[list[Any]] = [
+                        [("searchtake", t("kb_search_take", lang))],
+                        [("app:inv", t("kb_inv", lang))],
+                    ]
+                elif phase == "searching":
+                    search_rows = [[("app:inv", t("kb_inv", lang))]]
+                else:
+                    search_rows = [
+                        [("searchgo", t("kb_search_go", lang, n=left))],
+                        [("searchleave", t("kb_search_leave", lang))],
+                        [("app:inv", t("kb_inv", lang))],
+                    ]
+                return vk_keyboard(search_rows, lang)
             return vk_keyboard(_event_choice_rows(offered.snapshot, lang), lang)
         from datetime import UTC, datetime
 
