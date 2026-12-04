@@ -151,8 +151,8 @@ async def test_seeds_idempotent(session):
             EventTemplate.status == "published"
         )
     )
-    # 7 базовых + 8 патрулей + тайник + 8 жил + служебный faction_quest_offer
-    assert total_events == 25 and first["event_tables"] == 1
+    # 7 базовых + 8 патрулей + тайник + 8 жил (faction_quest_offer — draft)
+    assert total_events == 24 and first["event_tables"] == 1
     assert first["enemies"] == 35 and first["enemy_abilities"] == 1 and first["loot_tables"] == 7
     from app.models_game import ModuleTemplate, RecipeTemplate
 
