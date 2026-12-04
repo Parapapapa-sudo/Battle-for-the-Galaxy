@@ -30,9 +30,11 @@ async def loadout_snapshot(session: AsyncSession, character: Character) -> dict[
     )
 
     stats = await effective_combat_stats(session, character)
+    faction = await session.get(Faction, character.faction_id) if character.faction_id else None
     return {
         "pvp": True,
         "character_id": str(character.id),
+        "faction": faction.code if faction else None,
         "code": f"pvp:{character.id}",
         "name": character.name,
         "category": "pvp",

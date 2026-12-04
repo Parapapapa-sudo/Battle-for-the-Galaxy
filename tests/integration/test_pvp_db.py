@@ -74,6 +74,18 @@ async def test_pvp_win_trophy_generated_defender_loses_nothing(session, seeded):
         sa.select(Outbox).where(Outbox.character_id == defender.id)
     )).all()]
     assert any("ресурсы в безопасности" in t for t in texts)
+
+    # репутация (ТЗ): −100 у фракции соперника, +50 у своей
+    from app.models_game import Faction, Reputation
+
+    helion = await session.scalar(sa.select(Faction).where(Faction.code == "helion"))
+    azimuth = await session.scalar(sa.select(Faction).where(Faction.code == "azimuth"))
+    rep_enemy = await session.get(Reputation, (attacker.id, helion.id))
+    rep_own = await session.get(Reputation, (attacker.id, azimuth.id))
+    # у чужой фракции уже был стартовый штраф вступления −1000, PvP добавил −100
+    assert rep_enemy is not None and rep_enemy.value == -1100
+    assert rep_own is not None and rep_own.value == 50
+
     # достижение «Дуэлянт» за первую победу в PvP
     from app.models_game import CharacterTitle
 

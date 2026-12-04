@@ -1376,6 +1376,8 @@ CONFIG_SECTIONS: dict[str, tuple[str, list[tuple[str, str, str, float | None, fl
         ("pvp.quant_steal_pct", "Доля квантов победителя от кошелька проигравшего, %", "int", 0, 100),
         ("pvp.quant_steal_max", "Максимум квантов за перехват", "int", 0, 1000000),
         ("pvp.candidates", "Кандидатов на подбор за раз", "int", 1, 100),
+        ("pvp.win_rep_own", "Репутация со своей фракцией за PvP-победу", "int", 0, 100000),
+        ("pvp.win_rep_enemy", "Репутация с фракцией соперника за PvP-победу", "int", -100000, 0),
     ]),
     "economy": ("Экономика и рынок", [
         ("eon.rub_rate", "Курс: 1 Эон = N руб.", "int", 1, 1000),

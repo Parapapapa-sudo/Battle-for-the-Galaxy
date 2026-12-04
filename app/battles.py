@@ -395,6 +395,29 @@ async def _finish_win(
     rep_lines = await reputation_app.apply_deltas(
         session, character, battle.enemy_snapshot.get("reputation") or {}, lang
     )
+    if pvp_battle:
+        # PvP-победа (ТЗ): минус репутация у фракции соперника, плюс у своей
+        from app.models_game import Faction
+
+        rep_deltas: dict[str, int] = {}
+        own = (
+            await session.get(Faction, character.faction_id)
+            if character.faction_id
+            else None
+        )
+        enemy_faction = battle.enemy_snapshot.get("faction")
+        if enemy_faction and (own is None or str(enemy_faction) != own.code):
+            rep_deltas[str(enemy_faction)] = int(
+                await stores.get_param(session, "pvp.win_rep_enemy", -100)
+            )
+        if own is not None:
+            rep_deltas[own.code] = int(
+                await stores.get_param(session, "pvp.win_rep_own", 50)
+            )
+        if rep_deltas:
+            rep_lines.extend(
+                await reputation_app.apply_deltas(session, character, rep_deltas, lang)
+            )
     rewards = (
         [f"✨ +{loadout.xp} опыта", money_line]
         + gained

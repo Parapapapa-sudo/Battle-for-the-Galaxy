@@ -1284,7 +1284,8 @@ async def patch_complete(session: AsyncSession, payload: dict[str, Any]) -> None
     else:
         ship.current_hull = cap
 
-    text = t("patch_done", lang, hull=ship.current_hull, cap=cap)
+    # отдельное «Корабль залатан» не шлём — изменение видно по состоянию (ТЗ)
+    text = ""
     battle_started = False
     intro_text = ""
     if ambushed and character is not None:
