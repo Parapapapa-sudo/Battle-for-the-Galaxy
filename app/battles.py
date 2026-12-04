@@ -328,11 +328,38 @@ async def _finish_win(
             gained.append(f"📦 {given}× {loot_name}")
 
     character.xp_pool += loadout.xp
-    # награда за победу — всегда (ТЗ): обычно кванты; с шансом 1% — 1-3 Эона вместо них
+    # награда за победу (ТЗ): PvP — трофей с кошелька соперника; PvE — кванты,
+    # с шансом 1% — 1-3 Эона вместо них
     from app import economy, stores
 
-    eon_chance = int(await stores.get_param(session, "combat.eon_reward_chance_pct", 1))
-    if rng.random() * 100 < eon_chance:
+    pvp_battle = bool(battle.enemy_snapshot.get("pvp"))
+    if pvp_battle:
+        from app import pvp as pvp_app
+
+        steal, opponent_name = await pvp_app.steal_quant(session, character, battle)
+        money_line = (
+            f"🏴‍☠️ +{steal} квантов (трофей с «{opponent_name}»)"
+            if steal > 0
+            else f"🏴‍☠️ «{opponent_name}» оказался без квантов"
+        )
+        defender_id = battle.enemy_snapshot.get("character_id")
+        if defender_id:
+            import uuid as _uuid
+
+            await stores.add_outbox(
+                session,
+                character_id=_uuid.UUID(str(defender_id)),
+                text=(
+                    f"⚔ Капитан {character.name} перехватил вас в космосе и победил!"
+                    + (f" Потеряно {steal} квантов." if steal > 0 else "")
+                ),
+            )
+        from app.quests import track
+
+        await track(session, character, "pvp_won")
+    elif rng.random() * 100 < int(
+        await stores.get_param(session, "combat.eon_reward_chance_pct", 1)
+    ):
         eon_min = int(await stores.get_param(session, "combat.eon_reward_min", 1))
         eon_max = int(await stores.get_param(session, "combat.eon_reward_max", 3))
         eons = rng.randint(min(eon_min, eon_max), max(eon_min, eon_max))
@@ -407,6 +434,18 @@ async def _finish_loss(
     from app import adaptive
 
     await adaptive.on_player_death(session, character)  # адаптивная сложность (ТЗ)
+    # PvP: защитник отбился — уведомляем его (ТЗ)
+    if battle.enemy_snapshot.get("pvp") and battle.enemy_snapshot.get("character_id"):
+        import uuid as _uuid
+
+        await stores.add_outbox(
+            session,
+            character_id=_uuid.UUID(str(battle.enemy_snapshot["character_id"])),
+            text=(
+                f"🛡 Капитан {character.name} попытался перехватить вас, "
+                "но ваш корабль отбился!"
+            ),
+        )
     repair_delay = int(await stores.get_param(session, "expedition.return_delay_sec", 30))
     outcome_message = t("defeat_title", lang, delay=repair_delay)
     # негативный исход боя: шанс дополнительной поломки (ТЗ)
@@ -690,10 +729,24 @@ def _scaled_loadout(loadout: EnemyLoadout, scale: float) -> EnemyLoadout:
 
 
 async def _battle_loadout(session: AsyncSession, battle: Battle) -> EnemyLoadout:
+    snap = battle.enemy_snapshot
+    if snap.get("pvp"):
+        # PvP (ТЗ): противник — снапшот игрока, все статы из снапшота
+        return EnemyLoadout(
+            code=str(snap.get("code", "pvp")),
+            name=str(snap.get("name", "соперник")),
+            category="pvp",
+            hull=int(snap.get("max_hull", 1)),
+            damage=int(snap.get("damage", 1)),
+            xp=max(10, int(snap.get("bp", 100)) // 10),
+            accuracy=int(snap.get("accuracy", 0)),
+            evasion=int(snap.get("evasion", 0)),
+            crit_chance_pct=int(snap.get("crit_chance_pct", 20)),
+            crit_damage_pct=int(snap.get("crit_damage_pct", 20)),
+        )
     template = await session.get(EnemyTemplate, battle.enemy_template_id)
     assert template is not None
     loadout = await _loadout(session, template)
-    snap = battle.enemy_snapshot
     # те же множители, что при старте боя: подгонка под потенциал, затем адаптивный
     p_scale = float(snap.get("potential_scale", 1.0))
     if p_scale != 1.0:

@@ -368,6 +368,15 @@ async def arrive_event(
         if trader is not None:
             return
 
+    # PvP-перехват (ТЗ): тень другого капитана с сопоставимым боевым потенциалом
+    pvp_chance = int(await stores.get_param(session, "pvp.chance_pct", 3))
+    if pvp_chance and rng.random() * 100 < pvp_chance:
+        from app import pvp as pvp_app
+
+        intercepted = await pvp_app.offer_intercept(session, character, expedition, rng, lang)
+        if intercepted is not None:
+            return
+
     expedition.fuel_remaining -= template.fuel_cost
     expedition.depth += 1
     expedition.next_event_at = None
@@ -667,6 +676,7 @@ async def _apply_outcome(
         if line:
             effects.append(line)
     battle_spec = outcome.get("battle")
+    pvp_spec = outcome.get("pvp_battle")
     evade = outcome.get("evade")
     if isinstance(evade, dict):
         # уйти с курса можно не всегда: та же вероятность, что и побег из боя (ТЗ)
@@ -675,11 +685,42 @@ async def _apply_outcome(
             effects.append(str(evade.get("message_ok") or t("evade_ok", character.lang)))
         else:
             effects.append(str(evade.get("message_fail") or t("evade_fail", character.lang)))
-            battle_spec = {
-                "enemy": evade.get("enemy"),
-                "enemies": evade.get("enemies"),
-                "weights": evade.get("weights"),
-            }
+            if isinstance(evade.get("pvp_enemy"), dict):
+                pvp_spec = {"enemy": evade["pvp_enemy"]}
+            else:
+                battle_spec = {
+                    "enemy": evade.get("enemy"),
+                    "enemies": evade.get("enemies"),
+                    "weights": evade.get("weights"),
+                }
+    if isinstance(pvp_spec, dict) and isinstance(pvp_spec.get("enemy"), dict):
+        # PvP-перехват (ТЗ): бой против снапшота другого капитана
+        from app import pvp as pvp_app
+        from app.battles import describe_battle_intro
+
+        battle = await pvp_app.start_pvp_battle(
+            session, character, dict(pvp_spec["enemy"]),
+            expedition=expedition if expedition.status == "active" else None,
+        )
+        enemy_name = str(battle.enemy_snapshot.get("name", "соперник"))
+        effects.append(t("battle_join", character.lang, name=enemy_name))
+        await stores.add_outbox(
+            session,
+            character_id=character.id,
+            text=await describe_battle_intro(session, battle, character.lang),
+        )
+        event.status = "resolved"
+        event.resolution = {
+            "outcome": outcome,
+            "effects": effects,
+            "battle_id": str(battle.id),
+        }
+        event.resolved_at = datetime.now(UTC)
+        from app.quests import track
+
+        await track(session, character, "event_resolved", {"code": event.snapshot.get("code")})
+        await session.flush()
+        return effects
     if battle_spec:
         # исход события — начало боя (ТЗ: события могут запускать пошаговые бои)
         from app.battles import start_battle

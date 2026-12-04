@@ -494,9 +494,9 @@ class Battle(Base, TimestampMixin):
     expedition_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("expeditions.id", ondelete="SET NULL"), nullable=True
     )
-    enemy_template_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("enemy_templates.id", ondelete="RESTRICT"), nullable=False
-    )
+    enemy_template_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("enemy_templates.id", ondelete="RESTRICT"), nullable=True
+    )  # NULL — PvP-бой: противник целиком в enemy_snapshot (ТЗ)
     enemy_snapshot: Mapped[dict[str, Any]] = mapped_column(MutDict, default=dict)
     player_snapshot: Mapped[dict[str, Any]] = mapped_column(MutDict, default=dict)
     state: Mapped[dict[str, Any]] = mapped_column(MutDict, default=dict)  # enemy_hull, turn_no, cooldowns, consumables_used_turn

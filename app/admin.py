@@ -1365,6 +1365,13 @@ CONFIG_SECTIONS: dict[str, tuple[str, list[tuple[str, str, str, float | None, fl
         ("tips.delay_sec", "Задержка сообщения-подсказки, сек", "int", 0, 300),
         ("tips.list", "Подсказки (JSON-список строк)", "json", None, None),
     ]),
+    "pvp": ("PvP", [
+        ("pvp.chance_pct", "Шанс PvP-перехвата в экспедиции, %", "int", 0, 100),
+        ("pvp.bp_spread_pct", "Разброс боевого потенциала соперника, ±%", "int", 1, 100),
+        ("pvp.quant_steal_pct", "Доля квантов победителя от кошелька проигравшего, %", "int", 0, 100),
+        ("pvp.quant_steal_max", "Максимум квантов за перехват", "int", 0, 1000000),
+        ("pvp.candidates", "Кандидатов на подбор за раз", "int", 1, 100),
+    ]),
     "economy": ("Экономика и рынок", [
         ("eon.rub_rate", "Курс: 1 Эон = N руб.", "int", 1, 1000),
         ("market.reference_price_quant", "Референс-цена Эона, квантов", "int", 1, 1000000),
