@@ -66,8 +66,13 @@ async def test_create_character_full_kit(session, seeded):
     assert inventories["warehouse"].size_limit == 20
     assert inventories["waiting"].size_limit is None  # безлимитный раздел (ТЗ)
 
+    # репутация со СВОЕЙ фракцией (строк с is_active несколько — по другим фракциям
+    # стартовый штраф, scalar без фильтра флапал на порядке строк)
     rep = await session.scalar(
-        sa.select(Reputation).where(Reputation.character_id == character.id, Reputation.is_active)
+        sa.select(Reputation).where(
+            Reputation.character_id == character.id,
+            Reputation.faction_id == character.faction_id,
+        )
     )
     assert rep is not None and rep.value == 0
 

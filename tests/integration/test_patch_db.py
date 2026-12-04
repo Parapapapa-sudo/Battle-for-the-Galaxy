@@ -35,6 +35,15 @@ async def _run_due(session, bus=None) -> int:
     return int(await bus.run_due_timers(timer_handlers=handlers, session=session))
 
 
+@pytest.fixture(autouse=True)
+async def _no_patch_ambush(session):
+    """Детерминизм: засада при «Залатать» (5%, глобальный random) выключена."""
+    await session.execute(
+        sa.text("UPDATE config_params SET value='0' WHERE key='patch.ambush_chance_pct'")
+    )
+    yield
+
+
 @requires_db
 async def test_patch_restores_hull_to_cap_with_malfunctions(session, seeded, bus):
     """Формула заказчика: прочность → максимум (100% − травмы×5%)."""

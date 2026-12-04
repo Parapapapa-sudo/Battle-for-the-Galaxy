@@ -423,7 +423,7 @@ async def test_travel_between_events(session, seeded):
 
     # закрываем прибывшее событие, чтобы снова исследовать
     if arrived is not None:
-        await expeditions.decline_event(session, character)
+        await _skip_event(session, character, arrived)
 
     # задержка растёт от потраченного топлива: потрачено = fuel_cost первого события
     spent = expedition.fuel_at_start - expedition.fuel_remaining
@@ -439,6 +439,19 @@ async def test_status_message_after_event_completion(session, seeded):
     """После завершения события — отдельное сообщение: прочность, поломки, слоты."""
     character = await _character(session, seeded, fuel=50)
     expedition = await expeditions.launch_expedition(session, character)
+    # детерминизм: нейтральное интерактивное событие без боя (в бою статус
+    # не приходит по ТЗ — тест ловил «Принять бой» случайного патруля)
+    expedition.event_queue = ["derelict_probe"]
+    expedition.queue_pos = 0
+    await session.execute(
+        sa.text(
+            "UPDATE config_params SET value='0' WHERE key IN "
+            "('pvp.chance_pct','expedition.faction_quest_chance_pct',"
+            "'expedition.trader_chance_pct','expedition.fuel_cache_low_pct',"
+            "'expedition.fuel_cache_critical_pct')"
+        )
+    )
+    await session.flush()
 
     event = await _go(session, character, expedition, rng=random.Random(7))
     assert event is not None

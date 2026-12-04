@@ -216,6 +216,9 @@ async def test_expedition_menu_and_battle_keyboard(session, seeded):
 
     await modules.install_module(session, character, "overclock_core")
 
+    # детерминизм: без PvP-перехватов (у них нет «Проскочить» — ветка ниже)
+    await session.execute(sa.text("UPDATE config_params SET value='0' WHERE key='pvp.chance_pct'"))
+
     expedition = await expeditions.launch_expedition(session, character)
     kb = await keyboard_for_character(session, character.id)
     assert kb is not None
@@ -260,7 +263,24 @@ async def test_expedition_menu_and_battle_keyboard(session, seeded):
             .limit(1)
         )
         if last is not None and last.status == "offered":
-            await expeditions.decline_event(session, character)
+            # боевые события отказ не принимают — пропускаем «Проскочить» (100%)
+            if last.snapshot.get("can_refuse", False):
+                await expeditions.decline_event(session, character)
+            else:
+                await session.execute(
+                    sa.text(
+                        "UPDATE config_params SET value='100' "
+                        "WHERE key='combat.retreat_chance_pct'"
+                    )
+                )
+                evade_key = next(
+                    str(c["key"])
+                    for c in last.snapshot["script"]["choices"]
+                    if "evade" in (c.get("outcome") or {})
+                )
+                await expeditions.resolve_choice(
+                    session, character, evade_key, rng=random.Random(1)
+                )
     kb = await keyboard_for_character(session, character.id)
     assert kb is not None
     rows = [[b["action"]["label"] for b in row] for row in kb["buttons"]]
@@ -303,9 +323,10 @@ async def test_interactive_event_shows_choice_buttons(session, seeded):
     )
     if has_own_escape:
         assert "⏭ Пропустить" not in labels
+        assert "decline" not in " ".join(payloads)
     else:
         assert "⏭ Пропустить" in labels
-    assert "decline" in " ".join(payloads)
+        assert "decline" in " ".join(payloads)
     assert "go" not in labels
 
 

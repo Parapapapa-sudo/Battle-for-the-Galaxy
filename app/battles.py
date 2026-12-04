@@ -769,12 +769,12 @@ async def _battle_loadout(session: AsyncSession, battle: Battle) -> EnemyLoadout
 
 
 async def _hp_block(
-    session: AsyncSession, battle: Battle, lang: str, *, enemy_first: bool = False
+    session: AsyncSession, battle: Battle, lang: str, *, with_stats: bool = False
 ) -> str:
-    """HP игрока и противника с графическими полосами.
+    """HP сторон в новом стиле (ТЗ): ❤️ противник первым, 💚 игрок ниже.
 
-    Порядок: игрок → противник; enemy_first=True — противник первым
-    (стартовое сообщение боя, ТЗ)."""
+    with_stats=True — добавить строки характеристик значками (только вступление
+    в бой); в раундах статы не повторяются."""
     snap = battle.enemy_snapshot
     state = battle.state
     ship = await expeditions.get_ship(session, battle.character_id)
@@ -783,23 +783,35 @@ async def _hp_block(
     from app.modules import effective_max_hull
 
     cap = await effective_max_hull(session, character)
+    enemy_cur = int(state.get("enemy_hull", 0))
+    enemy_max = int(snap.get("max_hull", 0))
+    bar_e, pct_e = hp_bar(enemy_cur, enemy_max)
+    enemy = f"❤️ {snap.get('name', '?')}: {enemy_cur}/{enemy_max}\n{bar_e} {pct_e}%"
     bar_p, pct_p = hp_bar(ship.current_hull, cap)
-    bar_e, pct_e = hp_bar(int(state.get("enemy_hull", 0)), int(snap.get("max_hull", 0)))
-    player = t("hp_player", lang, cur=ship.current_hull, max=cap) + f"\n{bar_p} {pct_p}%"
-    enemy = (
-        t("hp_enemy", lang, cur=int(state.get("enemy_hull", 0)), max=int(snap.get("max_hull", 0)))
-        + f"\n{bar_e} {pct_e}%"
-    )
-    if enemy_first:
-        return enemy + "\n\n" + player
-    return player + "\n\n" + enemy
+    player = f"💚 {character.name}: {ship.current_hull}/{cap}\n{bar_p} {pct_p}%"
+    if with_stats:
+        enemy += "\n" + _stats_line(
+            int(snap.get("damage", 0)),
+            int(snap.get("crit_chance_pct", 20)),
+            int(snap.get("crit_damage_pct", 20)),
+            int(snap.get("accuracy", 0)),
+            int(snap.get("evasion", 0)),
+        )
+        player += "\n" + _stats_line(
+            int(battle.player_snapshot.get("attack", 5)),
+            int(battle.player_snapshot.get("crit_chance_pct", 20)),
+            int(battle.player_snapshot.get("crit_damage_pct", 20)),
+            int(battle.player_snapshot.get("accuracy", 0)),
+            int(battle.player_snapshot.get("evasion", 0)),
+        )
+    return enemy + "\n\n" + player
 
 
 async def describe_hp_block(
     session: AsyncSession, battle: Battle, lang: str, *, enemy_first: bool = False
 ) -> str:
-    """Публичная обёртка HP-блока (отдельное сообщение при старте боя, ТЗ)."""
-    return await _hp_block(session, battle, lang, enemy_first=enemy_first)
+    """Публичная обёртка HP-блока (совместимость; порядок всегда «враг первым»)."""
+    return await _hp_block(session, battle, lang)
 
 
 def _stats_line(
@@ -812,46 +824,9 @@ def _stats_line(
 async def describe_battle_intro(session: AsyncSession, battle: Battle, lang: str) -> str:
     """Вступительная карточка боя (ТЗ): HP-полосы + характеристики значками.
 
-    Показывается один раз при вступлении в бой; в раундах — обычный HP-блок.
-    Противник первым (❤️), игрок ниже (💚).
-    """
-    from core.battle import hp_bar
-
-    snap = battle.enemy_snapshot
-    psnap = battle.player_snapshot
-    ship = await expeditions.get_ship(session, battle.character_id)
-    character = await session.get(Character, battle.character_id)
-    assert character is not None
-    from app.modules import effective_max_hull
-
-    cap = await effective_max_hull(session, character)
-
-    enemy_max = int(snap.get("max_hull", 0))
-    bar_e, pct_e = hp_bar(int(battle.state.get("enemy_hull", 0)), enemy_max)
-    enemy = (
-        f"❤️ {snap.get('name', '?')}: {battle.state.get('enemy_hull', 0)}/{enemy_max}\n"
-        f"{bar_e} {pct_e}%\n"
-        + _stats_line(
-            int(snap.get("damage", 0)),
-            int(snap.get("crit_chance_pct", 20)),
-            int(snap.get("crit_damage_pct", 20)),
-            int(snap.get("accuracy", 0)),
-            int(snap.get("evasion", 0)),
-        )
-    )
-    bar_p, pct_p = hp_bar(ship.current_hull, cap)
-    player = (
-        f"💚 {character.name}: {ship.current_hull}/{cap}\n"
-        f"{bar_p} {pct_p}%\n"
-        + _stats_line(
-            int(psnap.get("attack", 5)),
-            int(psnap.get("crit_chance_pct", 20)),
-            int(psnap.get("crit_damage_pct", 20)),
-            int(psnap.get("accuracy", 0)),
-            int(psnap.get("evasion", 0)),
-        )
-    )
-    return enemy + "\n\n" + player
+    Показывается один раз при вступлении в бой; в раундах — тот же стиль,
+    но без строк характеристик."""
+    return await _hp_block(session, battle, lang, with_stats=True)
 
 
 async def describe_battle(session: AsyncSession, battle: Battle, *, lang: str = "ru") -> str:
