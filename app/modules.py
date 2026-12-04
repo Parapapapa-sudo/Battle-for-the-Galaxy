@@ -159,12 +159,15 @@ async def effective_combat_stats(
 
 
 async def effective_max_hull(session: AsyncSession, character: Character) -> int:
-    """Макс. прочность: база корпуса + модули (hull_bonus), с учётом травм (ТЗ)."""
+    """Макс. прочность: база корпуса + модули (hull_bonus).
+
+    Поломки максимум не снижают (ТЗ) — они ограничивают потолок «Залатать»
+    (core.hull.patch_ceiling) и снимаются ремкомплектами."""
     from app.expeditions import get_ship
 
     ship = await get_ship(session, character.id)
     stats = await effective_combat_stats(session, character)
-    return max_hull(ship.base_max_hull + stats["hull_bonus"], ship.malfunctions)
+    return max_hull(ship.base_max_hull + stats["hull_bonus"])
 
 
 async def character_combat_potential(session: AsyncSession, character: Character) -> int:

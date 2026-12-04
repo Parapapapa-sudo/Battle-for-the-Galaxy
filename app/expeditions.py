@@ -1222,10 +1222,15 @@ async def start_patch(session: AsyncSession, character: Character) -> int:
         raise DomainError("event_pending", "Сначала завершите событие.")
     ship = await get_ship(session, character.id)
     from app.modules import effective_max_hull
+    from core.hull import patch_ceiling
 
-    cap = await effective_max_hull(session, character)
+    # «Залатать» лечит до потолка: максимум − 5% за каждую поломку (ТЗ)
+    cap = patch_ceiling(await effective_max_hull(session, character), ship.malfunctions)
     if ship.current_hull >= cap:
-        raise DomainError("hull_full", "Корабль в полном порядке, ремонт не нужен.")
+        raise DomainError(
+            "hull_full",
+            "«Залатать» не поднимет прочность выше — снимите поломки ремкомплектами.",
+        )
 
     delay = int(await stores.get_param(session, "ship.patch_duration_sec", 20))
     expedition.patch_eta = datetime.now(UTC) + timedelta(seconds=delay)
@@ -1258,12 +1263,16 @@ async def patch_complete(session: AsyncSession, payload: dict[str, Any]) -> None
     character = await session.get(Character, expedition.character_id)
     lang = character.lang if character is not None else "ru"
     ship = await get_ship(session, expedition.character_id)
+    from core.hull import patch_ceiling
+
     if character is not None:
         from app.modules import effective_max_hull
 
-        cap = await effective_max_hull(session, character)
+        base_cap = await effective_max_hull(session, character)
     else:
-        cap = max_hull(ship.base_max_hull, ship.malfunctions)
+        base_cap = max_hull(ship.base_max_hull)
+    # потолок: максимум − 5% за поломку (ТЗ)
+    cap = patch_ceiling(base_cap, ship.malfunctions)
     expedition.patch_eta = None
 
     rng = _random.Random()

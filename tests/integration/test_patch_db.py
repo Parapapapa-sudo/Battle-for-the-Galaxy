@@ -11,7 +11,7 @@ from app.models import Timer
 from app.models_game import Character, Ship
 from app.timer_handlers import build_timer_handlers
 from core.errors import DomainError
-from core.hull import max_hull
+from core.hull import max_hull, patch_ceiling
 from tests.conftest import requires_db
 
 
@@ -80,9 +80,11 @@ async def test_patch_restores_hull_to_cap_with_malfunctions(session, seeded, bus
 
     await session.refresh(ship)
     await session.refresh(expedition)
-    cap = max_hull(ship.base_max_hull, ship.malfunctions)
+    # максимум не снижен поломками, но «Залатать» лечит до потолка −5%/поломка (ТЗ)
+    assert max_hull(ship.base_max_hull, ship.malfunctions) == 100
+    cap = patch_ceiling(ship.base_max_hull, ship.malfunctions)
     assert cap == 90
-    assert ship.current_hull == cap  # восстановлено до максимума с учётом травм
+    assert ship.current_hull == cap  # восстановлено до потолка
     assert expedition.patch_eta is None
 
 
@@ -92,7 +94,7 @@ async def test_patch_rejected_when_full_or_in_battle(session, seeded):
     await expeditions.launch_expedition(session, character)
     ship = await session.get(Ship, character.id)
     assert ship is not None
-    ship.current_hull = max_hull(ship.base_max_hull, ship.malfunctions)
+    ship.current_hull = max_hull(ship.base_max_hull)  # полный корпус
     await session.flush()
     with pytest.raises(DomainError) as exc_info:
         await expeditions.start_patch(session, character)
@@ -126,7 +128,7 @@ async def test_patch_complete_is_idempotent(session, seeded, bus):
     await session.flush()
     await _run_due(session, bus)
     ship = await session.get(Ship, character.id)
-    cap = max_hull(ship.base_max_hull, ship.malfunctions)
+    cap = patch_ceiling(ship.base_max_hull, ship.malfunctions)
     assert ship is not None and ship.current_hull == cap
 
     # повторная обработка того же таймера — без эффекта (идемпотентно)
