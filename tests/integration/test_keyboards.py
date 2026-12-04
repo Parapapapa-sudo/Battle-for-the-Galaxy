@@ -295,6 +295,35 @@ async def test_interactive_event_shows_choice_buttons(session, seeded):
     payloads = [b["action"]["payload"] for row in kb["buttons"] for b in row]
     assert any("choice 1" in p for p in payloads)
     assert any("choice 2" in p for p in payloads)
-    assert "⏭ Пропустить" in labels or "💨 Проскочить" in labels  # отказ (обычное/боевое событие)
+    # отказ — только у событий без собственного «выхода» (evade/бой) (ТЗ)
+    assert event is not None
+    has_own_escape = any(
+        any(k in (c.get("outcome") or {}) for k in ("evade", "battle", "pvp_battle", "pvp_peace"))
+        for c in event.snapshot["script"]["choices"]
+    )
+    if has_own_escape:
+        assert "⏭ Пропустить" not in labels
+    else:
+        assert "⏭ Пропустить" in labels
     assert "decline" in " ".join(payloads)
     assert "go" not in labels
+
+
+@requires_db
+async def test_battle_event_has_no_duplicate_escape_button(session, seeded):
+    """Боевое событие: одна кнопка «Проскочить» (выбор), без дубля-отказа (ТЗ)."""
+
+    character = await _character(session, seeded)
+    expedition = await expeditions.launch_expedition(session, character)
+    expedition.event_queue = ["pirate_ambush"]
+    expedition.queue_pos = 0
+    await session.flush()
+    event = await _go(session, character, expedition)
+    assert event is not None and event.snapshot["code"] == "pirate_ambush"
+    assert event.snapshot["can_refuse"] is False  # отказ запрещён (контент)
+
+    kb = await keyboard_for_character(session, character.id)
+    assert kb is not None
+    labels = [b["action"]["label"] for row in kb["buttons"] for b in row]
+    assert labels.count("Проскочить") == 1
+    assert "⏭ Пропустить" not in labels and "💨 Проскочить" not in labels

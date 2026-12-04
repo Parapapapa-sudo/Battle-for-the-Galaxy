@@ -95,15 +95,22 @@ def empty_keyboard() -> dict[str, Any]:
 
 
 def _event_choice_rows(snapshot: dict[str, Any], lang: str) -> list[list[Any]]:
-    """Кнопки вариантов события: label — текст выбора; отказ — Пропустить/Проскочить."""
+    """Кнопки вариантов события; отказ — только у событий без своего «выхода».
+
+    Боевые события имеют явные «Проскочить»/«Разойтись мирно» с шансом —
+    отдельная кнопка отказа дублировала их и давала бесплатный уход (ТЗ).
+    """
     choices = snapshot.get("script", {}).get("choices", [])
-    is_enemy = any("battle" in (c.get("outcome") or {}) for c in choices)
     rows: list[list[Any]] = [
         [(f"choice {c.get('key')}", str(c.get("text", c.get("key")))) for c in choices[i : i + 2]]
         for i in range(0, len(choices), 2)
     ]
-    if snapshot.get("can_refuse"):
-        rows.append([("decline", t("kb_dodge" if is_enemy else "kb_skip", lang))])
+    has_own_escape = any(
+        any(k in (c.get("outcome") or {}) for k in ("evade", "pvp_peace", "battle", "pvp_battle"))
+        for c in choices
+    )
+    if snapshot.get("can_refuse") and not has_own_escape:
+        rows.append([("decline", t("kb_skip", lang))])
     return rows
 
 

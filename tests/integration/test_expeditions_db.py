@@ -43,6 +43,23 @@ async def _outbox_texts(session, character) -> list[str]:
 
 
 
+async def _skip_event(session, character, event) -> None:
+    """Пропуск события в тестах: decline, а для боевых (отказ запрещён) —
+    гарантированное «Проскочить» (шанс побега форсится в 100%)."""
+    if event.snapshot.get("can_refuse", False):
+        await expeditions.decline_event(session, character)
+        return
+    await session.execute(
+        sa.text("UPDATE config_params SET value='100' WHERE key='combat.retreat_chance_pct'")
+    )
+    key = next(
+        str(c["key"])
+        for c in event.snapshot["script"]["choices"]
+        if "evade" in (c.get("outcome") or {})
+    )
+    await expeditions.resolve_choice(session, character, key, rng=random.Random(1))
+
+
 async def _go(session, character, expedition, rng=None) -> ExpeditionEvent | None:
     """«Исследовать» + мгновенное прибытие события (в обход реальной задержки пути).
 
@@ -104,7 +121,7 @@ async def test_go_spends_fuel_and_resolves_automatic_event(session, seeded):
         if event is None:
             break
         if event.snapshot["kind"] == "interactive":
-            await expeditions.decline_event(session, character)
+            await _skip_event(session, character, event)
         else:
             assert event.status == "resolved"  # автоматические закрываются сразу
             break
@@ -157,9 +174,9 @@ async def test_decline_refusable_event_and_block_non_refusable(session, seeded):
         # автоматическое событие уже разрешено — идём дальше
 
     assert event is not None
-    await expeditions.decline_event(session, character)  # все события-заглушки можно отклонить
+    await _skip_event(session, character, event)  # заглушки можно отклонить/проскочить
     await session.refresh(event)
-    assert event.status == "declined"
+    assert event.status in ("declined", "resolved")
 
 
 @requires_db
@@ -180,7 +197,7 @@ async def test_voluntary_return_scenario(session, seeded):
     with pytest.raises(DomainError) as exc_info:
         await expeditions.request_return(session, character)
     assert exc_info.value.code == "event_pending"
-    await expeditions.decline_event(session, character)
+    await _skip_event(session, character, event)
 
     fuel_before = expedition.fuel_remaining
     await expeditions.request_return(session, character)
@@ -236,7 +253,7 @@ async def test_fuel_empty_return_scenario(session, seeded):
         if event is None:
             break
         if event.snapshot["kind"] == "interactive":
-            await expeditions.decline_event(session, character)
+            await _skip_event(session, character, event)
     # автовозврат по топливу приходит уведомлением в outbox
     texts = await _outbox_texts(session, character)
     assert any("Топливо исчерпано" in text for text in texts)
@@ -310,7 +327,7 @@ async def test_expedition_extends_queue_when_exhausted(session, seeded):
         if event is None:
             break
         if event.snapshot["kind"] == "interactive":
-            await expeditions.decline_event(session, character)
+            await _skip_event(session, character, event)
         await session.refresh(expedition)
     # после исчерпания очереди она должна была пополниться (или закончилось топливо)
     if expedition.status == "active":
@@ -332,7 +349,7 @@ async def test_queue_never_exceeds_unique_constraint(session, seeded):
         if event is None:
             break
         if event.snapshot["kind"] == "interactive":
-            await expeditions.decline_event(session, character)
+            await _skip_event(session, character, event)
             await session.refresh(expedition)
     assert expedition.event_queue.count("trinium_vein") <= 1
 

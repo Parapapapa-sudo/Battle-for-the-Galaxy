@@ -1039,6 +1039,7 @@ EVENTS: list[dict[str, Any]] = [
     ),
     dict(
         code="pirate_ambush",
+        can_refuse=False,
         name="Засада пиратов",
         description="Скиттеры пиратов перехватывают ваш курс.",
         kind="interactive",
@@ -1063,6 +1064,7 @@ EVENTS: list[dict[str, Any]] = [
     ),
     dict(
         code="pirate_captain_hunt",
+        can_refuse=False,
         name="Охота капитана",
         description="Легендарный пиратский капитан объявил награду за ваш корабль.",
         kind="interactive",
