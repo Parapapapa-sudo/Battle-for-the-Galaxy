@@ -338,7 +338,17 @@ async def test_expedition_extends_queue_when_exhausted(session, seeded):
 
 @requires_db
 async def test_queue_never_exceeds_unique_constraint(session, seeded):
-    """Уникальные события ≤1 за экспедицию даже при продлении очереди (ТЗ)."""
+    """Уникальные события ≤1 за экспедицию даже при продлении очереди (ТЗ).
+
+    «Триниевая жила» удалена (ТЗ) — уникальность проверяем на solar_storm,
+    помеченном уникальным в рамках теста.
+    """
+    await session.execute(
+        sa.text(
+            "UPDATE event_templates SET is_unique_per_expedition = true "
+            "WHERE code = 'solar_storm'"
+        )
+    )
     character = await _character(session, seeded, fuel=500)
     expedition = await expeditions.launch_expedition(session, character)
     rng = random.Random(13)
@@ -351,7 +361,7 @@ async def test_queue_never_exceeds_unique_constraint(session, seeded):
         if event.snapshot["kind"] == "interactive":
             await _skip_event(session, character, event)
             await session.refresh(expedition)
-    assert expedition.event_queue.count("trinium_vein") <= 1
+    assert expedition.event_queue.count("solar_storm") <= 1
 
 
 @requires_db
@@ -846,3 +856,40 @@ async def test_battle_start_flow_two_messages_no_status(session, seeded):
     assert "⚔️" in hp_msg and "🎯" in hp_msg and "💨" in hp_msg and "💥" in hp_msg
     # «Состояние корабля» в бою не приходит
     assert not any("Состояние корабля" in t for t in new_msgs)
+
+
+@requires_db
+async def test_resource_vein_event_replaces_automatic(session, seeded):
+    """Жила ресурса (ТЗ): шанс = drop_weight предмета; редкие молча не падают."""
+
+    character = await _character(session, seeded, fuel=100)
+    expedition = await expeditions.launch_expedition(session, character)
+    expedition.event_queue = ["quiet_drift"] * 3
+    expedition.queue_pos = 0
+    # форсим жилу дюрастали, глушим остальные инъекции
+    await session.execute(
+        sa.text("UPDATE item_templates SET drop_weight = 0 WHERE rarity IN ('rare','epic')")
+    )
+    await session.execute(
+        sa.text("UPDATE item_templates SET drop_weight = 100 WHERE code = 'durastal'")
+    )
+    await session.execute(
+        sa.text(
+            "UPDATE config_params SET value='0' WHERE key IN "
+            "('pvp.chance_pct','expedition.faction_quest_chance_pct',"
+            "'expedition.trader_chance_pct','expedition.fuel_cache_low_pct',"
+            "'expedition.fuel_cache_critical_pct')"
+        )
+    )
+    await session.flush()
+
+    event = await _go(session, character, expedition, rng=random.Random(1))
+    assert event is not None and event.snapshot["code"] == "vein_durastal"
+    assert event.status == "resolved"
+    _, rows = await characters.list_inventory(session, character.id)
+    assert sum(r.qty for r in rows if r.code == "durastal") == 2  # жила дала ×2
+
+    # молчаливый дроп редких/эпических отключён: после позитивного исхода
+    # дюрасталь падает только через жилу
+    lines = await expeditions._roll_expedition_drop(session, character, random.Random(1))
+    assert not any("Дюрасталь" in line for line in lines)

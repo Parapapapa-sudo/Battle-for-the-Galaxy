@@ -383,6 +383,18 @@ async def arrive_event(
         if intercepted is not None:
             return
 
+    # жилы ресурсов (ТЗ): заменяют только автоматические события; шанс =
+    # drop_weight предмета; интерактивные события и тайник не трогаем
+    if code != "fuel_cache" and template.kind == "automatic":
+        vein_code = await _resource_vein_code(session, rng)
+        if vein_code is not None:
+            vein_template = await session.scalar(
+                sa.select(EventTemplate).where(EventTemplate.code == vein_code)
+            )
+            if vein_template is not None:
+                code = vein_code
+                template = vein_template
+
     expedition.fuel_remaining -= template.fuel_cost
     expedition.depth += 1
     expedition.next_event_at = None
@@ -874,9 +886,15 @@ async def _roll_expedition_drop(
     потерей остатка (правило ТЗ). Боевые события сюда не попадают: у врагов
     свои таблицы добычи.
     """
+    # редкие/эпические ресурсы молча не падают — они приходят событиями-жилами (ТЗ)
     templates = (
         await session.scalars(
-            sa.select(ItemTemplate).where(ItemTemplate.drop_weight > 0).order_by(ItemTemplate.code)
+            sa.select(ItemTemplate)
+            .where(
+                ItemTemplate.drop_weight > 0,
+                ItemTemplate.rarity.notin_(["rare", "epic"]),
+            )
+            .order_by(ItemTemplate.code)
         )
     ).all()
     from app import adaptive
@@ -1148,6 +1166,25 @@ async def _queue_status(session: AsyncSession, character: Character) -> None:
         character_id=character.id,
         text=await describe_ship_status(session, character),
     )
+
+
+async def _resource_vein_code(session: AsyncSession, rng: random.Random) -> str | None:
+    """Жила редкого/эпического ресурса (ТЗ): шанс каждой = drop_weight предмета."""
+    rows = (
+        await session.execute(
+            sa.select(ItemTemplate.code, ItemTemplate.drop_weight)
+            .where(
+                ItemTemplate.category == "resource",
+                ItemTemplate.rarity.in_(["rare", "epic"]),
+                ItemTemplate.drop_weight > 0,
+            )
+            .order_by(ItemTemplate.code)
+        )
+    ).all()
+    for code, weight in rows:
+        if rng.uniform(0, 100) < float(weight):
+            return f"vein_{code}"
+    return None
 
 
 async def _fuel_capacity(session: AsyncSession, character: Character) -> int:

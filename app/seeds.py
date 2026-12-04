@@ -1024,20 +1024,6 @@ EVENTS: list[dict[str, Any]] = [
         },
     ),
     dict(
-        code="trinium_vein",
-        name="Триниевая жила",
-        description="Редчайшее месторождение триния прямо по курсу.",
-        kind="automatic",
-        fuel_cost=4,
-        danger_min=6,
-        danger_max=10,
-        weight=5,
-        unique=True,
-        script={
-            "variants": [{"message": "Добыта триниевая руда.", "grants": [{"code": "trinium_ore", "qty": 3}]}]
-        },
-    ),
-    dict(
         code="pirate_ambush",
         can_refuse=False,
         name="Засада пиратов",
@@ -1168,6 +1154,35 @@ EVENTS += [
     )
     for faction, (name, description) in _PATROL_META.items()
 ]
+
+# События-месторождения (ТЗ): редкие/эпические ресурсы добываются СОБЫТИЕМ,
+# а не молчаливым дропом; шанс появления жилы = drop_weight предмета.
+for _spec in ITEMS:
+    if _spec.get("category") != "resource" or _spec.get("rarity") not in ("rare", "epic"):
+        continue
+    _qty = max(1, int(_spec.get("drop_qty_max", 1)))
+    _epic = _spec["rarity"] == "epic"
+    EVENTS.append(
+        dict(
+            code=f"vein_{_spec['code']}",
+            name=f"Месторождение: {_spec['name']}",
+            description="Сканеры находят богатую жилу прямо по курсу.",
+            kind="automatic",
+            fuel_cost=1,
+            danger_min=5 if _epic else 3,
+            danger_max=8 if _epic else 6,
+            weight=0,
+            script={
+                "variants": [
+                    {
+                        "polarity": "positive",
+                        "message": f"Добыто: {_spec['name']} ×{_qty}.",
+                        "grants": [{"code": _spec["code"], "qty": _qty}],
+                    }
+                ]
+            },
+        )
+    )
 
 # Служебное событие: не входит в таблицу (weight=0), выдаётся по условию топлива
 # (<50% запаса — 1%, <25% — 10%; настройки expedition.fuel_cache_*).
