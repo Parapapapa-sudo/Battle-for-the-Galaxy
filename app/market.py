@@ -738,6 +738,8 @@ async def offer_title(session: AsyncSession, offer: ShopOffer, lang: str = "ru")
             eons=int(offer.payload.get("eons", 0)), rub=offer.price_rub,
         )
     if offer.kind == "items":
+        if (offer.payload or {}).get("title"):
+            return str(offer.payload["title"])  # составной набор — своё название (ТЗ)
         items = offer.payload.get("items") or []
         if items:
             first = items[0]
@@ -759,6 +761,28 @@ async def offer_title(session: AsyncSession, offer: ShopOffer, lang: str = "ru")
     return t("shop_sub_name", lang, days=days)
 
 
+async def offer_price(session: AsyncSession, character: Character, offer: ShopOffer) -> int:
+    """Цена в Эонах; улучшения дорожают с каждой покупкой (ТЗ: base + step × куплено)."""
+    price = offer.price_eon
+    if offer.kind == "upgrade":
+        step = int((offer.payload or {}).get("price_step", 0))
+        if step:
+            bought = int(
+                await session.scalar(
+                    sa.select(sa.func.count())
+                    .select_from(Purchase)
+                    .join(ShopOffer, ShopOffer.id == Purchase.offer_id)
+                    .where(
+                        Purchase.character_id == character.id,
+                        ShopOffer.kind == "upgrade",
+                    )
+                )
+                or 0
+            )
+            price += step * bought
+    return price
+
+
 async def buy_offer(session: AsyncSession, character: Character, offer_code: str) -> Purchase:
     """Покупка за Эоны: списываем Эоны (burn — в рубли не выводятся, ТЗ), выдаём payload."""
     offer = await session.scalar(
@@ -767,7 +791,8 @@ async def buy_offer(session: AsyncSession, character: Character, offer_code: str
     if offer is None:
         raise DomainError("unknown_offer", f"Нет предложения «{offer_code}».")
 
-    await economy.debit(session, character, economy.EON, offer.price_eon, reason="shop_purchase")
+    price = await offer_price(session, character, offer)
+    await economy.debit(session, character, economy.EON, price, reason="shop_purchase")
     purchase = Purchase(
         character_id=character.id,
         offer_id=offer.id,

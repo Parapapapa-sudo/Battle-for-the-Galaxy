@@ -287,13 +287,14 @@ SHOP_OFFERS: list[dict[str, Any]] = [
     # подписки за Эоны (ТЗ): 7 дней — 50, 30 дней — 200 (скидка ~7% к помесячной)
     dict(code="sub_7", kind="subscription", price_eon=50, payload={"kind": "sub_7"}),
     dict(code="sub_30", kind="subscription", price_eon=200, payload={"kind": "sub_30"}),
-    # наборы предметов за Эоны (ТЗ)
-    dict(code="pack_repair_kit_10", kind="items", price_eon=50,
-         payload={"items": [{"code": "repair_kit", "qty": 10}]}),
-    dict(code="pack_nano_large_10", kind="items", price_eon=50,
-         payload={"items": [{"code": "nano_bots_large", "qty": 10}]}),
-    # улучшения за Эоны (ТЗ): +5 слотов инвентаря
-    dict(code="upgrade_inv_5", kind="upgrade", price_eon=20, payload={"inventory_slots": 5}),
+    # набор снабжения за Эоны (ТЗ): ремкомплекты ×10 + нано-боты (большие) ×10
+    dict(code="pack_supplies", kind="items", price_eon=50,
+         payload={"title": "Набор снабжения",
+                  "items": [{"code": "repair_kit", "qty": 10},
+                            {"code": "nano_bots_large", "qty": 10}]}),
+    # улучшения за Эоны (ТЗ): +5 слотов инвентаря; цена растёт с каждой покупкой
+    dict(code="upgrade_inv_5", kind="upgrade", price_eon=35,
+         payload={"inventory_slots": 5, "price_step": 15}),
     # фикс-паки Эонов остаются для бота; в мини-аппе — страница произвольной суммы
     dict(code="eon_pack_100", kind="pack", price_eon=0, price_rub=100, payload={"eons": 100}),
     dict(code="eon_pack_500", kind="pack", price_eon=0, price_rub=500, payload={"eons": 500}),
@@ -382,7 +383,8 @@ RECIPES: list[dict[str, Any]] = [
         name="Ремкомплект",
         result_item_code="repair_kit",
         result_qty=1,
-        materials=[{"code": "scrap_metal", "qty": 5}],
+        # дюрасталь (редкий) — ремкомплект не крафтится из одного лома (ТЗ)
+        materials=[{"code": "scrap_metal", "qty": 5}, {"code": "durastal", "qty": 1}],
         duration_sec=90,
         cancel_return_pct=50,
     ),

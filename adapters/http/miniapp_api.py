@@ -291,7 +291,7 @@ async def shop(character: Character = Depends(current_character)) -> dict[str, A
                     "kind": o.kind,
                     "section": section,
                     "title": await market.offer_title(session, o, character.lang),
-                    "price_eon": o.price_eon,
+                    "price_eon": await market.offer_price(session, character, o),
                     "discount_pct": discount,
                     "payload": o.payload if o.kind == "upgrade" else None,
                 }

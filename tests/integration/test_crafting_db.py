@@ -28,6 +28,10 @@ async def _character(session, seeded, scrap: int = 0, fuel: int = 50) -> Charact
     ship.fuel = fuel
     if scrap:
         await characters.grant_items(session, character, code="scrap_metal", qty=scrap, allow_loss=True)
+        # дюрасталь для рецепта ремкомплекта (ТЗ: редкий материал в крафте)
+        await characters.grant_items(
+            session, character, code="durastal", qty=max(1, scrap // 5), allow_loss=True
+        )
     await session.flush()
     return character
 

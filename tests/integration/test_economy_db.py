@@ -433,21 +433,31 @@ async def test_bot_and_miniapp_share_one_auction(session, seeded):
 
 @requires_db
 async def test_shop_item_pack_and_inventory_upgrade(session, seeded):
-    """Магазин (ТЗ): набор предметов и улучшение +5 слотов инвентаря за Эоны."""
+    """Магазин (ТЗ): набор снабжения (ремкомплекты + нано-боты); улучшение
+    +5 слотов с эскалацией цены 35 → +15 за каждую покупку."""
     character = await _character(session, seeded)
-    await economy.credit(session, character, economy.EON, 100, reason="test")
+    await economy.credit(session, character, economy.EON, 200, reason="test")
     size_before = character.inventory_size
 
-    await market.buy_offer(session, character, "pack_repair_kit_10")
+    await market.buy_offer(session, character, "pack_supplies")
     _, rows = await characters.list_inventory(session, character.id)
-    kits = sum(r.qty for r in rows if r.code == "repair_kit")
-    assert kits == 2 + 10  # 2 стартовых + набор
+    assert sum(r.qty for r in rows if r.code == "repair_kit") == 2 + 10
+    assert sum(r.qty for r in rows if r.code == "nano_bots_large") == 10
 
-    await market.buy_offer(session, character, "upgrade_inv_5")
+    await market.buy_offer(session, character, "upgrade_inv_5")  # 35
     assert character.inventory_size == size_before + 5
+    await market.buy_offer(session, character, "upgrade_inv_5")  # 35 + 15 = 50
+    assert character.inventory_size == size_before + 10
 
     wallet = await economy.get_wallet(session, character.id, economy.EON)
-    assert wallet.balance == 100 - 50 - 20
+    assert wallet.balance == 200 - 50 - 35 - 50
+
+    # цена в витрине персональная: следующая покупка — 65
+    from app.models_game import ShopOffer
+
+    offer = await session.scalar(sa.select(ShopOffer).where(ShopOffer.code == "upgrade_inv_5"))
+    assert offer is not None
+    assert await market.offer_price(session, character, offer) == 65
 
 
 @requires_db
