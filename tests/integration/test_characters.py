@@ -145,9 +145,13 @@ async def test_seeds_idempotent(session):
 
     from app.models_game import EventTemplate
 
-    total_events = await session.scalar(sa.select(sa.func.count()).select_from(EventTemplate))
-    # 7 базовых (триниевая жила удалена) + 8 патрулей + тайник + 8 жил +
-    # служебный faction_quest_offer
+    # считаем опубликованные: «Триниевая жила» снята с публикации (draft, ТЗ)
+    total_events = await session.scalar(
+        sa.select(sa.func.count()).select_from(EventTemplate).where(
+            EventTemplate.status == "published"
+        )
+    )
+    # 7 базовых + 8 патрулей + тайник + 8 жил + служебный faction_quest_offer
     assert total_events == 25 and first["event_tables"] == 1
     assert first["enemies"] == 35 and first["enemy_abilities"] == 1 and first["loot_tables"] == 7
     from app.models_game import ModuleTemplate, RecipeTemplate

@@ -24,7 +24,17 @@ VEINS = (
 
 
 def upgrade() -> None:
-    op.execute(sa.text("DELETE FROM event_templates WHERE code = 'trinium_vein'"))
+    # историю экспедиций не трогаем (FK из expedition_events): событие снимаем
+    # с публикации и убираем из таблицы — в новые очереди оно не попадёт
+    op.execute(
+        sa.text(
+            "DELETE FROM event_table_entries WHERE event_template_id IN "
+            "(SELECT id FROM event_templates WHERE code = 'trinium_vein')"
+        )
+    )
+    op.execute(
+        sa.text("UPDATE event_templates SET status = 'draft' WHERE code = 'trinium_vein'")
+    )
     for code, name, rarity, qty in VEINS:
         epic = rarity == "epic"
         script = {
@@ -57,3 +67,6 @@ def upgrade() -> None:
 def downgrade() -> None:
     codes = ",".join(f"'vein_{v[0]}'" for v in VEINS)
     op.execute(sa.text(f"DELETE FROM event_templates WHERE code IN ({codes})"))
+    op.execute(
+        sa.text("UPDATE event_templates SET status = 'published' WHERE code = 'trinium_vein'")
+    )
