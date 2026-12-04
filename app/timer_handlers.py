@@ -74,6 +74,11 @@ async def build_timer_handlers() -> TimerHandlers:
 
         await peace_timeout(session, payload)
 
+    async def side_job_done(session: AsyncSession, payload: stores.Params) -> None:
+        from app.sidejob import complete
+
+        await complete(session, payload)
+
     return {
         "ping": ping,
         "exp_return_arrival": exp_return_arrival,
@@ -87,6 +92,7 @@ async def build_timer_handlers() -> TimerHandlers:
         "ship_patch": ship_patch,
         "exp_event": exp_event,
         "pvp_peace": pvp_peace,
+        "side_job_done": side_job_done,
     }
 
 

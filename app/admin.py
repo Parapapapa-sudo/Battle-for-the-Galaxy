@@ -1286,6 +1286,11 @@ CONFIG_SECTIONS: dict[str, tuple[str, list[tuple[str, str, str, float | None, fl
         ("progression.reset_base_qty", "Кол-во предметов за сброс (база)", "int", 0, 100000),
         ("progression.reset_formula", "Формула роста стоимости сброса", "str", None, None),
         ("module.level_thresholds", "Пороги уровней модулей (JSON-список)", "json", None, None),
+        ("sidejob.duration_sec", "Подработка: длительность смены, сек", "int", 60, 604800),
+        ("sidejob.kit_min", "Подработка: ремкомплектов от", "int", 0, 100),
+        ("sidejob.kit_max", "Подработка: ремкомплектов до", "int", 0, 100),
+        ("sidejob.quant_min", "Подработка: квантов от", "int", 0, 100000),
+        ("sidejob.quant_max", "Подработка: квантов до", "int", 0, 100000),
     ]),
     "expedition": ("Экспедиции и возвращение", [
         ("expedition.event_cooldown_base_sec", "Пауза между событиями (база), сек", "int", 0, 3600),

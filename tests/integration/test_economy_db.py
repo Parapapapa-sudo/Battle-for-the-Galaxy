@@ -441,7 +441,7 @@ async def test_shop_item_pack_and_inventory_upgrade(session, seeded):
 
     await market.buy_offer(session, character, "pack_supplies")
     _, rows = await characters.list_inventory(session, character.id)
-    assert sum(r.qty for r in rows if r.code == "repair_kit") == 2 + 10
+    assert sum(r.qty for r in rows if r.code == "repair_kit") == 5 + 10  # старт 5 (ТЗ)
     assert sum(r.qty for r in rows if r.code == "nano_bots_large") == 10
 
     await market.buy_offer(session, character, "upgrade_inv_5")  # 35

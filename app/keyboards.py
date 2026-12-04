@@ -215,7 +215,15 @@ async def keyboard_for_character(
             if get_settings().vk_app_id
             else "shop"  # без мини-аппа — текстовая витрина
         )
-        hq_rows: list[list[Any]] = [["quests", shop_btn]]
+        from app import sidejob as sidejob_app
+
+        if sidejob_app.is_active(_char):
+            hq_rows: list[list[Any]] = [
+                ["quests", shop_btn],
+                [("sidejob abort", t("kb_sidejob_abort", lang))],
+            ]
+        else:
+            hq_rows = [["quests", shop_btn], [("sidejob", t("kb_sidejob", lang))]]
         pool = []
         # принятие доступных заданий и переключение отслеживания — прямо кнопками;
         # покупки переехали в мини-апп (раздел «Магазин»)
@@ -279,10 +287,7 @@ async def _repair_rows(
 
     if not await repair.needs_repair(session, character):
         return []
-    return [
-        [("repair kit", t("kb_repair_kit", lang))],
-        [("repair quant", t("kb_repair_quant", lang))],
-    ]
+    return [[("repair kit", t("kb_repair_kit", lang))]]  # за кванты ремонта нет (ТЗ)
 
 
 def _paginate(

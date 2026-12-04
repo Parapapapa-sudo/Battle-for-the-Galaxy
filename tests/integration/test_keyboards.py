@@ -144,6 +144,7 @@ async def test_port_halls_navigation(session, seeded):
     assert kb is not None
     rows = [[b["action"]["label"] for b in row] for row in kb["buttons"]]
     assert rows[0] == ["📜 Задания", "🛒 Магазин"]
+    assert rows[1] == ["💼 Подработать"]  # анти-тупик кнопка (ТЗ)
     # первое задание уже активно и отслеживается — «Принять» показывать нечего
     assert not any("Принять" in label for row in rows for label in row)
     # но цепочка может сама предложить следующее задание: кнопка видна сразу,
@@ -165,7 +166,7 @@ async def test_port_halls_navigation(session, seeded):
     kb = await keyboard_for_character(session, character.id)
     assert kb is not None
     rows = [[b["action"]["label"] for b in row] for row in kb["buttons"]]
-    assert rows[1] == ["✅ Принять «Среди звёзд»"]
+    assert ["✅ Принять «Среди звёзд»"] in rows  # ряд кнопок заданий (после «Подработать»)
 
     # после просмотра списка поведение прежнее
     character.tutorial_state = {**(character.tutorial_state or {}), "quests_viewed": True}
@@ -173,7 +174,7 @@ async def test_port_halls_navigation(session, seeded):
     kb = await keyboard_for_character(session, character.id)
     assert kb is not None
     rows = [[b["action"]["label"] for b in row] for row in kb["buttons"]]
-    assert rows[1] == ["✅ Принять «Среди звёзд»"]
+    assert ["✅ Принять «Среди звёзд»"] in rows  # ряд кнопок заданий (после «Подработать»)
     # покупки — в мини-аппе: кнопок «Купить» в чате нет, «Магазин» открывает мини-апп
     assert not any(label.startswith("Купить: ") for row in rows for label in row)
     shop_action = kb["buttons"][0][1]["action"]

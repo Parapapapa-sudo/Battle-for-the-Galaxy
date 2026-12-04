@@ -347,6 +347,21 @@ async def cmd_choice(session: AsyncSession, ctx: CommandContext, args: dict[str,
     )
 
 
+async def cmd_sidejob(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
+    """Подработка в Штабе (ТЗ): смена 6ч; «sidejob abort» — прервать без награды."""
+    from app import sidejob
+
+    character = await _load(session, ctx)
+    lang = character.lang
+    rest = str(args.get("rest", "")).strip().lower()
+    if rest in ("abort", "отмена", "прервать"):
+        await sidejob.abort(session, character)
+        return CommandResult(message=t("sidejob_aborted", lang))
+    ends_at = await sidejob.start(session, character)
+    hours = round((ends_at - datetime.now(UTC)).total_seconds() / 3600)
+    return CommandResult(message=t("sidejob_started", lang, hours=hours))
+
+
 async def cmd_pvppeace(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
     character = await _load(session, ctx)
     from app import pvp as pvp_app
@@ -966,25 +981,15 @@ async def cmd_refuel(session: AsyncSession, ctx: CommandContext, args: dict[str,
 
 
 async def cmd_repair(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
-    """Ремонт корабля в порту: ремкомплект (kit) или кванты (quant)."""
+    """Ремонт корабля в порту: только ремкомплект (ТЗ)."""
     from app import repair as repair_app
 
     character = await _load(session, ctx)
     lang = character.lang
-    method = str(args.get("rest", "")).strip().lower()
-    if method in ("ремент", "ремонт", "kit", "комплект", "ремкомплект"):
-        method = "kit"
-    elif method in ("quant", "кванты", "квант"):
-        method = "quant"
-    elif not method:
-        # Без аргумента — сначала ремкомплект (бесплатно), затем кванты.
-        _inv, rows = await characters.list_inventory(session, character.id)
-        method = "kit" if any(r.code == "repair_kit" and r.qty > 0 for r in rows) else "quant"
-    result = await repair_app.repair_ship(session, character, method)
-    key = "repair_ok_kit" if method == "kit" else "repair_ok_quant"
+    result = await repair_app.repair_ship(session, character, "kit")
     return CommandResult(
         message=t(
-            key,
+            "repair_ok_kit",
             lang,
             hull=result["hull"],
             cap=result["max_hull"],
@@ -1173,6 +1178,8 @@ def parse_command(text: str) -> tuple[str, dict[str, Any]]:
     if cmd == "lotbuy":
         tokens = rest.split()
         return cmd, {"lot_id": tokens[0]} if tokens else {}
+    if cmd == "sidejob":
+        return cmd, {"rest": rest.strip()}
     if cmd == "bid":
         tokens = rest.split()
         if len(tokens) >= 2:
@@ -1257,6 +1264,7 @@ CHARACTER_COMMANDS: dict[str, Any] = {
     "bid": cmd_bid,
     "pvppeace": cmd_pvppeace,
     "pvpfight": cmd_pvpfight,
+    "sidejob": cmd_sidejob,
     "lotcancel": cmd_lot_cancel,
     "market": cmd_market,
     "shop": cmd_shop,

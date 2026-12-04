@@ -128,6 +128,10 @@ class Character(Base, TimestampMixin):
     last_refuel_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # подработка в Штабе (ТЗ): до этого момента идёт смена; NULL — свободен
+    side_job_ends_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
 
 class Reputation(Base):

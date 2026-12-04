@@ -636,8 +636,12 @@ async def test_neutral_and_negative_outcomes_give_no_rewards(session, seeded):
     await session.flush()
 
     async def _items() -> dict[str, int]:
+        # суммируем по стекам: полный стек (5/5) при гранте порождает вторую строку
         _, rows = await characters.list_inventory(session, character.id)
-        return {r.code: r.qty for r in rows}
+        out: dict[str, int] = {}
+        for r in rows:
+            out[r.code] = out.get(r.code, 0) + r.qty
+        return out
 
     async def _event(seq: int) -> ExpeditionEvent:
         event = ExpeditionEvent(

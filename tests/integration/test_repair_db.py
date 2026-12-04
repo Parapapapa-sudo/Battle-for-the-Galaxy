@@ -3,7 +3,7 @@ import uuid
 
 import pytest
 
-from app import characters, economy, repair
+from app import characters, repair
 from app.models_game import Character, Ship
 from core.errors import DomainError
 from core.hull import max_hull
@@ -46,42 +46,25 @@ async def test_repair_kit_removes_malfunction_and_restores_max(session, seeded):
 
 
 @requires_db
-async def test_repair_with_quants_clears_all_malfunctions(session, seeded):
-    character = await _character(session, seeded)
-    ship = await session.get(Ship, character.id)
-    assert ship is not None
-    ship.malfunctions = 2
-    ship.current_hull = 30
-    await economy.credit(session, character, economy.QUANT, 5000, reason="test")
-    await session.flush()
-
-    per_hull = 4
-    per_mal = 150
-    missing = max_hull(ship.base_max_hull, ship.malfunctions) - ship.current_hull
-    expected = missing * per_hull + ship.malfunctions * per_mal
-    result = await repair.repair_ship(session, character, "quant")
-    assert result["price"] == expected
-    assert result["malfunctions"] == 0
-    assert result["hull"] == ship.base_max_hull
-    wallet = await economy.get_wallet(session, character.id, economy.QUANT)
-    assert wallet.balance == 5000 - expected
-
-
-@requires_db
 async def test_repair_errors_are_clear(session, seeded):
     character = await _character(session, seeded)
     ship = await session.get(Ship, character.id)
     assert ship is not None
 
     with pytest.raises(DomainError) as exc_info:
-        await repair.repair_ship(session, character, "quant")
+        await repair.repair_ship(session, character, "kit")
     assert exc_info.value.code == "hull_full"
+
+    # ремонт за кванты убран (ТЗ): любой метод кроме kit — понятная ошибка
+    with pytest.raises(DomainError) as exc_info:
+        await repair.repair_ship(session, character, "quant")
+    assert exc_info.value.code == "bad_method"
 
     ship.current_hull = 40
     ship.status = "expedition"
     await session.flush()
     with pytest.raises(DomainError) as exc_info:
-        await repair.repair_ship(session, character, "quant")
+        await repair.repair_ship(session, character, "kit")
     assert exc_info.value.code == "repair_not_port"
 
     ship.status = "dock"
@@ -97,10 +80,6 @@ async def test_repair_errors_are_clear(session, seeded):
     with pytest.raises(DomainError) as exc_info:
         await repair.repair_ship(session, character, "kit")
     assert exc_info.value.code == "no_repair_kit"
-
-    with pytest.raises(DomainError) as exc_info:
-        await repair.repair_ship(session, character, "quant")
-    assert exc_info.value.code == "insufficient_funds"
 
     with pytest.raises(DomainError) as exc_info:
         await repair.repair_ship(session, character, "magic")
@@ -127,7 +106,7 @@ async def test_repair_keyboard_buttons_only_when_damaged(session, seeded):
     kb = await keyboard_for_character(session, character.id)
     assert kb is not None
     labels = [b["action"]["label"] for row in kb["buttons"] for b in row]
-    assert "🔧 Ремкомплект" in labels and "🪙 Ремонт за кванты" in labels
+    assert "🔧 Ремкомплект" in labels and "🪙 Ремонт за кванты" not in labels  # за кванты нет (ТЗ)
 
 
 @requires_db

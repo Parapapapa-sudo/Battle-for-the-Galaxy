@@ -85,7 +85,7 @@ async def test_create_character_full_kit(session, seeded):
             )
         )
     ).all()
-    assert sum(r.qty for r in rows) == 15
+    assert sum(r.qty for r in rows) == 18  # 10 лома + 5 ремкомплектов (ТЗ) + 3 нано-бота
 
     verdict = await session.scalar(
         sa.select(ModerationName.verdict).where(ModerationName.character_id == character.id)

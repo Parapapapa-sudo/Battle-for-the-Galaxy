@@ -896,7 +896,7 @@ _START_SHIP_STATS = {"max_hull": 100, "fuel_capacity": 100, "attack": 5, "defens
 
 _START_ITEMS = [
     {"code": "scrap_metal", "qty": 10},
-    {"code": "repair_kit", "qty": 2},
+    {"code": "repair_kit", "qty": 5},
     {"code": "nano_patch", "qty": 3},
 ]
 

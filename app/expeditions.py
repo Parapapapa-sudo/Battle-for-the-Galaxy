@@ -171,6 +171,12 @@ async def _table_entries(
 async def launch_expedition(session: AsyncSession, character: Character) -> Expedition:
     if await get_ongoing_expedition(session, character.id) is not None:
         raise DomainError("expedition_ongoing", "Экспедиция уже идёт.")
+    from app import sidejob as sidejob_app
+
+    if sidejob_app.is_active(character):
+        raise DomainError(
+            "sidejob_active", "Вы на подработке — дождитесь конца смены или прервите её."
+        )
     ship = await get_ship(session, character.id)
     if ship.status != "dock":
         raise DomainError(

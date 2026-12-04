@@ -238,7 +238,7 @@ async def test_craft_completion_grants_result_via_timer(session, seeded, bus):
     assert job.status == "done"
     _, items = await characters.list_inventory(session, character.id)
     kits = sum(r.qty for r in items if r.code == "repair_kit")
-    assert kits == 2 + 1  # стартовые 2 + скрафченный
+    assert kits == 5 + 1  # стартовые 5 (ТЗ) + скрафченный
 
     texts = [m.text for m in (await session.scalars(sa.select(Outbox))).all()]
     assert any("Крафт завершён" in t for t in texts)
@@ -305,7 +305,7 @@ async def test_craft_luck_crit_doubles_timed_result(session, seeded, bus):
     await session.refresh(job)
     assert job.status == "done"
     _, items = await characters.list_inventory(session, character.id)
-    assert sum(r.qty for r in items if r.code == "repair_kit") == 2 + 2  # старт 2 + крит ×2
+    assert sum(r.qty for r in items if r.code == "repair_kit") == 5 + 2  # старт 5 + крит ×2
 
 
 async def test_craft_result_goes_to_waiting_when_full(session, seeded, bus):
