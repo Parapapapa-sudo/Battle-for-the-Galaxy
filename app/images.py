@@ -21,7 +21,7 @@ CACHE_KEY = "images.cache"
 # Иконки предметов/товаров: assets/icons/<группа>/<код>.<ext> — кладутся вручную.
 # Группы: items (предметы по коду item_templates), shop (предложения магазина).
 ICONS_DIR = Path("assets/icons")
-ICON_EXTENSIONS = (".png", ".jpg", ".webp")
+ICON_EXTENSIONS = (".png", ".jpg", ".webp", ".svg")
 
 
 def icon_url(group: str, code: str, base_dir: Path | None = None) -> str | None:
