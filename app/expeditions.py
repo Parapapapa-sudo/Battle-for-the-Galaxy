@@ -760,10 +760,12 @@ async def _apply_outcome(
         )
         enemy_name = str(battle.enemy_snapshot.get("name", "соперник"))
         effects.append(t("battle_join", character.lang, name=enemy_name))
+        intro_delay = float(await stores.get_param(session, "messages.status_delay_sec", 2))
         await stores.add_outbox(
             session,
             character_id=character.id,
             text=await describe_battle_intro(session, battle, character.lang),
+            delay_sec=intro_delay,
         )
         event.status = "resolved"
         event.resolution = {
@@ -808,11 +810,14 @@ async def _apply_outcome(
 
         enemy_name = str(battle.enemy_snapshot.get("name", "?"))
         effects.append(t("battle_join", character.lang, name=enemy_name))
-        # вступительная карточка: HP + характеристики значками, один раз (ТЗ)
+        # вступительная карточка — с задержкой, иначе outbox обгоняет прямой
+        # ответ «Вы вступили в бой» (ТЗ: сначала кто противник, потом статы)
+        intro_delay = float(await stores.get_param(session, "messages.status_delay_sec", 2))
         await stores.add_outbox(
             session,
             character_id=character.id,
             text=await describe_battle_intro(session, battle, character.lang),
+            delay_sec=intro_delay,
         )
         event.status = "resolved"
         event.resolution = {
@@ -1397,8 +1402,10 @@ async def patch_complete(session: AsyncSession, payload: dict[str, Any]) -> None
         session, character_id=expedition.character_id, text=text, payload=outbox_payload
     )
     if intro_text:
+        intro_delay = float(await stores.get_param(session, "messages.status_delay_sec", 2))
         await stores.add_outbox(
-            session, character_id=expedition.character_id, text=intro_text
+            session, character_id=expedition.character_id, text=intro_text,
+            delay_sec=intro_delay,
         )
     await session.flush()
 
