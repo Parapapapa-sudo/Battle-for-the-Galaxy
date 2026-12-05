@@ -3,6 +3,7 @@ import random
 import uuid
 
 import pytest
+import sqlalchemy as sa
 
 from app import battles, characters, expeditions, modules
 from app.models_game import Character, Ship
@@ -181,3 +182,34 @@ async def test_unknown_ability_command_rejected(session, seeded):
     with pytest.raises(DomainError) as exc_info:
         await battles.player_ability(session, character, "shot", rng=random.Random(1))
     assert exc_info.value.code == "no_ability"
+
+
+@requires_db
+async def test_module_progress_fields_for_ui(session, seeded):
+    """Прокачка (ТЗ): прогресс до следующего уровня и пул — для интерфейса."""
+    character = await _character(session, seeded)
+    character.xp_pool = 200
+    # фиксируем пороги уровней для детерминизма
+    await session.execute(
+        sa.text(
+            "UPDATE config_params SET value='[0, 50, 150]'::jsonb "
+            "WHERE key='module.level_thresholds'"
+        )
+    )
+    await session.flush()
+    await modules.grant_module(session, character, "fortuna_nav")
+    await modules.train_module(session, character, "fortuna_nav", 50)
+
+    mods = await modules.list_modules(session, character)
+    fort = next(m for m in mods if m["code"] == "fortuna_nav")
+    assert fort["level"] == 2 and fort["max_level"] == 3
+    assert fort["next_level_xp"] == 150  # следующий порог из module.level_thresholds
+    assert fort["xp_invested"] == 50
+    assert character.xp_pool == 150
+
+    # до максимума: следующий порог исчезает
+    await modules.train_module(session, character, "fortuna_nav", 100)
+    mods = await modules.list_modules(session, character)
+    fort = next(m for m in mods if m["code"] == "fortuna_nav")
+    assert fort["level"] == 3 and fort["next_level_xp"] is None
+    assert character.xp_pool == 50

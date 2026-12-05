@@ -190,7 +190,6 @@ async def item_detail(code: str, character: Character = Depends(current_characte
         if mod is not None:
             if mod["installed"]:
                 actions.append({"cmd": f"uninstall {code}", "label": "Снять с корабля"})
-                actions.append({"cmd": f"train {code} 10", "label": "Прокачать (+10 опыта)"})
             elif owned > 0:
                 actions.append({"cmd": f"install {code}", "label": "Установить на корабль"})
         from app import market
@@ -218,7 +217,14 @@ async def item_detail(code: str, character: Character = Depends(current_characte
             "owned": owned,
             "market": market_block,
             "module": (
-                {"installed": mod["installed"], "level": mod["level"], "xp": mod["xp"]}
+                {
+                    "installed": mod["installed"],
+                    "level": mod["level"],
+                    "max_level": mod["max_level"],
+                    "next_level_xp": mod["next_level_xp"],
+                    "xp": mod["xp_invested"],
+                    "xp_pool": character.xp_pool,
+                }
                 if mod
                 else None
             ),
@@ -247,6 +253,7 @@ async def equipment(character: Character = Depends(current_character)) -> dict[s
 
         active_slots_total = int(await stores.get_param(session, "modules.active_slots", 2))
         return {
+            "xp_pool": character.xp_pool,
             "passive_modules": [m for m in installed if m["kind"] != "ability"],
             "passive_slots_total": passive_slots_total,
             "active_modules": [m for m in installed if m["kind"] == "ability"],

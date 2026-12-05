@@ -80,12 +80,16 @@ async def list_modules(session: AsyncSession, character: Character) -> list[dict
     for instance, template in await _instances(session, character.id):
         level = module_level(instance.xp_invested, thresholds)
         attack_bonus = _skill_attack_bonus(template, level)
+        # следующий порог уровня (None — максимум достигнут)
+        next_level_xp = thresholds[level] if level < len(thresholds) else None
         result.append(
             {
                 "code": template.code,
                 "name": template.name,
                 "kind": template.kind,
                 "level": level,
+                "max_level": len(thresholds),
+                "next_level_xp": next_level_xp,
                 "xp_invested": instance.xp_invested,
                 "installed": instance.installed_slot is not None,
                 "slot": instance.installed_slot,

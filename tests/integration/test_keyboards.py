@@ -245,6 +245,10 @@ async def test_expedition_menu_and_battle_keyboard(session, seeded):
     # завершаем ремонт напрямую — снова полное меню
     expedition.patch_eta = datetime.now(UTC) - timedelta(seconds=1)
     await session.flush()
+    await session.execute(
+        sa.text("UPDATE config_params SET value='0' WHERE key='patch.ambush_chance_pct'")
+    )
+    await session.flush()
     await expeditions.patch_complete(session, {"expedition_id": str(expedition.id)})
     kb = await keyboard_for_character(session, character.id)
     assert kb is not None

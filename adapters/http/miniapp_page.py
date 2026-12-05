@@ -344,6 +344,7 @@ async function viewEquipment() {
   const passiveFree = Math.max(0, (eq.passive_slots_total || 0) - eq.passive_modules.length);
   const activeFree = Math.max(0, (eq.active_slots_total || 0) - eq.active_modules.length);
   return await walletBar()
+    + card("✨ Опыт для прокачки", `<div class="note">Пул: <b>${eq.xp_pool}</b> ✨ — тапните модуль, чтобы вложить опыт в его уровень.</div>`)
     + card("🔩 Пассивные модули",
       `<div class="grid">${eq.passive_modules.map(m => cell(m, "passive")).join("")}${free("passive", passiveFree)}</div>`)
     + card("⚡ Активные модули",
@@ -407,9 +408,9 @@ async function openItem(code) {
     <div class="desc">${it.description || ""}</div>
     <div class="chips">${chips}</div>
     ${row("У вас", it.owned + " шт.")}
-    ${it.module ? row("Уровень модуля", it.module.level + " (" + it.module.xp + " опыта)") : ""}
     ${it.module ? row("Состояние", it.module.installed ? "установлен" : "в инвентаре") : ""}
   </div>`;
+  if (it.module) html += trainCard(it.code, it.module);
   html += marketCard(it);
   if (it.actions.length) {
     html += card("Действия", it.actions.map(a =>
@@ -478,6 +479,35 @@ async function marketSell(code) {
   try {
     await api("/api/market/sell", { method: "POST", body: JSON.stringify({ item_code: code, qty, unit_price }) });
     TOAST = `Лот выставлен: ${qty} шт. × ${unit_price} 🪙`;
+  } catch (e) { TOAST = "Ошибка: " + e.message; }
+  ME = null;
+  await openItem(code);
+}
+
+// --- Прокачка модулей опытом (ТЗ) -------------------------------------------------
+function trainCard(code, m) {
+  let progress;
+  if (m.next_level_xp === null) {
+    progress = `<div class="note">Максимальный уровень достигнут.</div>`;
+  } else {
+    const pct = Math.min(100, Math.round(100 * m.xp / m.next_level_xp));
+    progress = `<div class="note">Уровень ${m.level}/${m.max_level} · опыт: ${m.xp}/${m.next_level_xp} до следующего</div>
+      <div style="background:#1c2740;border-radius:6px;height:10px;margin:6px 0">
+        <div style="background:#5f8bff;height:10px;border-radius:6px;width:${pct}%"></div></div>`;
+  }
+  const btns = [10, 50, 100].map(v =>
+    `<button class="btn ghost" onclick="trainMod('${code}', ${v})">+${v}</button>`).join("") +
+    `<button class="btn ghost" onclick="trainMod('${code}', ${m.xp_pool})">Всё (${m.xp_pool})</button>`;
+  return card("✨ Прокачка модуля",
+    `<div class="note">Пул опыта: <b>${m.xp_pool}</b> ✨ (опыт добывается в боях)</div>` + progress +
+    (m.xp_pool > 0 && m.next_level_xp !== null
+      ? `<div class="formrow">${btns}</div>` : ""));
+}
+async function trainMod(code, xp) {
+  if (!xp || xp <= 0) { TOAST = "Пул опыта пуст"; render(); return; }
+  try {
+    const r = await api("/api/action", { method: "POST", body: JSON.stringify({ cmd: `train ${code} ${xp}` }) });
+    TOAST = r.message;
   } catch (e) { TOAST = "Ошибка: " + e.message; }
   ME = null;
   await openItem(code);

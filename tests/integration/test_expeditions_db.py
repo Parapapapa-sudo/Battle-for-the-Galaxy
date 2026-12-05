@@ -506,6 +506,10 @@ async def test_go_blocked_when_hull_too_low(session, seeded):
         .values(fires_at=expedition.patch_eta)
     )
     await session.flush()
+    await session.execute(
+        sa.text("UPDATE config_params SET value='0' WHERE key='patch.ambush_chance_pct'")
+    )
+    await session.flush()
     await expeditions.patch_complete(session, {"expedition_id": str(expedition.id)})
     await session.refresh(ship)
     assert ship.current_hull == 100
