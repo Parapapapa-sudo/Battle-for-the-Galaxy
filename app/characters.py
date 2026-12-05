@@ -405,6 +405,14 @@ async def flush_waiting(session: AsyncSession, character: Character) -> int:
     return moved
 
 
+async def item_name(session: AsyncSession, code: str) -> str:
+    """Название предмета для сообщений игроку (ТЗ: коды не показываем)."""
+    name = await session.scalar(
+        sa.select(ItemTemplate.name).where(ItemTemplate.code == code)
+    )
+    return str(name) if name else code
+
+
 async def list_inventory(
     session: AsyncSession, character_id: uuid.UUID, kind: str = "ship"
 ) -> tuple[Inventory, list[InventoryRow]]:

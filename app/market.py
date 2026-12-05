@@ -249,7 +249,8 @@ async def buy_lot_fixed(
     await stores.add_outbox(
         session,
         character_id=lot.seller_id,
-        text=f"Лот «{lot.item_code}» выкуплен целиком за {total} Квантов.",
+        text=f"Лот «{await characters.item_name(session, lot.item_code)}» "
+             f"выкуплен целиком за {total} Квантов.",
     )
     await session.flush()
     return {"bought": lot.qty, "spent": total}
@@ -299,7 +300,8 @@ async def market_buy(
         await stores.add_outbox(
             session,
             character_id=lot.seller_id,
-            text=f"Маркет: продано {take}× «{item_code}» за {cost} Квантов.",
+            text=f"Маркет: продано {take}× "
+                 f"«{await characters.item_name(session, item_code)}» за {cost} Квантов.",
         )
     if bought == 0:
         raise DomainError("no_offers", "Нет доступных лотов по этому предмету.")
@@ -477,7 +479,10 @@ async def _return_lot_items(session: AsyncSession, lot: AuctionLot) -> None:
     )
     lot.status = "expired" if lot.status == "cancelled_pending_return" else lot.status
     await stores.add_outbox(
-        session, character_id=seller.id, text=f"Предмет «{lot.item_code}» ×{lot.qty} возвращён."
+        session,
+        character_id=seller.id,
+        text=f"Предмет «{await characters.item_name(session, lot.item_code)}» "
+             f"×{lot.qty} возвращён.",
     )
 
 

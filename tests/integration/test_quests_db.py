@@ -114,7 +114,7 @@ async def test_tutorial_chain_progression(session, seeded, bus):
                     for c in choices
                     if not any(
                         k in (c.get("outcome") or {})
-                        for k in ("battle", "wait", "search", "pvp_battle", "pvp_peace")
+                        for k in ("battle", "wait", "search", "dodge", "pvp_battle", "pvp_peace")
                     )
                 ),
                 choices[0],
@@ -168,7 +168,7 @@ async def test_tutorial_chain_progression(session, seeded, bus):
                     for c in event.snapshot["script"]["choices"]
                     if not any(
                         k in (c.get("outcome") or {})
-                        for k in ("battle", "wait", "search", "pvp_battle", "pvp_peace")
+                        for k in ("battle", "wait", "search", "dodge", "pvp_battle", "pvp_peace")
                     )
                 ),
                 event.snapshot["script"]["choices"][-1],
@@ -253,7 +253,7 @@ async def test_quest_tracking_sends_progress_to_chat(session, seeded):
                 for c in event.snapshot["script"]["choices"]
                 if not any(
                     k in (c.get("outcome") or {})
-                    for k in ("battle", "wait", "search", "pvp_battle", "pvp_peace")
+                    for k in ("battle", "wait", "search", "dodge", "pvp_battle", "pvp_peace")
                 )
             ),
             event.snapshot["script"]["choices"][-1],

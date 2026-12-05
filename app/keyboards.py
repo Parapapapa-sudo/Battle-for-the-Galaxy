@@ -176,6 +176,12 @@ async def keyboard_for_character(
                     [[("waitabort", t("kb_wait_abort", lang))], [("app:inv", t("kb_inv", lang))]],
                     lang,
                 )
+            if isinstance(resolution.get("dodge"), dict):
+                # «Уклонение»: кнопка реакции (ТЗ)
+                return vk_keyboard(
+                    [[("dodge", t("kb_dodge_wave", lang))], [("app:inv", t("kb_inv", lang))]],
+                    lang,
+                )
             search = resolution.get("search")
             if isinstance(search, dict):
                 # «Поиск на планете»: кнопки по фазе (ТЗ)

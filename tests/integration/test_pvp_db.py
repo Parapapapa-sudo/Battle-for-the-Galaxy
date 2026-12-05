@@ -140,7 +140,7 @@ async def test_intercept_event_flow(session, seeded):
         sa.text(
             "UPDATE config_params SET value='0' WHERE key IN "
             "('expedition.faction_quest_chance_pct','expedition.trader_chance_pct',"
-            "'expedition.fuel_cache_low_pct','expedition.fuel_cache_critical_pct')"
+            "'expedition.fuel_cache_low_pct','expedition.fuel_cache_critical_pct','neutral.dispute_chance_pct','neutral.help_chance_pct','neutral.relic_chance_pct')"
         )
     )
     expedition = await expeditions.launch_expedition(session, attacker)
@@ -187,7 +187,7 @@ async def test_peace_flow_accept(session, seeded):
         sa.text(
             "UPDATE config_params SET value='0' WHERE key IN "
             "('expedition.faction_quest_chance_pct','expedition.trader_chance_pct',"
-            "'expedition.fuel_cache_low_pct','expedition.fuel_cache_critical_pct')"
+            "'expedition.fuel_cache_low_pct','expedition.fuel_cache_critical_pct','neutral.dispute_chance_pct','neutral.help_chance_pct','neutral.relic_chance_pct')"
         )
     )
     expedition = await expeditions.launch_expedition(session, attacker)

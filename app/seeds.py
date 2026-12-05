@@ -138,6 +138,10 @@ ITEMS: list[dict[str, Any]] = [
     dict(code="microchips", name="Микросхемы", category="component", rarity="common",
          description="Базовый компонент для создания оборудования и электроники.",
          stack_limit=50, losable_on_defeat=True),
+    dict(code="relic_shard", name="Часть древней реликвии", category="special", rarity="rare",
+         description="Осколки загадочной формы. Неизвестно, представляют ли они какую-то "
+                     "ценность. Возможно, стоит спросить о них у торговцев нейтральных фракций?",
+         stack_limit=20, losable_on_defeat=False, drop_weight=4, battle_drop_weight=3),
     dict(code="quantum_processor", name="Квантовый процессор", category="component", rarity="rare",
          description="Редкий компонент для сложных корабельных модулей.",
          stack_limit=20, losable_on_defeat=True),
@@ -1197,6 +1201,38 @@ EVENTS += [
     )
     for faction, (name, description) in _PATROL_META.items()
 ]
+
+# «Астероидный рой» (ТЗ): волны с окном реакции
+EVENTS.append(
+    dict(
+        code="asteroid_swarm",
+        name="Астероидный рой",
+        description="Плотный рой астероидов пересекает курс. Пройти полем — быстрее, "
+                    "но придётся уклоняться!",
+        kind="interactive",
+        fuel_cost=2,
+        danger_min=4,
+        danger_max=7,
+        weight=4,
+        script={
+            "choices": [
+                {
+                    "key": "1",
+                    "text": "Пройти полем",
+                    "outcome": {
+                        "message": "Вы входите в рой.",
+                        "dodge": {"waves": 3},
+                    },
+                },
+                {
+                    "key": "2",
+                    "text": "Обогнуть стороной",
+                    "outcome": {"message": "Дольше, зато целее. Вы обошли рой."},
+                },
+            ]
+        },
+    )
+)
 
 # Долгоживущие события (ТЗ): «Ожидание» и «Поиск на планете»
 EVENTS += [

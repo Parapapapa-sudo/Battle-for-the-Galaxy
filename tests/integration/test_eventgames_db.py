@@ -36,7 +36,7 @@ async def _forced_event(session, character, code: str) -> ExpeditionEvent:
     await session.execute(
         sa.text(
             "UPDATE config_params SET value='0' WHERE key IN "
-            "('pvp.chance_pct','expedition.faction_quest_chance_pct',"
+            "('pvp.chance_pct','neutral.dispute_chance_pct','neutral.help_chance_pct','neutral.relic_chance_pct','expedition.faction_quest_chance_pct',"
             "'expedition.trader_chance_pct','expedition.fuel_cache_low_pct',"
             "'expedition.fuel_cache_critical_pct')"
         )

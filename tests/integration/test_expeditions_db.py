@@ -146,7 +146,7 @@ async def test_interactive_event_choice_applies_grants(session, seeded):
             first = event.snapshot["script"]["choices"][0]
             if not any(
                 k in (first.get("outcome") or {})
-                for k in ("battle", "wait", "search", "pvp_battle", "pvp_peace", "evade")
+                for k in ("battle", "wait", "search", "dodge", "pvp_battle", "pvp_peace", "evade")
             ):
                 break
             await _skip_event(session, character, event)
@@ -464,7 +464,7 @@ async def test_status_message_after_event_completion(session, seeded):
     await session.execute(
         sa.text(
             "UPDATE config_params SET value='0' WHERE key IN "
-            "('pvp.chance_pct','expedition.faction_quest_chance_pct',"
+            "('pvp.chance_pct','neutral.dispute_chance_pct','neutral.help_chance_pct','neutral.relic_chance_pct','expedition.faction_quest_chance_pct',"
             "'expedition.trader_chance_pct','expedition.fuel_cache_low_pct',"
             "'expedition.fuel_cache_critical_pct')"
         )
@@ -888,7 +888,7 @@ async def test_resource_vein_event_replaces_automatic(session, seeded):
     await session.execute(
         sa.text(
             "UPDATE config_params SET value='0' WHERE key IN "
-            "('pvp.chance_pct','expedition.faction_quest_chance_pct',"
+            "('pvp.chance_pct','neutral.dispute_chance_pct','neutral.help_chance_pct','neutral.relic_chance_pct','expedition.faction_quest_chance_pct',"
             "'expedition.trader_chance_pct','expedition.fuel_cache_low_pct',"
             "'expedition.fuel_cache_critical_pct')"
         )

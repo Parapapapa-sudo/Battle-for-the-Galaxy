@@ -383,6 +383,25 @@ async def arrive_event(
         if intercepted is not None:
             return
 
+    # нейтральные события (ТЗ): спор / просьба о помощи / скупщик реликвий
+    from app import neutral_events
+
+    nd_dispute = int(await stores.get_param(session, "neutral.dispute_chance_pct", 2))
+    if nd_dispute and rng.random() * 100 < nd_dispute:
+        offered = await neutral_events.offer_dispute(session, character, expedition, rng)
+        if offered is not None:
+            return
+    nd_help = int(await stores.get_param(session, "neutral.help_chance_pct", 2))
+    if nd_help and rng.random() * 100 < nd_help:
+        offered = await neutral_events.offer_help(session, character, expedition, rng)
+        if offered is not None:
+            return
+    nd_relic = int(await stores.get_param(session, "neutral.relic_chance_pct", 3))
+    if nd_relic and rng.random() * 100 < nd_relic:
+        offered = await neutral_events.offer_relic_trader(session, character, expedition, rng)
+        if offered is not None:
+            return
+
     # жилы ресурсов (ТЗ): заменяют только автоматические события; шанс =
     # drop_weight предмета; интерактивные события и тайник не трогаем
     if code != "fuel_cache" and template.kind == "automatic":
@@ -696,6 +715,60 @@ async def _apply_outcome(
     battle_spec = outcome.get("battle")
     pvp_spec = outcome.get("pvp_battle")
     peace_spec = outcome.get("pvp_peace")
+    # нейтральные фракции (ТЗ): спор/помощь/скупщик реликвий — источники репутации
+    dispute = outcome.get("dispute")
+    if isinstance(dispute, dict) and dispute.get("support"):
+        from app import reputation as reputation_app
+
+        rep = int(await stores.get_param(session, "neutral.dispute_rep", 250))
+        effects.extend(
+            await reputation_app.apply_deltas(
+                session, character, {str(dispute["support"]): rep}, character.lang
+            )
+        )
+    help_spec = outcome.get("help")
+    if isinstance(help_spec, dict):
+        from app import economy
+        from app import reputation as reputation_app
+
+        item_code, qty = str(help_spec["item"]), int(help_spec["qty"])
+        removed = await characters.remove_items(session, character, code=item_code, qty=qty)
+        if removed < qty:
+            raise DomainError(
+                "no_item",
+                f"Не хватает «{await characters.item_name(session, item_code)}» "
+                f"(нужно {qty}).",
+            )
+        q_min, q_max = (int(v) for v in help_spec.get("quant", [50, 150]))
+        quants = rng.randint(min(q_min, q_max), max(q_min, q_max))
+        await economy.credit(session, character, economy.QUANT, quants, reason="neutral_help")
+        effects.append(f"— 🪙 +{quants} квантов за детали")
+        effects.extend(
+            await reputation_app.apply_deltas(
+                session, character, {str(help_spec["faction"]): int(help_spec["rep"])},
+                character.lang,
+            )
+        )
+    relic_sale = outcome.get("relic_sale")
+    if isinstance(relic_sale, dict):
+        from app import economy
+        from app import reputation as reputation_app
+
+        _, inv_rows = await characters.list_inventory(session, character.id)
+        shards = sum(r.qty for r in inv_rows if r.code == "relic_shard")
+        if shards <= 0:
+            raise DomainError("no_item", "У вас нет частей древней реликвии.")
+        price = int(relic_sale["price"])
+        await characters.remove_items(session, character, code="relic_shard", qty=shards)
+        total = price * shards
+        await economy.credit(session, character, economy.QUANT, total, reason="relic_sale")
+        effects.append(f"— 🪙 +{total} квантов за {shards} осколков ({price}/шт.)")
+        rep = int(await stores.get_param(session, "neutral.relic_rep", 150))
+        effects.extend(
+            await reputation_app.apply_deltas(
+                session, character, {str(relic_sale["faction"]): rep}, character.lang
+            )
+        )
     wait_spec = outcome.get("wait")
     if isinstance(wait_spec, dict):
         # «Ожидание» (ТЗ): событие остаётся открытым до таймера; прерывание без награды
@@ -707,6 +780,16 @@ async def _apply_outcome(
             f"⏳ Вы заняты: ожидание {duration // 60} мин. "
             "Прервать можно кнопкой ниже — но тогда награда сгорит."
         )
+        await session.flush()
+        return effects
+    dodge_spec = outcome.get("dodge")
+    if isinstance(dodge_spec, dict):
+        # «Уклонение от астероидов» (ТЗ): волны с окном реакции
+        from app import eventgames
+
+        await eventgames.start_dodge(session, character, expedition, event, dodge_spec)
+        waves = int(dodge_spec.get("waves", 3))
+        effects.append(f"☄️ Астероидный рой! Волн: {waves}. Уклоняйтесь кнопкой вовремя!")
         await session.flush()
         return effects
     search_spec = outcome.get("search")
@@ -916,13 +999,19 @@ async def _roll_expedition_drop(
     потерей остатка (правило ТЗ). Боевые события сюда не попадают: у врагов
     свои таблицы добычи.
     """
-    # редкие/эпические ресурсы молча не падают — они приходят событиями-жилами (ТЗ)
+    # редкие/эпические РЕСУРСЫ молча не падают — приходят жилами (ТЗ);
+    # прочие предметы (special/компоненты) падают независимо от редкости
     templates = (
         await session.scalars(
             sa.select(ItemTemplate)
             .where(
                 ItemTemplate.drop_weight > 0,
-                ItemTemplate.rarity.notin_(["rare", "epic"]),
+                sa.not_(
+                    sa.and_(
+                        ItemTemplate.category == "resource",
+                        ItemTemplate.rarity.in_(["rare", "epic"]),
+                    )
+                ),
             )
             .order_by(ItemTemplate.code)
         )
@@ -990,7 +1079,9 @@ async def _apply_defeat(
         if lost > 0:
             removed = await characters.remove_items(session, character, code=code, qty=lost)
             if removed > 0:
-                lost_lines.append(f"потеряно {removed}× {code}")
+                lost_lines.append(
+                    f"потеряно {removed}× {await characters.item_name(session, code)}"
+                )
 
     await _start_return(session, character, expedition, reason="defeat", extra=lost_lines)
 
@@ -1014,7 +1105,11 @@ async def resolve_choice(
         raise DomainError(
             "peace_pending", "Ожидание ответа соперника на предложение мира…"
         )
-    if resolution.get("wait_pending") or resolution.get("search"):
+    if (
+        resolution.get("wait_pending")
+        or resolution.get("search")
+        or resolution.get("dodge")
+    ):
         raise DomainError(
             "event_busy", "Действие уже идёт — дождитесь результата или прервите его."
         )
@@ -1438,6 +1533,11 @@ def describe_event(
     elif resolution.get("wait_pending"):
         ends_at = str((resolution["wait_pending"] or {}).get("ends_at", ""))
         blocks.append(f"⏳ Идёт ожидание (до {ends_at[:16].replace('T', ' ')} UTC)…")
+    elif resolution.get("dodge"):
+        state = resolution["dodge"] or {}
+        blocks.append(
+            f"☄️ Уклоняйтесь! Волн осталось: {int(state.get('waves_left', 0))}"
+        )
     elif resolution.get("search"):
         state = resolution["search"] or {}
         phase = str(state.get("phase", "idle"))

@@ -361,7 +361,7 @@ async def test_cancel_craft_partial_return_and_timer_cancelled(session, seeded, 
     text = await crafting.cancel_craft(session, character, 1)
     await session.refresh(job)
     assert job.status == "cancelled"
-    assert "2× scrap_metal" in text  # 50% от 5
+    assert "2× Металлолом" in text  # 50% от 5; игроку — названия, не коды (ТЗ)
 
     _, items = await characters.list_inventory(session, character.id)
     assert sum(r.qty for r in items if r.code == "scrap_metal") == 20 - 5 + 2

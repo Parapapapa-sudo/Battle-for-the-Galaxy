@@ -359,7 +359,9 @@ async def cancel_craft(session: AsyncSession, character: Character, job_index: i
             given = await characters.grant_items(
                 session, character, code=str(mat["code"]), qty=qty, allow_loss=True
             )
-            returned.append(f"{given}× {mat['code']}")
+            returned.append(
+                f"{given}× {await characters.item_name(session, str(mat['code']))}"
+            )
     await session.flush()
     text = f"Заказ «{recipe.name}» отменён."
     if returned:
