@@ -588,6 +588,7 @@ async function viewShop() {
        <div class="note">Баланс: ${shop.eon_balance} 💎</div>`)
     + section("packs", "📦 Наборы предметов")
     + section("upgrades", "⬆️ Улучшения")
+    + shipsSection(shop)
     + `<div class="note">Эоны ↔ Кванты также обмениваются на внутреннем аукционе.</div>`;
 }
 function openOffer(code) {
@@ -615,6 +616,56 @@ function openOffer(code) {
        <div class="rarity" style="color:#9fb4ff">${o.price_eon} 💎</div>
        <div class="desc">${desc}</div></div>`
     + card("Действия", actions);
+}
+function shipsSection(shop) {
+  if (!shop.ships || !shop.ships.length) return "";
+  const cells = shop.ships.map(sh => {
+    const price = sh.price_quant ? sh.price_quant + " 🪙" : sh.price_eon + " 💎";
+    const lock = sh.owned ? " · ваш" : (sh.locked ? " 🔒" : "");
+    return `<div class="slot" style="aspect-ratio:auto;padding:10px 4px;flex-direction:column;gap:4px"
+      onclick="openShip('${sh.code}')">
+      <div style="font-size:26px">${sh.icon ? `<img src="${sh.icon}" style="width:40px;height:40px;object-fit:contain">` : "🚀"}</div>
+      <div style="font-size:11px;text-align:center">${sh.name}${lock}</div>
+      <div style="font-size:11px;color:#9fb4ff">${price}</div></div>`;
+  }).join("");
+  return card("🚀 Корабли фракций",
+    `<div class="grid" style="grid-template-columns:repeat(3,1fr)">${cells}</div>
+     <div class="note">Корабли фракций требуют репутации с фракцией-производителем. 🔒 — репутации не хватает.</div>`);
+}
+function openShip(code) {
+  const sh = (window._shop.ships || []).find(x => x.code === code);
+  if (!sh) return;
+  const st = sh.stats;
+  const stat = (label, v) => v ? row(label, v) : "";
+  const statsHtml = row("Прочность", st.max_hull) + row("Топливо", st.fuel_capacity) +
+    row("Мощь", st.attack) + stat("Точность", st.accuracy) + stat("Уклонение", st.evasion) +
+    stat("Крит", st.crit_chance ? st.crit_chance + "%" : 0) + row("Слотов модулей", st.module_slots);
+  const price = sh.price_quant ? sh.price_quant + " 🪙" : sh.price_eon + " 💎";
+  let actions;
+  if (sh.owned) {
+    actions = `<div class="note">Этот корабль у вас.</div>`;
+  } else if (sh.locked) {
+    actions = `<div class="note">🔒 Нужна репутация «${sh.min_reputation_stage}» с фракцией «${sh.faction}»
+      (${sh.min_reputation}), у вас: ${sh.my_reputation}.</div>`;
+  } else {
+    actions = `<button class="btn" onclick="buyShip('${sh.code}')">Купить за ${price}</button>
+      <div class="note">Текущий корабль будет заменён. Модули и их прокачка сохранятся.</div>`;
+  }
+  $c().innerHTML = `<button class="back" onclick="render()">← Назад</button>` + toast()
+    + `<div class="card"><div class="bigicon">${sh.icon ? `<img src="${sh.icon}" style="width:96px;height:96px;object-fit:contain">` : "🚀"}</div>
+       <div class="iname">${sh.name}</div>
+       <div class="rarity" style="color:#9fb4ff">${sh.faction}</div>
+       <div class="desc">${sh.description || ""}</div></div>`
+    + card("Характеристики", statsHtml)
+    + card("Действия", actions);
+}
+async function buyShip(code) {
+  try {
+    const r = await api("/api/shop/buy-ship", { method: "POST", body: JSON.stringify({ code }) });
+    TOAST = r.message;
+  } catch (e) { TOAST = "Ошибка: " + e.message; }
+  ME = null;
+  render();
 }
 function openEonPurchase(prefill) {
   const rate = (window._shop && window._shop.eon_rate) || 1;

@@ -1,0 +1,112 @@
+"""Покупка кораблей (ТЗ): каталог с гейтом репутации, замена корпуса."""
+import uuid
+
+import pytest
+import sqlalchemy as sa
+
+from app import characters, economy, modules, ships
+from app.models_game import Character, Faction, Reputation, Ship, ShipTemplate
+from core.errors import DomainError
+from tests.conftest import requires_db
+
+
+async def _character(session, seeded) -> Character:
+    account, _ = await characters.get_or_create_account(
+        session, platform="console", platform_user_id=f"user-{uuid.uuid4().hex[:12]}"
+    )
+    character = await characters.create_character(
+        session,
+        account_id=account.id,
+        name=f"Тестер{uuid.uuid4().hex[:6]}",
+        faction_code="azimuth",
+    )
+    await session.flush()
+    return character
+
+
+async def _set_rep(session, character, faction_code: str, value: int) -> None:
+    faction = await session.scalar(sa.select(Faction).where(Faction.code == faction_code))
+    row = await session.get(Reputation, (character.id, faction.id))
+    if row is None:
+        session.add(Reputation(character_id=character.id, faction_id=faction.id, value=value))
+    else:
+        row.value = value
+    await session.flush()
+
+
+@requires_db
+async def test_ship_catalog_locks_by_reputation(session, seeded):
+    """Витрина (ТЗ): корабли всех фракций; замок по репутации с фракцией."""
+    character = await _character(session, seeded)
+    catalog = []
+    for template in await ships.purchasable_ships(session):
+        catalog.append(await ships.ship_offer(session, character, template))
+    assert len(catalog) == 8  # по 2 корабля на 4 фракции
+    by_code = {s["code"]: s for s in catalog}
+
+    # своя фракция, стартовая репутация 0 < 5000 — закрыто
+    assert by_code["azimuth_courier"]["locked"] is True
+    assert by_code["azimuth_courier"]["min_reputation"] == 5000
+    # чужая фракция — тоже закрыто, статы и особенности видны
+    dread = by_code["helion_dreadnought"]
+    assert dread["locked"] is True and dread["stats"]["max_hull"] == 220
+    assert "Особенность" in dread["description"]
+
+    # репутация открывает покупку
+    await _set_rep(session, character, "azimuth", 5000)
+    offer = await ships.ship_offer(
+        session, character,
+        await session.scalar(sa.select(ShipTemplate).where(ShipTemplate.code == "azimuth_courier")),
+    )
+    assert offer["locked"] is False
+
+
+@requires_db
+async def test_buy_ship_swaps_hull_keeps_modules(session, seeded):
+    """Покупка (ТЗ): деньги списаны, корпус заменён, модули и опыт сохранены."""
+    character = await _character(session, seeded)
+    await _set_rep(session, character, "helion", 5000)
+    await economy.credit(session, character, economy.QUANT, 6000, reason="test")
+    character.hall = "workshop"
+    character.xp_pool = 50
+    await modules.grant_module(session, character, "fortuna_nav")
+    await modules.train_module(session, character, "fortuna_nav", 30)
+    await session.flush()
+
+    message = await ships.buy_ship(session, character, "helion_frigate")
+    assert "Фрегат Конкордата" in message
+
+    ship = await session.get(Ship, character.id)
+    template = await session.scalar(
+        sa.select(ShipTemplate).where(ShipTemplate.code == "helion_frigate")
+    )
+    assert ship.template_id == template.id
+    assert ship.base_max_hull == 150 and ship.current_hull == 150
+    assert ship.fuel == 100 and ship.malfunctions == 0
+    wallet = await economy.get_wallet(session, character.id, economy.QUANT)
+    assert wallet.balance == 1000  # 6000 − 5000
+
+    # модуль и вложенный опыт на месте
+    mods = await modules.list_modules(session, character)
+    fort = next(m for m in mods if m["code"] == "fortuna_nav")
+    assert fort["xp_invested"] == 30
+
+
+@requires_db
+async def test_buy_ship_errors(session, seeded):
+    character = await _character(session, seeded)
+    # репутации нет
+    with pytest.raises(DomainError) as exc_info:
+        await ships.buy_ship(session, character, "helion_frigate")
+    assert exc_info.value.code == "rep_locked"
+
+    # репутация есть, денег нет
+    await _set_rep(session, character, "helion", 5000)
+    with pytest.raises(DomainError) as exc_info:
+        await ships.buy_ship(session, character, "helion_frigate")
+    assert exc_info.value.code == "insufficient_funds"
+
+    # стартовый корабль не продаётся
+    with pytest.raises(DomainError) as exc_info:
+        await ships.buy_ship(session, character, "azimuth_probe")
+    assert exc_info.value.code == "unknown_ship"

@@ -999,6 +999,10 @@ def _validate_content(
                 "defense": _int("defense", 5, 0, 10000),
             },
             "module_slots": _int("module_slots", 3, 0, 20),
+            "description": str(pick("description", "")).strip(),
+            "price_quant": _int("price_quant", 0, 0, 100000000),
+            "price_eon": _int("price_eon", 0, 0, 1000000),
+            "min_reputation": _int("min_reputation", 0, 0, 10000000),
         }
     else:  # recipe
         result_code = str(pick("result_item_code", "")).strip()

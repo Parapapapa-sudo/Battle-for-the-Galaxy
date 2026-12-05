@@ -135,14 +135,22 @@ async def test_interactive_event_choice_applies_grants(session, seeded):
     character = await _character(session, seeded, fuel=50)
     expedition = await expeditions.launch_expedition(session, character)
 
-    # ищем интерактивное событие, перебирая go/decline
+    # ищем интерактивное событие с ПРОСТЫМ первым выбором (без боя/ожидания/
+    # поиска — они оставляют событие открытым), перебирая go/skip
     event = None
     for _ in range(25):
         event = await _go(session, character, expedition, rng=random.Random(7))
         if event is None:
             pytest.fail("топливо кончилось раньше, чем нашлось интерактивное событие")
         if event.snapshot["kind"] == "interactive":
-            break
+            first = event.snapshot["script"]["choices"][0]
+            if not any(
+                k in (first.get("outcome") or {})
+                for k in ("battle", "wait", "search", "pvp_battle", "pvp_peace", "evade")
+            ):
+                break
+            await _skip_event(session, character, event)
+            continue
         # автоматическое событие уже разрешено — просто идём дальше
     else:
         pytest.fail("интерактивное событие не встретилось")

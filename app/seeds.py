@@ -894,6 +894,49 @@ MODULES: list[dict[str, Any]] = [
 # Стартовые корабли: характеристики — ЗАГЛУШКИ (открытый вопрос баланса ТЗ №3)
 _START_SHIP_STATS = {"max_hull": 100, "fuel_capacity": 100, "attack": 5, "defense": 5}
 
+# Покупные корабли фракций (ТЗ): 2 на фракцию, гейт по репутации
+PURCHASABLE_SHIPS: list[dict[str, Any]] = [
+    dict(code="azimuth_courier", faction="azimuth", name="Курьер Лиги",
+         description="Особенность: увеличенный бак (160) и манёвренность (+10 уклонения) — "
+                     "торговые маршруты Лиги требуют дальности.",
+         stats={"max_hull": 120, "fuel_capacity": 160, "attack": 6, "defense": 5, "evasion": 10},
+         module_slots=4, price_quant=5000, min_reputation=5000),
+    dict(code="azimuth_galleon", faction="azimuth", name="Галеон торговых домов",
+         description="Особенность: огромный бак (200), 5 слотов модулей, +10 уклонения — "
+                     "флагман караванов Вольной Лиги.",
+         stats={"max_hull": 160, "fuel_capacity": 200, "attack": 8, "defense": 6, "evasion": 10},
+         module_slots=5, price_quant=15000, min_reputation=15000),
+    dict(code="helion_frigate", faction="helion", name="Фрегат Конкордата",
+         description="Особенность: усиленная броня (150 прочности) и орудия помощнее (+3 к мощи) — "
+                     "патрульная основа флота Конкордата.",
+         stats={"max_hull": 150, "fuel_capacity": 100, "attack": 8, "defense": 7},
+         module_slots=4, price_quant=5000, min_reputation=5000),
+    dict(code="helion_dreadnought", faction="helion", name="Дредноут Конкордата",
+         description="Особенность: 220 прочности и мощь 10 — плывущая крепость, гордость "
+                     "Астрийского Конкордата.",
+         stats={"max_hull": 220, "fuel_capacity": 110, "attack": 10, "defense": 8},
+         module_slots=5, price_quant=15000, min_reputation=15000),
+    dict(code="cinder_cutter", faction="cinder", name="Катер Предела",
+         description="Особенность: +15 уклонения — быстрый рейдер, собранный из обломков и наглости.",
+         stats={"max_hull": 110, "fuel_capacity": 120, "attack": 7, "defense": 4, "evasion": 15},
+         module_slots=4, price_quant=5000, min_reputation=5000),
+    dict(code="cinder_warlord", faction="cinder", name="Флагман кланов",
+         description="Особенность: мощь 11 и +20 уклонения — гроза торговых путей Пепельного Предела.",
+         stats={"max_hull": 150, "fuel_capacity": 130, "attack": 11, "defense": 5, "evasion": 20},
+         module_slots=5, price_quant=15000, min_reputation=15000),
+    dict(code="lumen_seeker", faction="lumen", name="Искатель Синода",
+         description="Особенность: +15 точности и крит 25% — исследовательский корпус "
+                     "с прицельными системами Синода.",
+         stats={"max_hull": 110, "fuel_capacity": 120, "attack": 6, "defense": 5,
+                "accuracy": 15, "crit_chance": 25},
+         module_slots=4, price_quant=5000, min_reputation=5000),
+    dict(code="lumen_ark", faction="lumen", name="Ковчег Синода",
+         description="Особенность: +20 точности, крит 30%, 5 слотов — вершина технологий Эонов.",
+         stats={"max_hull": 150, "fuel_capacity": 140, "attack": 9, "defense": 6,
+                "accuracy": 20, "crit_chance": 30},
+         module_slots=5, price_quant=15000, min_reputation=15000),
+]
+
 _START_ITEMS = [
     {"code": "scrap_metal", "qty": 10},
     {"code": "repair_kit", "qty": 5},
@@ -1401,6 +1444,35 @@ async def ensure_seeds(session: AsyncSession) -> dict[str, int]:
             )
         )
         created["ships"] += 1
+
+    # --- покупные корабли фракций (ТЗ); чиним faction_id, если миграция
+    # вставила корабли при пустой таблице фракций (truncate в тестах) ---
+    for spec in PURCHASABLE_SHIPS:
+        row = await session.scalar(
+            sa.select(ShipTemplate).where(ShipTemplate.code == spec["code"])
+        )
+        faction_id = faction_rows[spec["faction"]].id
+        if row is None:
+            session.add(
+                ShipTemplate(
+                    code=spec["code"],
+                    faction_id=faction_id,
+                    name=spec["name"],
+                    description=spec["description"],
+                    base_stats=dict(spec["stats"]),
+                    module_slots=spec["module_slots"],
+                    price_quant=spec["price_quant"],
+                    min_reputation=spec["min_reputation"],
+                )
+            )
+            created["ships"] += 1
+        else:
+            if row.faction_id is None:
+                row.faction_id = faction_id
+            if row.price_quant != spec["price_quant"]:
+                row.price_quant = spec["price_quant"]
+            if row.min_reputation != spec["min_reputation"]:
+                row.min_reputation = spec["min_reputation"]
 
     # --- события экспедиций и таблица генерации ---
     event_rows: dict[str, EventTemplate] = {}

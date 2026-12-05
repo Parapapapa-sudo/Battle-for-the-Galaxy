@@ -318,10 +318,19 @@ async def shop(character: Character = Depends(current_character)) -> dict[str, A
                     "payload": o.payload if o.kind == "upgrade" else None,
                 }
             )
+        # корабли фракций (ТЗ): гейт по репутации с фракцией-производителем
+        from app import ships as ships_app
+
+        ships_out = []
+        for template in await ships_app.purchasable_ships(session):
+            offer = await ships_app.ship_offer(session, character, template)
+            offer["icon"] = icon_url("ships", template.code)
+            ships_out.append(offer)
         return {
             "eon_rate": rate,
             "eon_balance": wallet.balance,
             "offers": out,
+            "ships": ships_out,
         }
 
 
@@ -366,6 +375,25 @@ async def exchange_swap(
         except DomainError as exc:
             raise HTTPException(status_code=400, detail=exc.message) from exc
         return result
+
+
+@router.post("/shop/buy-ship")
+async def shop_buy_ship(
+    body: dict[str, Any], character: Character = Depends(current_character)
+) -> dict[str, Any]:
+    """Покупка корабля: {"code": str} — гейт репутации, замена корпуса (ТЗ)."""
+    from app import ships as ships_app
+    from core.errors import DomainError
+
+    code = str(body.get("code", "")).strip()
+    async with session_factory() as session, transactional(session):
+        character = await session.get(Character, character.id)  # type: ignore[assignment]
+        assert character is not None
+        try:
+            message = await ships_app.buy_ship(session, character, code)
+        except DomainError as exc:
+            raise HTTPException(status_code=400, detail=exc.message) from exc
+        return {"message": message}
 
 
 @router.post("/market/buy-lot")

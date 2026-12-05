@@ -827,6 +827,10 @@ const CONTENT_FIELDS = {
     { key: "attack", label: "Атака", type: "number", min: 0, max: 10000 },
     { key: "defense", label: "Защита", type: "number", min: 0, max: 10000 },
     { key: "module_slots", label: "Слотов под модули", type: "number", min: 0, max: 20 },
+    { key: "description", label: "Особенности (описание)", type: "text" },
+    { key: "price_quant", label: "Цена, квантов (0 — не продаётся)", type: "number", min: 0, max: 100000000 },
+    { key: "price_eon", label: "Цена, Эонов", type: "number", min: 0, max: 1000000 },
+    { key: "min_reputation", label: "Мин. репутация с фракцией", type: "number", min: 0, max: 10000000 },
   ],
 };
 const CONTENT_DEFAULTS = {
@@ -834,7 +838,8 @@ const CONTENT_DEFAULTS = {
     script: { variants: [{ chance: 1, message: "..." }] }, conditions: {} },
   quest: { kind: "tutorial", chain_order: 0, objectives: [{ type: "expedition_start", count: 1 }], rewards: { quant: 100 }, status: "published" },
   recipe: { result_qty: 1, materials: [{ code: "scrap_metal", qty: 1 }], duration_sec: 60, cancel_return_pct: 50, requirements: {}, status: "published" },
-  ship: { faction: "", max_hull: 100, fuel_capacity: 50, attack: 5, defense: 5, module_slots: 3 },
+  ship: { faction: "", max_hull: 100, fuel_capacity: 50, attack: 5, defense: 5, module_slots: 3,
+    description: "", price_quant: 0, price_eon: 0, min_reputation: 0 },
   faction: { kind: "neutral", bonuses: {}, trader_offers: [] },
   enemy: { category: "normal", faction: "", hull: 40, damage: 8, xp: 15, reputation: {}, abilities: [], passives: {}, weaknesses: {} },
 };

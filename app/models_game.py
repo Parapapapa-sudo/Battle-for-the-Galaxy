@@ -208,10 +208,15 @@ class ShipTemplate(Base, TimestampMixin):
         ForeignKey("factions.id", ondelete="SET NULL"), nullable=True
     )
     name: Mapped[str] = mapped_column(String(128))
+    description: Mapped[str] = mapped_column(Text, default="")  # «особенности» корабля (ТЗ)
     base_stats: Mapped[dict[str, Any]] = mapped_column(
         MutDict, default=dict
-    )  # max_hull, fuel_capacity, attack, defense
+    )  # max_hull, fuel_capacity, attack, defense (+accuracy/evasion/crit_*)
     module_slots: Mapped[int] = mapped_column(default=3)
+    # продажа в магазине (ТЗ): цена 0/0 — не продаётся; гейт по репутации с фракцией
+    price_quant: Mapped[int] = mapped_column(BigInteger, default=0)
+    price_eon: Mapped[int] = mapped_column(default=0)
+    min_reputation: Mapped[int] = mapped_column(default=0)
 
 
 class Ship(Base, TimestampMixin):
