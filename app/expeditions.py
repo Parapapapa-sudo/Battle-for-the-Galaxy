@@ -11,7 +11,7 @@
 """
 import random
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
 import sqlalchemy as sa
@@ -1150,8 +1150,19 @@ async def resolve_choice(
     await _apply_outcome(session, character, expedition, event, outcome, rng)
     from app.battles import get_active_battle
 
-    if await get_active_battle(session, character.id) is None:
-        await _queue_status(session, character)  # состояние — только вне боя (ТЗ)
+    # «Состояние корабля» — только когда событие завершено; долгоживущие
+    # механики (ожидание/поиск/уклонение/мир) ещё идут — статус преждевременен
+    resolution_now = event.resolution or {}
+    still_pending = any(
+        resolution_now.get(k)
+        for k in ("wait_pending", "search", "dodge", "peace_pending")
+    )
+    if (
+        not still_pending
+        and event.status in ("resolved", "declined")
+        and await get_active_battle(session, character.id) is None
+    ):
+        await _queue_status(session, character)
     return event
 
 
@@ -1530,6 +1541,17 @@ async def patch_complete(session: AsyncSession, payload: dict[str, Any]) -> None
 # --- статус --------------------------------------------------------------------
 
 
+def _fmt_local_time(iso: str) -> str:
+    """HH:MM по местному времени (UTC+3, без DST); исходное — UTC ISO."""
+    try:
+        dt = datetime.fromisoformat(iso)
+    except ValueError:
+        return iso[:16].replace("T", " ")
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=UTC)
+    return dt.astimezone(timezone(timedelta(hours=3))).strftime("%H:%M")
+
+
 def describe_event(
     event: ExpeditionEvent,
     *,
@@ -1563,7 +1585,9 @@ def describe_event(
         )
     elif resolution.get("wait_pending"):
         ends_at = str((resolution["wait_pending"] or {}).get("ends_at", ""))
-        blocks.append(f"⏳ Идёт ожидание (до {ends_at[:16].replace('T', ' ')} UTC)…")
+        wait_spec = (resolution.get("outcome") or {}).get("wait") or {}
+        template_text = str(wait_spec.get("pending_text") or t("wait_pending_default", lang))
+        blocks.append("⏳ " + template_text.replace("{time}", _fmt_local_time(ends_at)))
     elif resolution.get("dodge"):
         state = resolution["dodge"] or {}
         left = int(state.get("waves_left", 0))

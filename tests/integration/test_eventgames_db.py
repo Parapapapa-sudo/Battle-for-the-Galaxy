@@ -206,3 +206,62 @@ async def test_search_leave_ends_event(session, seeded):
     assert "Поиски завершены" in summary
     await session.refresh(event)
     assert event.status == "resolved"
+
+
+@requires_db
+async def test_wait_no_status_until_done(session, seeded, bus):
+    """«Состояние корабля» не выводится при старте ожидания — только по завершении."""
+    from app.models import Outbox
+
+    character = await _character(session, seeded)
+    event = await _forced_event(session, character, "radar_station_wait")
+    await expeditions.resolve_choice(session, character, "1", rng=random.Random(1))
+
+    rows = (
+        await session.scalars(
+            sa.select(Outbox.text).where(
+                Outbox.character_id == character.id,
+                Outbox.text.like("%Состояние корабля%"),
+            )
+        )
+    ).all()
+    assert not rows  # преждевременного статуса нет
+
+    # ожидание завершилось по таймеру → статус появился
+    await _fire(session, bus, "event_wait")
+    rows = (
+        await session.scalars(
+            sa.select(Outbox.text).where(
+                Outbox.character_id == character.id,
+                Outbox.text.like("%Состояние корабля%"),
+            )
+        )
+    ).all()
+    assert len(rows) == 1
+    await session.refresh(event)
+    assert event.status == "resolved"
+
+
+@requires_db
+async def test_wait_pending_text_has_local_time(session, seeded):
+    """Текст ожидания: «…запланированы до HH:MM» по местному времени (ТЗ)."""
+    from app.expeditions import describe_event
+
+    character = await _character(session, seeded)
+    event = await _forced_event(session, character, "radar_station_wait")
+    await expeditions.resolve_choice(session, character, "1", rng=random.Random(1))
+    await session.refresh(event)
+    text = describe_event(event, lang="ru", header=False)
+    assert "персоналу станции" in text
+    assert "до " in text and ":" in text.split("до ")[1][:6]
+    assert "UTC" not in text
+
+
+@requires_db
+async def test_radar_station_no_decline_button(session, seeded):
+    """У станции радара свой «Пройти мимо» — decline запрещён (ТЗ)."""
+    character = await _character(session, seeded)
+    event = await _forced_event(session, character, "radar_station_wait")
+    assert event.snapshot.get("can_refuse") is False
+    with pytest.raises(DomainError):
+        await expeditions.decline_event(session, character)

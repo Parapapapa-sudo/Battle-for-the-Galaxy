@@ -7,6 +7,7 @@
 import random
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 import sqlalchemy as sa
@@ -60,11 +61,15 @@ async def _skip_event(session, character, event) -> None:
         )
         await expeditions.resolve_choice(session, character, str(evade["key"]), rng=random.Random(1))
         return
-    # «Обогнуть стороной» у роя — обычный безопасный выход
-    safe = next(
-        (c for c in choices if not (c.get("outcome") or {}).get("dodge")),
-        None,
-    )
+    # свой «мирный» выход (Пройти мимо / Не рисковать и т.п.) — без долгих механик
+    LONG_KEYS = {"battle", "dodge", "wait", "search", "pvp_battle", "pvp_peace"}
+
+    def _long(choice: dict[str, Any]) -> bool:
+        outcomes: list[dict[str, Any]] = [choice.get("outcome") or {}]
+        outcomes += [v or {} for v in choice.get("variants", [])]
+        return any(LONG_KEYS & set(o.keys()) for o in outcomes)
+
+    safe = next((c for c in choices if not _long(c)), None)
     assert safe is not None
     await expeditions.resolve_choice(session, character, str(safe["key"]), rng=random.Random(1))
 

@@ -1019,6 +1019,7 @@ EVENTS: list[dict[str, Any]] = [
         danger_min=3,
         danger_max=7,
         weight=8,
+        can_refuse=False,  # есть свой вариант «Игнорировать» — decline не нужен
         script={
             "choices": [
                 {
@@ -1252,6 +1253,7 @@ EVENTS += [
         danger_min=1,
         danger_max=3,
         weight=4,
+        can_refuse=False,  # есть свой вариант «Пройти мимо» — decline не нужен
         script={
             "choices": [
                 {
@@ -1264,6 +1266,10 @@ EVENTS += [
                             "kits": [1, 2],
                             "quant": [200, 400],
                             "drops": True,
+                            "pending_text": (
+                                "Вы отправились на помощь персоналу станции. "
+                                "Работы запланированы до {time}"
+                            ),
                         },
                     },
                 },
@@ -1283,6 +1289,7 @@ EVENTS += [
         danger_min=3,
         danger_max=6,
         weight=4,
+        can_refuse=False,  # есть свой вариант «Не рисковать» — decline не нужен
         script={
             "choices": [
                 {

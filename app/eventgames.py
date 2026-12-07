@@ -113,6 +113,9 @@ async def abort_wait(session: AsyncSession, character: Character) -> str:
         session, event, result_key="wait_aborted",
         effects=["⏳ Ожидание прервано — награда не выдана."],
     )
+    from app.expeditions import _queue_status
+
+    await _queue_status(session, character)
     return "⏳ Ожидание прервано — награда не выдана."
 
 
@@ -152,6 +155,10 @@ async def complete_wait(session: AsyncSession, payload: dict[str, Any]) -> None:
         effects=["⏳ Ожидание завершено."] + lines,
         notify="⏳ Ожидание завершено!\n\n" + "\n".join(lines),
     )
+    # событие завершилось по таймеру — «Состояние корабля» как после любого события
+    from app.expeditions import _queue_status
+
+    await _queue_status(session, character)
 
 
 # --- «Поиск на планете» ----------------------------------------------------------
@@ -244,6 +251,10 @@ async def _end_search(
         else f"🪐 Поиски завершены ({reason}). Ничего не нашли."
     )
     await _finish(session, event, result_key=f"search_{reason}", effects=[summary])
+    character = await _event_owner(session, event)
+    from app.expeditions import _queue_status
+
+    await _queue_status(session, character)
     return summary
 
 
@@ -488,6 +499,9 @@ async def _finish_dodge(session: AsyncSession, event: ExpeditionEvent, state: di
     else:
         summary = f"☄️ Астероидное поле позади. Попаданий: {hits}."
     await _finish(session, event, result_key="dodge_done", effects=[summary])
+    from app.expeditions import _queue_status
+
+    await _queue_status(session, character)
     return summary
 
 
