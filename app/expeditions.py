@@ -1254,7 +1254,7 @@ async def arrive_expedition(session: AsyncSession, payload: dict[str, Any]) -> N
             depth=expedition.depth,
             fuel=expedition.fuel_remaining,
         ),
-        payload={"image_pack": "port_arrival"},
+        payload={"image_pack": "port_main"},
     )
     await session.flush()
 

@@ -278,8 +278,7 @@ async def cmd_exp(session: AsyncSession, ctx: CommandContext, args: dict[str, An
         return CommandResult(
             message=await expeditions.describe_travel(session, character, expedition)
             + "\n\n"
-            + t("travel_eta", lang, wait=wait),
-            image_pack="between_events",
+            + t("travel_eta", lang, wait=wait)
         )
     low = int(await stores.get_param(session, "danger.low_max", 3))
     high = int(await stores.get_param(session, "danger.high_min", 7))
@@ -431,7 +430,9 @@ async def cmd_return(session: AsyncSession, ctx: CommandContext, args: dict[str,
     from app import tips
 
     await tips.send_tip(session, character)  # отдельное сообщение с задержкой (ТЗ)
-    return CommandResult(message=t("return_started", character.lang))
+    return CommandResult(
+        message=t("return_started", character.lang), image_pack="port_arrival"
+    )
 
 
 # --- этап 4: бой -----------------------------------------------------------------
