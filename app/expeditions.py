@@ -464,18 +464,12 @@ async def arrive_event(
         pack = (
             await battle_image_pack(session, active_battle) if active_battle is not None else None
         )
-        icon = await battle_faction_icon(session, event.snapshot)
-        outbox_payload: dict[str, Any] | None = None
-        if pack or icon is not None:
-            outbox_payload = {
-                **({"image_pack": pack} if pack else {}),
-                **({"image_file": str(icon)} if icon is not None else {}),
-            }
+        # значок фракции не нужен: бой начался сразу — есть изображение врага
         await stores.add_outbox(
             session,
             character_id=character.id,
             text=describe_event(event, lang=lang),
-            payload=outbox_payload,
+            payload={"image_pack": pack} if pack else None,
         )
         if active_battle is None:
             # состояние — после исхода события; в бою оно неуместно (ТЗ)
