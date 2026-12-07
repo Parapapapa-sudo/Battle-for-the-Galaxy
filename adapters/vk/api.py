@@ -108,6 +108,11 @@ class VkApi:
             server["upload_url"], files={"photo": (path.name, content)}
         )
         uploaded = resp.json()
+        if not uploaded.get("photo"):
+            raise VkApiError(
+                -1,
+                f"upload server returned no photo: {resp.text[:200]}",
+            )
         saved = await self.call(
             "photos.saveMessagesPhoto",
             server=uploaded["server"],

@@ -22,7 +22,20 @@ async def attachment_for(
             cached = await images.cached_attachment(session, path)
         if cached:
             return cached
-        attachment = await api.upload_message_photo(peer_id, path)
+        # ретрай: загрузчик VK иногда возвращает пустой photo (транзиентно)
+        last_exc: Exception | None = None
+        for attempt in range(2):
+            try:
+                attachment = await api.upload_message_photo(peer_id, path)
+                break
+            except Exception as exc:  # noqa: BLE001 — пробуем ещё раз
+                last_exc = exc
+                if attempt == 0:
+                    log.warning(
+                        "vk_image_retry", pack=pack, path=str(path), error=str(exc)
+                    )
+        else:
+            raise last_exc or RuntimeError("upload failed")
         async with sessions() as session, transactional(session):
             await images.store_attachment(session, path, attachment)
         return str(attachment)
