@@ -278,7 +278,8 @@ async def cmd_exp(session: AsyncSession, ctx: CommandContext, args: dict[str, An
         return CommandResult(
             message=await expeditions.describe_travel(session, character, expedition)
             + "\n\n"
-            + t("travel_eta", lang, wait=wait)
+            + t("travel_eta", lang, wait=wait),
+            image_pack="between_events",
         )
     low = int(await stores.get_param(session, "danger.low_max", 3))
     high = int(await stores.get_param(session, "danger.high_min", 7))

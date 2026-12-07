@@ -1254,7 +1254,7 @@ async def arrive_expedition(session: AsyncSession, payload: dict[str, Any]) -> N
             depth=expedition.depth,
             fuel=expedition.fuel_remaining,
         ),
-        payload={"image_pack": "port_main"},
+        payload={"image_pack": "port_arrival"},
     )
     await session.flush()
 
@@ -1295,6 +1295,7 @@ async def _queue_status(session: AsyncSession, character: Character) -> None:
         session,
         character_id=character.id,
         text=await describe_ship_status(session, character),
+        payload={"image_pack": "between_events"},
     )
 
 

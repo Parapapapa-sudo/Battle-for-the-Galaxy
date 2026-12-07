@@ -158,4 +158,4 @@ async def test_commands_carry_image_packs(session, seeded, sessions):
             )
         )
     ).all()
-    assert rows and rows[-1].payload == {"image_pack": "port_main"}
+    assert rows and rows[-1].payload == {"image_pack": "port_arrival"}  # прибытие (ТЗ)
