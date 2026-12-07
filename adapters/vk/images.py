@@ -1,4 +1,5 @@
 """Attachment для VK-сообщений: случайная картинка пака → загрузка (с кэшем)."""
+import asyncio
 from typing import Any
 
 import structlog
@@ -25,16 +26,18 @@ async def attachment_for(
             return cached
         # ретрай: загрузчик VK иногда возвращает пустой photo (транзиентно)
         last_exc: Exception | None = None
-        for attempt in range(2):
+        for attempt in range(3):
             try:
                 attachment = await api.upload_message_photo(peer_id, path)
                 break
             except Exception as exc:  # noqa: BLE001 — пробуем ещё раз
                 last_exc = exc
-                if attempt == 0:
+                if attempt < 2:
                     log.warning(
-                        "vk_image_retry", pack=pack, path=str(path), error=str(exc)
+                        "vk_image_retry", pack=pack, path=str(path),
+                        attempt=attempt + 1, error=str(exc),
                     )
+                    await asyncio.sleep(1.0 + attempt)
         else:
             raise last_exc or RuntimeError("upload failed")
         async with sessions() as session, transactional(session):

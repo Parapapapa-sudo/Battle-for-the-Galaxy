@@ -27,6 +27,7 @@ ssh "$SERVER" '
   systemctl restart bfg-bot bfg-worker bfg-api
   sleep 5
   systemctl is-active bfg-bot bfg-worker bfg-api
+  ./.venv/bin/python tools/warm_images.py  # прогрев VK-кэша картинок (ТЗ: стабильность)
   curl -s -m 5 http://127.0.0.1:8000/healthz
 '
 echo
