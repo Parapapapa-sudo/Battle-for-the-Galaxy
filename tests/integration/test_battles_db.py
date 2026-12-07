@@ -418,24 +418,8 @@ async def test_victory_eon_reward_instead_of_quants(session, seeded):
 
 
 @requires_db
-async def test_battle_faction_icon_resolves(session, seeded):
-    """Значок фракции: боевое событие патруля → иконка фракции врага (ТЗ)."""
-
-    from app.expeditions import battle_faction_icon
-    from app.models_game import EventTemplate
-
-    template = await session.scalar(
-        sa.select(EventTemplate).where(EventTemplate.code == "patrol_veil_keepers")
-    )
-    assert template is not None
-    icon = await battle_faction_icon(session, {"script": template.script})
-    assert icon is not None
-    assert icon.name == "veil_keepers.png"
-
-
-@requires_db
-async def test_event_offer_carries_faction_icon_payload(session, seeded):
-    """Прибытие боевого события: outbox payload с image_file — значком фракции."""
+async def test_event_offer_carries_battle_pack_payload(session, seeded):
+    """Прибытие интерактивного боевого события: payload с паком battle_events."""
     character = await _character(session, seeded, fuel=50)
     await session.execute(
         sa.text(
@@ -461,4 +445,4 @@ async def test_event_offer_carries_faction_icon_payload(session, seeded):
         .order_by(Outbox.id.desc())
     )
     assert row is not None
-    assert (row.payload or {}).get("image_file", "").endswith("cinder.png")
+    assert (row.payload or {}).get("image_pack") == "battle_events"

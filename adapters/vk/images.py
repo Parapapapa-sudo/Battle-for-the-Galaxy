@@ -55,12 +55,3 @@ async def attachment_for(
     if path is None:
         return None
     return await _upload_and_cache(api, sessions, path, peer_id)
-
-
-async def attachment_for_file(
-    api: Any, sessions: async_sessionmaker[AsyncSession], path: Path, peer_id: int
-) -> str | None:
-    """Конкретный файл (иконка фракции и т.п.) как VK-attachment."""
-    if not await asyncio.to_thread(path.is_file):
-        return None
-    return await _upload_and_cache(api, sessions, path, peer_id)

@@ -12,7 +12,6 @@
 import random
 import uuid
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Any
 
 import sqlalchemy as sa
@@ -258,27 +257,9 @@ async def _snapshot_template(template: EventTemplate) -> dict[str, Any]:
     }
 
 
-async def battle_faction_icon(session: AsyncSession, snapshot: dict[str, Any]) -> Path | None:
-    """Иконка фракции первого боевого противника события (assets/icons/factions/).
-
-    None — событие без боя или иконки нет на диске."""
-    from app.models_game import Faction
-
-    for code in sorted(_battle_enemy_codes(snapshot.get("script"))):
-        template = await session.scalar(
-            sa.select(EnemyTemplate).where(EnemyTemplate.code == code)
-        )
-        if template is None or template.faction_id is None:
-            continue
-        faction = await session.get(Faction, template.faction_id)
-        if faction is None:
-            continue
-        for ext in (".png", ".jpg"):
-            icon = Path("assets/icons/factions") / f"{faction.code}{ext}"
-            if icon.is_file():
-                return icon
-        return None  # фракция найдена, но иконки нет — дальше не ищем
-    return None
+def event_has_battle(snapshot: dict[str, Any]) -> bool:
+    """Событие связано с боем (в скрипте есть battle/evade с противниками)."""
+    return bool(_battle_enemy_codes(snapshot.get("script")))
 
 
 async def proceed(
@@ -475,12 +456,15 @@ async def arrive_event(
             # состояние — после исхода события; в бою оно неуместно (ТЗ)
             await _queue_status(session, character)
     else:
-        icon = await battle_faction_icon(session, event.snapshot)
+        # боевое событие: случайная универсальная картинка пака battle_events
+        outbox_payload = (
+            {"image_pack": "battle_events"} if event_has_battle(event.snapshot) else None
+        )
         await stores.add_outbox(
             session,
             character_id=character.id,
             text=describe_event(event, lang=lang),
-            payload={"image_file": str(icon)} if icon is not None else None,
+            payload=outbox_payload,
         )
     await session.flush()
 
