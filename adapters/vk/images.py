@@ -21,6 +21,7 @@ async def attachment_for(
         async with sessions() as session, transactional(session):
             cached = await images.cached_attachment(session, path)
         if cached:
+            log.info("vk_image_attached", pack=pack, path=str(path), cached=True)
             return cached
         # ретрай: загрузчик VK иногда возвращает пустой photo (транзиентно)
         last_exc: Exception | None = None
@@ -38,6 +39,7 @@ async def attachment_for(
             raise last_exc or RuntimeError("upload failed")
         async with sessions() as session, transactional(session):
             await images.store_attachment(session, path, attachment)
+        log.info("vk_image_attached", pack=pack, path=str(path), cached=False)
         return str(attachment)
     except Exception as exc:  # noqa: BLE001 — картинка опциональна, текст важнее
         log.warning("vk_image_failed", pack=pack, path=str(path), error=str(exc))
