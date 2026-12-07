@@ -125,10 +125,6 @@ async def test_commands_carry_image_packs(session, seeded, sessions):
     r = await send("go")
     assert r.image_pack == "travel"  # экран пути
 
-    # старт возвращения: пак «возвращение в космопорт» (ТЗ)
-    r = await send("return")
-    assert r.image_pack == "port_arrival"
-
     # прибытие: outbox-уведомление несёт payload с паком port_main
     from datetime import UTC, datetime, timedelta
 
@@ -146,7 +142,8 @@ async def test_commands_carry_image_packs(session, seeded, sessions):
     # снимаем «в пути» (go выше отправил в путешествие) — иначе return заблокирован
     expedition.next_event_at = datetime.now(UTC) - timedelta(seconds=1)
     await session.flush()
-    await expeditions.request_return(session, character)
+    r = await send("return")
+    assert r.image_pack == "port_arrival"  # пак «возвращение» на старте возвращения (ТЗ)
     expedition.return_eta = datetime.now(UTC) - timedelta(seconds=1)
     await session.execute(
         sa.update(Timer)
