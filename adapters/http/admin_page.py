@@ -615,8 +615,7 @@ function renderConfigSections() {
         fields += '<div class="formrow" style="display:block">' +
           '<span class="lbl">' + esc(f.label) + ' (' + tipsArr.length + " шт.)</span>" +
           '<textarea id="' + id + '" rows="12" class="mono">' +
-          esc(tipsArr.join("
-")) + "</textarea>" +
+          esc(tipsArr.join("\\n")) + "</textarea>" +
           '<div class="fieldhint">Каждая подсказка — на отдельной строке. Пустые строки игнорируются. Сохраните изменения кнопкой ниже.</div></div>';
       } else if (f.type === "json") {
         fields += jsonField(id, f.label, f.value, {
@@ -664,8 +663,7 @@ async function configSectionSave(sid) {
     for (const f of s.fields) {
       const id = csId(sid, f.key);
       if (f.key === "tips.list") {
-        values[f.key] = $(id).value.split("
-").map(x => x.trim()).filter(Boolean);
+        values[f.key] = $(id).value.split("\\n").map(x => x.trim()).filter(Boolean);
       } else if (f.type === "json") {
         values[f.key] = readJson(id);
       } else {
