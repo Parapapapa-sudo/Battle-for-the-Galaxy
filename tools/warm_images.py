@@ -22,7 +22,16 @@ PACKS_ROOT = Path("assets/images")
 
 
 def _list_pack_files() -> list[Path]:
-    return sorted(p for p in PACKS_ROOT.rglob("*") if p.suffix.lower() in images.EXTENSIONS)
+    files = sorted(
+        p for p in PACKS_ROOT.rglob("*") if p.suffix.lower() in images.EXTENSIONS
+    )
+    # иконки фракций — тоже отправляемые вложения (значки в событиях с боем)
+    icons_root = Path("assets/icons/factions")
+    if icons_root.is_dir():
+        files += sorted(
+            p for p in icons_root.iterdir() if p.suffix.lower() in (".png", ".jpg")
+        )
+    return files
 
 
 async def main() -> None:

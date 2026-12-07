@@ -343,7 +343,8 @@ async def cmd_choice(session: AsyncSession, ctx: CommandContext, args: dict[str,
             message=message, image_pack=await battle_image_pack(session, active_battle)
         )
     return CommandResult(
-        message=expeditions.describe_event(event, lang=character.lang), image_pack=None
+        message=expeditions.describe_event(event, lang=character.lang, header=False),
+        image_pack=None,
     )
 
 

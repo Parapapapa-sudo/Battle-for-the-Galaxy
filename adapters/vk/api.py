@@ -160,14 +160,25 @@ class VkSender:
                 )
             ).all()
         image_pack = (payload or {}).get("image_pack")
+        image_file = (payload or {}).get("image_file")
         for user_id in rows:
-            attachment = None
-            if image_pack:
-                from adapters.vk.images import attachment_for
+            from pathlib import Path
 
-                attachment = await attachment_for(
+            from adapters.vk.images import attachment_for, attachment_for_file
+
+            attachments: list[str] = []
+            if image_file:
+                att = await attachment_for_file(
+                    self._api, self._sessions, Path(str(image_file)), int(user_id)
+                )
+                if att:
+                    attachments.append(att)
+            if image_pack:
+                att = await attachment_for(
                     self._api, self._sessions, str(image_pack), int(user_id)
                 )
+                if att:
+                    attachments.append(att)
             await self._api.send_message(
-                int(user_id), text, keyboard=keyboard, attachment=attachment
+                int(user_id), text, keyboard=keyboard, attachment=",".join(attachments) or None
             )

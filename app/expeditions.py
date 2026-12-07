@@ -12,6 +12,7 @@
 import random
 import uuid
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import sqlalchemy as sa
@@ -257,6 +258,29 @@ async def _snapshot_template(template: EventTemplate) -> dict[str, Any]:
     }
 
 
+async def battle_faction_icon(session: AsyncSession, snapshot: dict[str, Any]) -> Path | None:
+    """Иконка фракции первого боевого противника события (assets/icons/factions/).
+
+    None — событие без боя или иконки нет на диске."""
+    from app.models_game import Faction
+
+    for code in sorted(_battle_enemy_codes(snapshot.get("script"))):
+        template = await session.scalar(
+            sa.select(EnemyTemplate).where(EnemyTemplate.code == code)
+        )
+        if template is None or template.faction_id is None:
+            continue
+        faction = await session.get(Faction, template.faction_id)
+        if faction is None:
+            continue
+        for ext in (".png", ".jpg"):
+            icon = Path("assets/icons/factions") / f"{faction.code}{ext}"
+            if icon.is_file():
+                return icon
+        return None  # фракция найдена, но иконки нет — дальше не ищем
+    return None
+
+
 async def proceed(
     session: AsyncSession, character: Character, *, rng: random.Random | None = None
 ) -> tuple[ExpeditionEvent | None, str]:
@@ -440,20 +464,29 @@ async def arrive_event(
         pack = (
             await battle_image_pack(session, active_battle) if active_battle is not None else None
         )
+        icon = await battle_faction_icon(session, event.snapshot)
+        outbox_payload: dict[str, Any] | None = None
+        if pack or icon is not None:
+            outbox_payload = {
+                **({"image_pack": pack} if pack else {}),
+                **({"image_file": str(icon)} if icon is not None else {}),
+            }
         await stores.add_outbox(
             session,
             character_id=character.id,
             text=describe_event(event, lang=lang),
-            payload={"image_pack": pack} if pack else None,
+            payload=outbox_payload,
         )
         if active_battle is None:
             # состояние — после исхода события; в бою оно неуместно (ТЗ)
             await _queue_status(session, character)
     else:
+        icon = await battle_faction_icon(session, event.snapshot)
         await stores.add_outbox(
             session,
             character_id=character.id,
             text=describe_event(event, lang=lang),
+            payload={"image_file": str(icon)} if icon is not None else None,
         )
     await session.flush()
 
@@ -1520,22 +1553,31 @@ async def patch_complete(session: AsyncSession, payload: dict[str, Any]) -> None
 
 
 def describe_event(
-    event: ExpeditionEvent, *, lang: str = "ru", low_max: int = 3, high_min: int = 7
+    event: ExpeditionEvent,
+    *,
+    lang: str = "ru",
+    low_max: int = 3,
+    high_min: int = 7,
+    header: bool = True,
 ) -> str:
+    """Карточка события. header=False — ответ на действие игрока: без повтора
+    названия/описания (игрок с событием уже ознакомлен, ждёт исхода — ТЗ)."""
     from app.locale import t
 
     snap = event.snapshot
-    label = danger_label(
-        int(snap.get("danger_min", 1)), int(snap.get("danger_max", 1)),
-        low_max=low_max, high_min=high_min,
-    )
-    label = t(f"danger_{ {'низкая': 'low', 'средняя': 'medium', 'высокая': 'high'}.get(label, 'medium') }", lang)
-    # блоки через пустую строку: заголовок / описание / исход с эффектами
-    blocks = [
-        t("event_title", lang, name=snap.get("name", "?"), danger=label),
-        snap.get("description", ""),
-    ]
     resolution = event.resolution or {}
+    # блоки через пустую строку: заголовок / описание / исход с эффектами
+    blocks: list[str] = []
+    if header:
+        label = danger_label(
+            int(snap.get("danger_min", 1)), int(snap.get("danger_max", 1)),
+            low_max=low_max, high_min=high_min,
+        )
+        label = t(f"danger_{ {'низкая': 'low', 'средняя': 'medium', 'высокая': 'high'}.get(label, 'medium') }", lang)
+        blocks = [
+            t("event_title", lang, name=snap.get("name", "?"), danger=label),
+            snap.get("description", ""),
+        ]
     if resolution.get("peace_pending"):
         # ожидание ответа соперника на «Разойтись мирно» (ТЗ)
         blocks.append(

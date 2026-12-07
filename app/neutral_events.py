@@ -53,7 +53,7 @@ async def _emit(
     expedition: Expedition,
     snapshot: dict[str, Any],
 ) -> ExpeditionEvent | None:
-    from app.expeditions import describe_event
+    from app.expeditions import battle_faction_icon, describe_event
 
     base = await _base_template(session)
     if base is None:
@@ -68,8 +68,12 @@ async def _emit(
     expedition.next_event_at = None
     session.add(event)
     await session.flush()
+    icon = await battle_faction_icon(session, snapshot)
     await stores.add_outbox(
-        session, character_id=character.id, text=describe_event(event, lang=character.lang)
+        session,
+        character_id=character.id,
+        text=describe_event(event, lang=character.lang),
+        payload={"image_file": str(icon)} if icon is not None else None,
     )
     await session.flush()
     return event

@@ -1,5 +1,6 @@
 """Attachment для VK-сообщений: случайная картинка пака → загрузка (с кэшем)."""
 import asyncio
+from pathlib import Path
 from typing import Any
 
 import structlog
@@ -11,18 +12,15 @@ from app.db import transactional
 log = structlog.get_logger(__name__)
 
 
-async def attachment_for(
-    api: Any, sessions: async_sessionmaker[AsyncSession], pack: str, peer_id: int
+async def _upload_and_cache(
+    api: Any, sessions: async_sessionmaker[AsyncSession], path: Path, peer_id: int
 ) -> str | None:
-    """Случайное фото пака как VK-attachment. None — пак пуст или сбой (не роняем ответ)."""
-    path = images.pick_random(pack)
-    if path is None:
-        return None
+    """Загрузка файла в VK с кэшем attachment; None — сбой (картинка опциональна)."""
     try:
         async with sessions() as session, transactional(session):
             cached = await images.cached_attachment(session, path)
         if cached:
-            log.info("vk_image_attached", pack=pack, path=str(path), cached=True)
+            log.info("vk_image_attached", path=str(path), cached=True)
             return cached
         # ретрай: загрузчик VK иногда возвращает пустой photo (транзиентно)
         last_exc: Exception | None = None
@@ -34,7 +32,7 @@ async def attachment_for(
                 last_exc = exc
                 if attempt < 2:
                     log.warning(
-                        "vk_image_retry", pack=pack, path=str(path),
+                        "vk_image_retry", path=str(path),
                         attempt=attempt + 1, error=str(exc),
                     )
                     await asyncio.sleep(1.0 + attempt)
@@ -42,8 +40,27 @@ async def attachment_for(
             raise last_exc or RuntimeError("upload failed")
         async with sessions() as session, transactional(session):
             await images.store_attachment(session, path, attachment)
-        log.info("vk_image_attached", pack=pack, path=str(path), cached=False)
+        log.info("vk_image_attached", path=str(path), cached=False)
         return str(attachment)
     except Exception as exc:  # noqa: BLE001 — картинка опциональна, текст важнее
-        log.warning("vk_image_failed", pack=pack, path=str(path), error=str(exc))
+        log.warning("vk_image_failed", path=str(path), error=str(exc))
         return None
+
+
+async def attachment_for(
+    api: Any, sessions: async_sessionmaker[AsyncSession], pack: str, peer_id: int
+) -> str | None:
+    """Случайное фото пака как VK-attachment. None — пак пуст или сбой (не роняем ответ)."""
+    path = images.pick_random(pack)
+    if path is None:
+        return None
+    return await _upload_and_cache(api, sessions, path, peer_id)
+
+
+async def attachment_for_file(
+    api: Any, sessions: async_sessionmaker[AsyncSession], path: Path, peer_id: int
+) -> str | None:
+    """Конкретный файл (иконка фракции и т.п.) как VK-attachment."""
+    if not await asyncio.to_thread(path.is_file):
+        return None
+    return await _upload_and_cache(api, sessions, path, peer_id)

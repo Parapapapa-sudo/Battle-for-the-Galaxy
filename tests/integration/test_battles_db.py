@@ -1,12 +1,14 @@
 """Этап 4: бои — ходы, расходники, отступление, победа/поражение, журнал."""
 import random
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import battles, characters, expeditions
+from app.models import Outbox
 from app.models_game import Battle, BattleTurn, Character, Ship
 from core.errors import DomainError
 from tests.conftest import requires_db
@@ -413,3 +415,50 @@ async def test_victory_eon_reward_instead_of_quants(session, seeded):
     await session.execute(
         sa.text("UPDATE config_params SET value='1' WHERE key='combat.eon_reward_chance_pct'")
     )
+
+
+@requires_db
+async def test_battle_faction_icon_resolves(session, seeded):
+    """Значок фракции: боевое событие патруля → иконка фракции врага (ТЗ)."""
+
+    from app.expeditions import battle_faction_icon
+    from app.models_game import EventTemplate
+
+    template = await session.scalar(
+        sa.select(EventTemplate).where(EventTemplate.code == "patrol_veil_keepers")
+    )
+    assert template is not None
+    icon = await battle_faction_icon(session, {"script": template.script})
+    assert icon is not None
+    assert icon.name == "veil_keepers.png"
+
+
+@requires_db
+async def test_event_offer_carries_faction_icon_payload(session, seeded):
+    """Прибытие боевого события: outbox payload с image_file — значком фракции."""
+    character = await _character(session, seeded, fuel=50)
+    await session.execute(
+        sa.text(
+            "UPDATE config_params SET value='0' WHERE key IN "
+            "('pvp.chance_pct','neutral.dispute_chance_pct','neutral.help_chance_pct',"
+            "'neutral.relic_chance_pct','expedition.faction_quest_chance_pct',"
+            "'expedition.trader_chance_pct')"
+        )
+    )
+    expedition = await expeditions.launch_expedition(session, character)
+    expedition.event_queue = ["patrol_cinder"]
+    expedition.queue_pos = 0
+    await session.flush()
+    await expeditions.proceed(session, character, rng=random.Random(1))
+    expedition.next_event_at = datetime.now(UTC) - timedelta(seconds=1)
+    await session.flush()
+    await expeditions.arrive_event(
+        session, {"expedition_id": str(expedition.id)}, rng=random.Random(1)
+    )
+    row = await session.scalar(
+        sa.select(Outbox)
+        .where(Outbox.character_id == character.id, Outbox.payload.isnot(None))
+        .order_by(Outbox.id.desc())
+    )
+    assert row is not None
+    assert (row.payload or {}).get("image_file", "").endswith("cinder.png")
