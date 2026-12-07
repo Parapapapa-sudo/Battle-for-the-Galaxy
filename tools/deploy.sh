@@ -16,6 +16,10 @@ ssh "$SERVER" '
   set -e
   cd /opt/bfg
   cp .env /root/bfg.env.bak
+  # распаковка архива не удаляет устаревшие файлы: сносим управляемые
+  # asset-каталоги, чтобы удалённые/переименованные картинки не оставались
+  # на сервере (смешение имён ломало загрузку в VK)
+  rm -rf assets/images assets/icons
   tar xzf /root/bfg.tar.gz -C /opt/bfg
   cp /root/bfg.env.bak .env && chmod 600 .env
   ./.venv/bin/pip install -q -r requirements.txt
