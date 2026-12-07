@@ -1202,18 +1202,19 @@ EVENTS += [
     for faction, (name, description) in _PATROL_META.items()
 ]
 
-# «Астероидный рой» (ТЗ): волны с окном реакции
+# «Астероидный рой» (ТЗ): волны со скрытой паузой и сигналом; отказ невозможен
 EVENTS.append(
     dict(
         code="asteroid_swarm",
         name="Астероидный рой",
         description="Плотный рой астероидов пересекает курс. Пройти полем — быстрее, "
-                    "но придётся уклоняться!",
+                    "но придётся уклоняться! Отступать некуда.",
         kind="interactive",
         fuel_cost=2,
         danger_min=4,
         danger_max=7,
         weight=4,
+        can_refuse=False,
         script={
             "choices": [
                 {
@@ -1221,7 +1222,7 @@ EVENTS.append(
                     "text": "Пройти полем",
                     "outcome": {
                         "message": "Вы входите в рой.",
-                        "dodge": {"waves": 3},
+                        "dodge": {"waves_min": 8, "waves_max": 15},
                     },
                 },
                 {

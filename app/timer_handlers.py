@@ -94,6 +94,11 @@ async def build_timer_handlers() -> TimerHandlers:
 
         await search_expire(session, payload)
 
+    async def event_dodge_signal(session: AsyncSession, payload: stores.Params) -> None:
+        from app.eventgames import dodge_signal
+
+        await dodge_signal(session, payload)
+
     async def event_dodge_expire(session: AsyncSession, payload: stores.Params) -> None:
         from app.eventgames import dodge_expire
 
@@ -116,6 +121,7 @@ async def build_timer_handlers() -> TimerHandlers:
         "event_wait": event_wait,
         "event_search_react": event_search_react,
         "event_search_expire": event_search_expire,
+        "event_dodge_signal": event_dodge_signal,
         "event_dodge_expire": event_dodge_expire,
     }
 

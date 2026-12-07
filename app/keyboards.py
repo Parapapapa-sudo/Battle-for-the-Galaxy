@@ -177,11 +177,13 @@ async def keyboard_for_character(
                     lang,
                 )
             if isinstance(resolution.get("dodge"), dict):
-                # «Уклонение»: кнопка реакции (ТЗ)
-                return vk_keyboard(
-                    [[("dodge", t("kb_dodge_wave", lang))], [("app:inv", t("kb_inv", lang))]],
-                    lang,
-                )
+                # «Уклонение»: кнопка только на сигнале; в паузе — кнопок нет (ТЗ)
+                if (resolution["dodge"] or {}).get("phase") == "alert":
+                    return vk_keyboard(
+                        [[("dodge", t("kb_dodge_wave", lang))], [("app:inv", t("kb_inv", lang))]],
+                        lang,
+                    )
+                return empty_keyboard()
             search = resolution.get("search")
             if isinstance(search, dict):
                 # «Поиск на планете»: кнопки по фазе (ТЗ)

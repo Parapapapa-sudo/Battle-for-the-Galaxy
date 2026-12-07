@@ -147,7 +147,7 @@ async def test_relic_trader_buys_all_shards(session, seeded):
 
 @requires_db
 async def test_dodge_success_and_fail(session, seeded, bus):
-    """Астероидный рой (ТЗ): уклонение в окно — без урона; просрочка — урон."""
+    """Астероидный рой (ТЗ): пауза без кнопок → сигнал → уклонение; просрочка — урон 10%."""
     from app.models_game import Ship
 
     character = await _character(session, seeded)
@@ -155,16 +155,34 @@ async def test_dodge_success_and_fail(session, seeded, bus):
     await expeditions.resolve_choice(session, character, "1", rng=random.Random(1))
     await session.refresh(event)
     state = (event.resolution or {})["dodge"]
-    assert state["waves_left"] == 3
+    assert state["phase"] == "wait"
+    assert 8 <= int(state["waves_left"]) <= 15
+
+    # до сигнала кнопка недоступна
+    with pytest.raises(DomainError):
+        await eventgames.dodge_evade(session, character)
+
+    # укорачиваем рой до двух волн для теста
+    state["waves_left"] = 2
+    event.resolution = {**(event.resolution or {}), "dodge": state}
+    await session.flush()
 
     ship = await session.get(Ship, character.id)
     assert ship is not None
     hull_before = ship.current_hull
     wallet_before = (await economy.get_wallet(session, character.id, economy.QUANT)).balance
 
-    # две волны уклоняемся, третью просыпаем
-    await eventgames.dodge_evade(session, character)
-    await eventgames.dodge_evade(session, character)
+    handlers = await build_timer_handlers()
+
+    # сигнал первой волны → уклоняемся
+    await _fire_dodge_signal(session, bus, handlers)
+    text = await eventgames.dodge_evade(session, character)
+    assert "Уклонились" in text
+    await session.refresh(event)
+    assert (event.resolution or {})["dodge"]["phase"] == "wait"
+
+    # сигнал второй волны → просрочка: дедлайн и таймер в прошлое
+    await _fire_dodge_signal(session, bus, handlers)
     await session.refresh(event)
     state = dict((event.resolution or {})["dodge"])
     state["deadline"] = (datetime.now(UTC) - timedelta(seconds=1)).isoformat()
@@ -176,30 +194,56 @@ async def test_dodge_success_and_fail(session, seeded, bus):
         .values(fires_at=datetime.now(UTC) - timedelta(seconds=1))
     )
     await session.flush()
-    handlers = await build_timer_handlers()
     await bus.run_due_timers(timer_handlers=handlers, session=session)
 
     await session.refresh(event)
     assert event.status == "resolved"
     await session.refresh(ship)
-    assert ship.current_hull == hull_before - 5  # одна волна: 5% от 100
+    assert ship.current_hull == hull_before - 10  # 10% от 100
     # награды за чистое прохождение нет (было попадание)
     wallet_after = (await economy.get_wallet(session, character.id, economy.QUANT)).balance
     assert wallet_after == wallet_before
 
 
+async def _fire_dodge_signal(session, bus, handlers) -> None:
+    """Прокрутить паузу: сигнал → окно реакции."""
+    await session.execute(
+        sa.update(Timer)
+        .where(Timer.type == "event_dodge_signal", Timer.status == "pending")
+        .values(fires_at=datetime.now(UTC) - timedelta(seconds=1))
+    )
+    await session.flush()
+    await bus.run_due_timers(timer_handlers=handlers, session=session)
+
+
 @requires_db
-async def test_dodge_perfect_run_reward(session, seeded):
+async def test_dodge_perfect_run_reward(session, seeded, bus):
     """Все волны уклонены — награда квантов (ТЗ)."""
     character = await _character(session, seeded)
     event = await _forced_event(session, character, "asteroid_swarm")
     await expeditions.resolve_choice(session, character, "1", rng=random.Random(1))
+    await session.refresh(event)
+    state = (event.resolution or {})["dodge"]
+    state["waves_left"] = 1  # одна волна для теста
+    event.resolution = {**(event.resolution or {}), "dodge": state}
+    await session.flush()
+
     wallet_before = (await economy.get_wallet(session, character.id, economy.QUANT)).balance
-    await eventgames.dodge_evade(session, character)
-    await eventgames.dodge_evade(session, character)
+    handlers = await build_timer_handlers()
+    await _fire_dodge_signal(session, bus, handlers)
     text = await eventgames.dodge_evade(session, character)
     assert "без царапин" in text
     await session.refresh(event)
     assert event.status == "resolved"
     wallet_after = (await economy.get_wallet(session, character.id, economy.QUANT)).balance
     assert 80 <= wallet_after - wallet_before <= 150
+
+
+@requires_db
+async def test_dodge_cannot_refuse(session, seeded):
+    """«Пропустить» у роя недоступен (ТЗ): can_refuse=false."""
+    character = await _character(session, seeded)
+    event = await _forced_event(session, character, "asteroid_swarm")
+    assert event.snapshot.get("can_refuse") is False
+    with pytest.raises(DomainError):
+        await expeditions.decline_event(session, character)

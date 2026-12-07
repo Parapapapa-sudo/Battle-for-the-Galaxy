@@ -49,15 +49,24 @@ async def _skip_event(session, character, event) -> None:
     if event.snapshot.get("can_refuse", False):
         await expeditions.decline_event(session, character)
         return
-    await session.execute(
-        sa.text("UPDATE config_params SET value='100' WHERE key='combat.retreat_chance_pct'")
+    choices = event.snapshot["script"]["choices"]
+    evade = next(
+        (c for c in choices if "evade" in (c.get("outcome") or {})),
+        None,
     )
-    key = next(
-        str(c["key"])
-        for c in event.snapshot["script"]["choices"]
-        if "evade" in (c.get("outcome") or {})
+    if evade is not None:
+        await session.execute(
+            sa.text("UPDATE config_params SET value='100' WHERE key='combat.retreat_chance_pct'")
+        )
+        await expeditions.resolve_choice(session, character, str(evade["key"]), rng=random.Random(1))
+        return
+    # «Обогнуть стороной» у роя — обычный безопасный выход
+    safe = next(
+        (c for c in choices if not (c.get("outcome") or {}).get("dodge")),
+        None,
     )
-    await expeditions.resolve_choice(session, character, key, rng=random.Random(1))
+    assert safe is not None
+    await expeditions.resolve_choice(session, character, str(safe["key"]), rng=random.Random(1))
 
 
 async def _go(session, character, expedition, rng=None) -> ExpeditionEvent | None:

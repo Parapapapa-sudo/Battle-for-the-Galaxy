@@ -347,11 +347,35 @@ async def search_leave(session: AsyncSession, character: Character) -> str:
 
 
 # --- «Уклонение от астероидов» (ТЗ) -----------------------------------------------
+#
+# Механика: серия волн (8–15). Каждая волна — скрытая пауза 5–20 сек без единой
+# кнопки, затем сигнал: кнопка «Уклониться!» и окно реакции 5 сек. Не успел —
+# урон 10% от макс. прочности. Отказ от события невозможен.
 
 
 def dodge_state(event: ExpeditionEvent) -> dict[str, Any] | None:
     state = (event.resolution or {}).get("dodge")
     return dict(state) if isinstance(state, dict) else None
+
+
+async def _dodge_wait_delay(session: AsyncSession) -> int:
+    lo = int(await stores.get_param(session, "dodge.wait_min_sec", 5))
+    hi = int(await stores.get_param(session, "dodge.wait_max_sec", 20))
+    return random.randint(min(lo, hi), max(lo, hi))
+
+
+def _add_dodge_timer(
+    session: AsyncSession, character: Character, event: ExpeditionEvent,
+    *, timer_type: str, fires_at: datetime,
+) -> None:
+    session.add(
+        Timer(
+            type=timer_type,
+            character_id=character.id,
+            payload={"event_id": str(event.id)},
+            fires_at=fires_at,
+        )
+    )
 
 
 async def start_dodge(
@@ -360,49 +384,81 @@ async def start_dodge(
     expedition: Expedition,
     event: ExpeditionEvent,
     spec: dict[str, Any],
-) -> None:
-    """Исход «dodge»: N волн; каждая — окно реакции сразу (без фазы поиска)."""
-    waves = int(spec.get("waves", 3))
-    window = int(await stores.get_param(session, "dodge.window_sec", 7))
-    deadline = datetime.now(UTC) + timedelta(seconds=window)
+) -> int:
+    """Исход «dodge»: случайное число волн; старт — скрытая пауза (кнопок нет)."""
+    lo = int(spec.get("waves_min", await stores.get_param(session, "dodge.waves_min", 8)))
+    hi = int(spec.get("waves_max", await stores.get_param(session, "dodge.waves_max", 15)))
+    waves = random.randint(min(lo, hi), max(lo, hi))
+    delay = await _dodge_wait_delay(session)
     event.resolution = {
         "outcome": {"dodge": spec},
-        "dodge": {"waves_left": waves, "deadline": deadline.isoformat(), "hits": 0},
+        "dodge": {
+            "waves_left": waves,
+            "phase": "wait",
+            "deadline": None,
+            "hits": 0,
+        },
     }
-    session.add(
-        Timer(
-            type="event_dodge_expire",
-            character_id=character.id,
-            payload={"event_id": str(event.id)},
-            fires_at=deadline,
-        )
+    _add_dodge_timer(
+        session, character, event,
+        timer_type="event_dodge_signal",
+        fires_at=datetime.now(UTC) + timedelta(seconds=delay),
+    )
+    await session.flush()
+    return waves
+
+
+async def dodge_signal(session: AsyncSession, payload: dict[str, Any]) -> None:
+    """Пауза прошла: ВОЛНА. Открывается окно реакции с кнопкой (ТЗ)."""
+    event = await session.get(ExpeditionEvent, uuid.UUID(str(payload["event_id"])))
+    if event is None or event.status != "offered":
+        return
+    state = dodge_state(event)
+    if state is None or state.get("phase") != "wait":
+        return
+    window = int(await stores.get_param(session, "dodge.window_sec", 5))
+    deadline = datetime.now(UTC) + timedelta(seconds=window)
+    state["phase"] = "alert"
+    state["deadline"] = deadline.isoformat()
+    await _save_dodge(event, state)
+    character = await _event_owner(session, event)
+    _add_dodge_timer(
+        session, character, event,
+        timer_type="event_dodge_expire", fires_at=deadline,
+    )
+    await stores.add_outbox(
+        session,
+        character_id=character.id,
+        text=(
+            f"☄️ ВОЛНА! Жмите «Уклониться» — {window} сек! "
+            f"Осталось волн: {state['waves_left']}."
+        ),
     )
     await session.flush()
 
 
 async def dodge_evade(session: AsyncSession, character: Character) -> str:
-    """Кнопка «Уклониться!» в окно реакции: волна пройдена (ТЗ)."""
+    """Кнопка «Уклониться!» в окне реакции: волна пройдена (ТЗ)."""
     event = await _current_event_for(session, character)
     state = dodge_state(event) if event is not None else None
     if event is None or state is None:
         raise DomainError("no_dodge", "Нет активного уклонения.")
+    if state.get("phase") != "alert":
+        raise DomainError("not_ready", "Волны ещё нет — ждите сигнала.")
     deadline = datetime.fromisoformat(str(state["deadline"]))
     if deadline < datetime.now(UTC):
         raise DomainError("too_late", "Опоздали — астероид уже рядом!")
 
     state["waves_left"] = int(state["waves_left"]) - 1
     if int(state["waves_left"]) > 0:
-        window = int(await stores.get_param(session, "dodge.window_sec", 7))
-        deadline = datetime.now(UTC) + timedelta(seconds=window)
-        state["deadline"] = deadline.isoformat()
+        delay = await _dodge_wait_delay(session)
+        state["phase"] = "wait"
+        state["deadline"] = None
         await _save_dodge(event, state)
-        session.add(
-            Timer(
-                type="event_dodge_expire",
-                character_id=character.id,
-                payload={"event_id": str(event.id)},
-                fires_at=deadline,
-            )
+        _add_dodge_timer(
+            session, character, event,
+            timer_type="event_dodge_signal",
+            fires_at=datetime.now(UTC) + timedelta(seconds=delay),
         )
         await session.flush()
         return f"🚀 Уклонились! Впереди ещё волн: {state['waves_left']}."
@@ -436,12 +492,12 @@ async def _finish_dodge(session: AsyncSession, event: ExpeditionEvent, state: di
 
 
 async def dodge_expire(session: AsyncSession, payload: dict[str, Any]) -> None:
-    """Окно реакции истекло: астероид бьёт по корпусу, волна засчитана (ТЗ)."""
+    """Окно реакции истекло: астероид бьёт по корпусу (10% макс.), волна засчитана (ТЗ)."""
     event = await session.get(ExpeditionEvent, uuid.UUID(str(payload["event_id"])))
     if event is None or event.status != "offered":
         return
     state = dodge_state(event)
-    if state is None:
+    if state is None or state.get("phase") != "alert":
         return
     deadline = datetime.fromisoformat(str(state["deadline"]))
     if deadline > datetime.now(UTC):
@@ -452,24 +508,21 @@ async def dodge_expire(session: AsyncSession, payload: dict[str, Any]) -> None:
 
     ship = await get_ship(session, character.id)
     cap = await effective_max_hull(session, character)
-    dmg_pct = int(await stores.get_param(session, "dodge.damage_pct", 5))
+    dmg_pct = int(await stores.get_param(session, "dodge.damage_pct", 10))
     damage = max(1, cap * dmg_pct // 100)
     damage = min(damage, max(0, ship.current_hull - 1))  # поле не добивает корабль
     ship.current_hull -= damage
     state["hits"] = int(state.get("hits", 0)) + 1
     state["waves_left"] = int(state["waves_left"]) - 1
     if int(state["waves_left"]) > 0:
-        window = int(await stores.get_param(session, "dodge.window_sec", 7))
-        deadline = datetime.now(UTC) + timedelta(seconds=window)
-        state["deadline"] = deadline.isoformat()
+        delay = await _dodge_wait_delay(session)
+        state["phase"] = "wait"
+        state["deadline"] = None
         await _save_dodge(event, state)
-        session.add(
-            Timer(
-                type="event_dodge_expire",
-                character_id=character.id,
-                payload={"event_id": str(event.id)},
-                fires_at=deadline,
-            )
+        _add_dodge_timer(
+            session, character, event,
+            timer_type="event_dodge_signal",
+            fires_at=datetime.now(UTC) + timedelta(seconds=delay),
         )
         await stores.add_outbox(
             session,

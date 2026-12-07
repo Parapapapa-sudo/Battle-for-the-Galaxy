@@ -162,7 +162,13 @@ async def test_expedition_bonus_drop(session, seeded):
     offered = await expeditions._current_offered_event(session, expedition)
     if offered is not None:
         choices = offered.snapshot["script"]["choices"]
-        safe = next((c for c in choices if "battle" not in (c.get("outcome") or {})), choices[0])
+        safe = next(
+            (
+                c for c in choices
+                if not {"battle", "dodge"} & set((c.get("outcome") or {}).keys())
+            ),
+            choices[0],
+        )
         await expeditions.resolve_choice(session, character, str(safe["key"]), rng=random.Random(1))
 
     _, rows = await characters.list_inventory(session, character.id)

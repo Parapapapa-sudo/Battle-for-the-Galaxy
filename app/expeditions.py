@@ -784,12 +784,13 @@ async def _apply_outcome(
         return effects
     dodge_spec = outcome.get("dodge")
     if isinstance(dodge_spec, dict):
-        # «Уклонение от астероидов» (ТЗ): волны с окном реакции
+        # «Уклонение от астероидов» (ТЗ): волны со скрытыми паузами и сигналом
         from app import eventgames
 
-        await eventgames.start_dodge(session, character, expedition, event, dodge_spec)
-        waves = int(dodge_spec.get("waves", 3))
-        effects.append(f"☄️ Астероидный рой! Волн: {waves}. Уклоняйтесь кнопкой вовремя!")
+        waves = await eventgames.start_dodge(session, character, expedition, event, dodge_spec)
+        effects.append(
+            f"☄️ Астероидный рой! Волн: {waves}. Кнопки скроются — ловите сигнал!"
+        )
         await session.flush()
         return effects
     search_spec = outcome.get("search")
@@ -1536,9 +1537,11 @@ def describe_event(
         blocks.append(f"⏳ Идёт ожидание (до {ends_at[:16].replace('T', ' ')} UTC)…")
     elif resolution.get("dodge"):
         state = resolution["dodge"] or {}
-        blocks.append(
-            f"☄️ Уклоняйтесь! Волн осталось: {int(state.get('waves_left', 0))}"
-        )
+        left = int(state.get("waves_left", 0))
+        if state.get("phase") == "alert":
+            blocks.append(f"☄️ ВОЛНА! Жмите «Уклониться»! (осталось волн: {left})")
+        else:
+            blocks.append(f"☄️ Рой астероидов… Волн осталось: {left}. Ждите сигнал!")
     elif resolution.get("search"):
         state = resolution["search"] or {}
         phase = str(state.get("phase", "idle"))
