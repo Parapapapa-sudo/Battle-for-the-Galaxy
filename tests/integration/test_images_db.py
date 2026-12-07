@@ -125,6 +125,10 @@ async def test_commands_carry_image_packs(session, seeded, sessions):
     r = await send("go")
     assert r.image_pack == "travel"  # экран пути
 
+    # старт возвращения: пак «возвращение в космопорт» (ТЗ)
+    r = await send("return")
+    assert r.image_pack == "port_arrival"
+
     # прибытие: outbox-уведомление несёт payload с паком port_main
     from datetime import UTC, datetime, timedelta
 
@@ -158,4 +162,4 @@ async def test_commands_carry_image_packs(session, seeded, sessions):
             )
         )
     ).all()
-    assert rows and rows[-1].payload == {"image_pack": "port_arrival"}  # прибытие (ТЗ)
+    assert rows and rows[-1].payload == {"image_pack": "port_main"}  # прибытие в зал (ТЗ)
