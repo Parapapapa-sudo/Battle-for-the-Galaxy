@@ -5,8 +5,11 @@
 никаких загрузок на лету в момент отправки.
 """
 import asyncio
+import sys
 import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # запуск как скрипта
 
 import sqlalchemy as sa
 
