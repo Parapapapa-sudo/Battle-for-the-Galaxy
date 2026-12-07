@@ -684,6 +684,15 @@ async def _apply_outcome(
 ) -> list[str]:
     """Применяет исход: награды (прямой дроп при полном инвентаре — ТЗ), урон корпусу."""
     effects: list[str] = []
+    fuel_delta = int(outcome.get("fuel", 0))
+    if fuel_delta:
+        before = expedition.fuel_remaining
+        expedition.fuel_remaining = max(0, before + fuel_delta)
+        actual = expedition.fuel_remaining - before
+        if actual:
+            effects.append(
+                t("effect_fuel", character.lang, delta=f"+{actual}" if actual > 0 else str(actual))
+            )
     luck_delta = int(outcome.get("luck", 0))
     if luck_delta:
         character.luck += luck_delta

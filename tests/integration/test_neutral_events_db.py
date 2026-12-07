@@ -247,3 +247,22 @@ async def test_dodge_cannot_refuse(session, seeded):
     assert event.snapshot.get("can_refuse") is False
     with pytest.raises(DomainError):
         await expeditions.decline_event(session, character)
+
+
+@requires_db
+async def test_dodge_bypass_costs_fuel(session, seeded):
+    """Облёт роя: −10 топлива, без награды; проход полем топливо не тратит (ТЗ)."""
+    from app.models_game import Expedition, Ship
+
+    character = await _character(session, seeded)
+    ship = await session.get(Ship, character.id)
+    ship.fuel = 50
+    event = await _forced_event(session, character, "asteroid_swarm")
+    expedition = await session.get(Expedition, event.expedition_id)
+    fuel_before = expedition.fuel_remaining
+
+    await expeditions.resolve_choice(session, character, "2", rng=random.Random(1))
+    await session.refresh(expedition)
+    assert expedition.fuel_remaining == fuel_before - 10
+    await session.refresh(event)
+    assert event.status == "resolved"
