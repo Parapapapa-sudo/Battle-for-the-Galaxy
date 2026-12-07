@@ -248,21 +248,21 @@ async def test_craft_completion_grants_result_via_timer(session, seeded, bus):
 async def test_instant_craft_consumable_and_qty(session, seeded):
     """Расходники крафтятся мгновенно (без таймера/слота); крафт ×N списывает ×N."""
     character = await _character(session, seeded, scrap=10)
-    # мгновенный: job=None, результат сразу, таймера нет
+    # мгновенный: job=None, результат сразу, таймера нет (пачка ×50)
     job = await crafting.start_craft(session, character, "craft_nano_patch")
     assert job is None
     _, items = await characters.list_inventory(session, character.id)
-    assert sum(r.qty for r in items if r.code == "nano_patch") == 3 + 1
+    assert sum(r.qty for r in items if r.code == "nano_patch") == 3 + 50
     timer = await session.scalar(
         sa.select(Timer).where(Timer.type == "craft_done", Timer.status == "pending")
     )
     assert timer is None
 
-    # мгновенный ×3: материалы ×3 (9 лома), результат ×3
+    # мгновенный ×3: материалы ×3 (9 лома), результат ×3 пачки
     job = await crafting.start_craft(session, character, "craft_nano_patch", qty=3)
     assert job is None
     _, items = await characters.list_inventory(session, character.id)
-    assert sum(r.qty for r in items if r.code == "nano_patch") == 4 + 3
+    assert sum(r.qty for r in items if r.code == "nano_patch") == 53 + 150
     assert sum(r.qty for r in items if r.code == "scrap_metal") == 20 - 3 - 9
 
     # max_craftable: лома осталось 8, рецепт ремкомплекта — 5 → максимум 1
@@ -287,7 +287,7 @@ async def test_craft_luck_crit_doubles_instant_result(session, seeded):
     job = await crafting.start_craft(session, character, "craft_nano_patch")
     assert job is None
     _, items = await characters.list_inventory(session, character.id)
-    assert sum(r.qty for r in items if r.code == "nano_patch") == 3 + 2  # база 1, крит ×2
+    assert sum(r.qty for r in items if r.code == "nano_patch") == 3 + 100  # пачка 50, крит ×2
 
 
 async def test_craft_luck_crit_doubles_timed_result(session, seeded, bus):

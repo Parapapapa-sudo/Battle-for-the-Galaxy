@@ -535,7 +535,7 @@ async function viewCraft() {
   const INSTANT = new Set(["consumable", "buff"]);
   const craftCard = (r) => {
     const mats = r.materials.map(m =>
-      `<span class="mat ${m.have < m.need ? "lack" : ""}">${m.icon ? `<img src="${m.icon}">` : ""}${m.name} ${m.need}/${m.have}</span>`
+      `<span class="mat ${m.have < m.need ? "lack" : ""}">${m.icon ? `<img src="${m.icon}">` : ""}${m.name} ${m.have}/${m.need}</span>`
     ).join("");
     const maxN = r.materials.length
       ? Math.min(...r.materials.map(m => Math.floor(m.have / Math.max(1, m.need))))
