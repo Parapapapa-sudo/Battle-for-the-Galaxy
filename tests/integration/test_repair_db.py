@@ -99,14 +99,17 @@ async def test_repair_keyboard_buttons_only_when_damaged(session, seeded):
     kb = await keyboard_for_character(session, character.id)
     assert kb is not None
     labels = [b["action"]["label"] for row in kb["buttons"] for b in row]
-    assert "🔧 Ремкомплект" not in labels
+    assert "🔧 Ремонт" not in labels
 
     ship.current_hull = 40
     await session.flush()
     kb = await keyboard_for_character(session, character.id)
     assert kb is not None
     labels = [b["action"]["label"] for row in kb["buttons"] for b in row]
-    assert "🔧 Ремкомплект" in labels and "🪙 Ремонт за кванты" not in labels  # за кванты нет (ТЗ)
+    assert "🔧 Ремонт" in labels and "🪙 Ремонт за кванты" not in labels  # за кванты нет (ТЗ)
+    # «Заправиться» и «Ремонт» — на одной строке (ТЗ)
+    rows = [[b["action"]["label"] for b in row] for row in kb["buttons"]]
+    assert any("⛽ Заправиться" in r and "🔧 Ремонт" in r for r in rows)
 
 
 @requires_db

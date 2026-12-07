@@ -105,7 +105,13 @@ def quest_progress_line(quest_state: CharacterQuest, quest: QuestTemplate, lang:
         need = int(objective.get("count", 1))
         have = min(int(quest_state.progress.get(str(idx), 0)), need)
         otype = str(objective.get("type"))
-        label = t(f"obj_{otype}", lang)
+        if objective.get("faction"):
+            label = t(
+                "obj_faction_kills", lang,
+                faction=t(f"faction_{objective['faction']}", lang),
+            )
+        else:
+            label = t(f"obj_{otype}", lang)
         if label == f"obj_{otype}":  # неизвестный тип — код как есть
             label = otype
         parts.append(f"{label}: {have}/{need}")
@@ -200,6 +206,9 @@ async def track(session: AsyncSession, character: Character, event_type: str, da
             if objective.get("type") != event_type:
                 continue
             if objective.get("code") and objective.get("code") != data.get("code"):
+                continue
+            # цель «победы над фракцией X» — засчитываются только враги этой фракции
+            if objective.get("faction") and objective.get("faction") != data.get("faction"):
                 continue
             key = str(idx)
             quest_state.progress[key] = int(quest_state.progress.get(key, 0)) + 1

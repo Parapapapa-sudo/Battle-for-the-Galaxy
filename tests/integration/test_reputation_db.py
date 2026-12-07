@@ -188,7 +188,9 @@ async def test_faction_quest_offer_flow(session, seeded):
 
     goal = active.objectives[0]
     for _ in range(int(goal.get("count", 1))):
-        await quests_mod.track(session, character, str(goal["type"]))
+        await quests_mod.track(
+            session, character, str(goal["type"]), {"faction": goal.get("faction")}
+        )
     state = await session.scalar(
         sa.select(CharacterQuest).where(
             CharacterQuest.character_id == character.id,
@@ -374,3 +376,50 @@ async def test_event_outcome_reputation(session, seeded):
     block = await reputation.describe_reputations(session, character)
     assert "Хранители завесы" in block and "Нейтралитет" in block
     assert "Враждебность" in block  # red_syndicate -300
+
+
+@requires_db
+async def test_faction_quest_counts_only_target_faction(session, seeded):
+    """Квест «победить N кораблей фракции X»: враги других фракций не считаются."""
+    from app.models_game import CharacterQuest, QuestTemplate
+
+    character = await _character(session, seeded)
+    quest = await session.scalar(
+        sa.select(QuestTemplate).where(QuestTemplate.code == "faction_quest_helios")
+    )
+    assert quest is not None
+    objective = quest.objectives[0]
+    assert objective.get("faction") == "pirates"
+    session.add(
+        CharacterQuest(character_id=character.id, quest_id=quest.id, status="active")
+    )
+    character.tracked_quest = quest.code
+    await session.flush()
+
+    # бой с кораблём Гелиоса (не пират) — прогресса нет
+    ship = await session.get(Ship, character.id)
+    assert ship is not None
+    ship.base_max_hull = 2000
+    ship.current_hull = 2000
+    await session.flush()
+    battle = await battles.start_battle(session, character, enemy_code="solar_scout")
+    await battles._finish_win(
+        session, character, battle, await battles._battle_loadout(session, battle),
+        random.Random(1),
+    )
+    state = await session.scalar(
+        sa.select(CharacterQuest).where(
+            CharacterQuest.character_id == character.id,
+            CharacterQuest.quest_id == quest.id,
+        )
+    )
+    assert state is not None and int(state.progress.get("0", 0)) == 0
+
+    # бой с пиратом — прогресс засчитан
+    battle = await battles.start_battle(session, character, enemy_code="pirate_scout")
+    await battles._finish_win(
+        session, character, battle, await battles._battle_loadout(session, battle),
+        random.Random(1),
+    )
+    await session.refresh(state)
+    assert int(state.progress.get("0", 0)) == 1

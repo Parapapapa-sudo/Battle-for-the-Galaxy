@@ -242,7 +242,7 @@ async def keyboard_for_character(
             ws_rows = [["refuel"], ["mods", "recipes"], ["inv"]]
         repair_rows = await _repair_rows(session, character, lang)
         if repair_rows:
-            ws_rows[1:1] = repair_rows
+            ws_rows[0] = ws_rows[0] + repair_rows[0]  # «Заправиться» и «Ремонт» — одна строка
         ws_rows += transfer_rows
         ws_rows.append([("hall main", t("kb_hall_main", lang))])
         return vk_keyboard(ws_rows, lang)

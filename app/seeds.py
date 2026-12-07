@@ -307,45 +307,47 @@ SHOP_OFFERS: list[dict[str, Any]] = [
 
 
 # --- Фракционные квесты-предложения в экспедиции (1%, только нейтральные) ---
+# Каждая нейтральная фракция просит победить несколько кораблей ДРУГОЙ
+# нейтральной фракции (objectives.battle_won + фильтр faction).
 FACTION_QUESTS: list[dict[str, Any]] = [
     dict(
         code="faction_quest_pirates",
         faction="pirates",
-        name="Уважение Пепельного Предела",
-        description="Пираты готовы считаться с вами: докажите силу — победите 2 противников.",
-        objectives=[{"type": "battle_won", "count": 2}],
+        name="Счёт с Гелиосом",
+        description="Пираты платят за головы карателей: победите 3 корабля Гелиоса.",
+        objectives=[{"type": "battle_won", "count": 3, "faction": "helios"}],
         rewards={"quant": 300, "xp": 30, "reputation": {"pirates": 500}},
     ),
     dict(
         code="faction_quest_helios",
         faction="helios",
         name="Испытание Гелиоса",
-        description="Гелиос проверяет новичков делом: разберитесь с 5 событиями экспедиций.",
-        objectives=[{"type": "event_resolved", "count": 5}],
+        description="Гелиос проверяет новичков делом: победите 3 пиратских корабля.",
+        objectives=[{"type": "battle_won", "count": 3, "faction": "pirates"}],
         rewards={"quant": 300, "xp": 30, "reputation": {"helios": 500}},
     ),
     dict(
         code="faction_quest_dark_cartel",
         faction="dark_cartel",
         name="Услуга Тёмного картеля",
-        description="Картель ценит деловых: разберитесь с 5 событиями экспедиций.",
-        objectives=[{"type": "event_resolved", "count": 5}],
+        description="Картель ценит деловых: победите 3 корабля Хранителей завесы.",
+        objectives=[{"type": "battle_won", "count": 3, "faction": "veil_keepers"}],
         rewards={"quant": 300, "xp": 30, "reputation": {"dark_cartel": 500}},
     ),
     dict(
         code="faction_quest_veil_keepers",
         faction="veil_keepers",
         name="Служба Хранителей завесы",
-        description="Хранители ищут союзников: разберитесь с 5 событиями экспедиций.",
-        objectives=[{"type": "event_resolved", "count": 5}],
+        description="Хранители просит зачистить следы: победите 3 корабля Красного синдиката.",
+        objectives=[{"type": "battle_won", "count": 3, "faction": "red_syndicate"}],
         rewards={"quant": 300, "xp": 30, "reputation": {"veil_keepers": 500}},
     ),
     dict(
         code="faction_quest_red_syndicate",
         faction="red_syndicate",
         name="Контракт Красного синдиката",
-        description="Синдикат платит за результат: победите 2 противников.",
-        objectives=[{"type": "battle_won", "count": 2}],
+        description="Синдикат платит за результат: победите 3 корабля Тёмного картеля.",
+        objectives=[{"type": "battle_won", "count": 3, "faction": "dark_cartel"}],
         rewards={"quant": 300, "xp": 30, "reputation": {"red_syndicate": 500}},
     ),
 ]

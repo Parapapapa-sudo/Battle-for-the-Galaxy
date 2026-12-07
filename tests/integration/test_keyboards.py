@@ -276,7 +276,7 @@ async def test_expedition_menu_and_battle_keyboard(session, seeded):
             .limit(1)
         )
         if last is not None and last.status == "offered":
-            # боевые события отказ не принимают — пропускаем «Проскочить» (100%)
+            # отказ запрещён: сначала «Проскочить» (evade, 100%), иначе мирный выбор
             if last.snapshot.get("can_refuse", False):
                 await expeditions.decline_event(session, character)
             else:
@@ -286,13 +286,18 @@ async def test_expedition_menu_and_battle_keyboard(session, seeded):
                         "WHERE key='combat.retreat_chance_pct'"
                     )
                 )
-                evade_key = next(
-                    str(c["key"])
-                    for c in last.snapshot["script"]["choices"]
-                    if "evade" in (c.get("outcome") or {})
+                choices = last.snapshot["script"]["choices"]
+                evade = next(
+                    (c for c in choices if "evade" in (c.get("outcome") or {})), None
                 )
+                if evade is None:
+                    long_keys = {"battle", "dodge", "wait", "search", "pvp_battle", "pvp_peace"}
+                    evade = next(
+                        c for c in choices
+                        if not long_keys & set((c.get("outcome") or {}).keys())
+                    )
                 await expeditions.resolve_choice(
-                    session, character, evade_key, rng=random.Random(1)
+                    session, character, str(evade["key"]), rng=random.Random(1)
                 )
     kb = await keyboard_for_character(session, character.id)
     assert kb is not None
@@ -332,13 +337,14 @@ async def test_interactive_event_shows_choice_buttons(session, seeded):
     payloads = [b["action"]["payload"] for row in kb["buttons"] for b in row]
     assert any("choice 1" in p for p in payloads)
     assert any("choice 2" in p for p in payloads)
-    # отказ — только у событий без собственного «выхода» (evade/бой) (ТЗ)
+    # отказ — только у событий без собственного «выхода» и с разрешённым отказом (ТЗ)
     assert event is not None
     has_own_escape = any(
         any(k in (c.get("outcome") or {}) for k in ("evade", "battle", "pvp_battle", "pvp_peace"))
         for c in event.snapshot["script"]["choices"]
     )
-    if has_own_escape:
+    refuse_allowed = bool(event.snapshot.get("can_refuse", True))
+    if has_own_escape or not refuse_allowed:
         assert "⏭ Пропустить" not in labels
         assert "decline" not in " ".join(payloads)
     else:

@@ -27,6 +27,7 @@ from app.models_game import (
     EnemyAbility,
     EnemyTemplate,
     Expedition,
+    Faction,
     ItemTemplate,
     LootEntry,
     ShipTemplate,
@@ -297,12 +298,17 @@ async def _finish_win(
     await adaptive.on_enemy_killed(session, character)
     loot_mult = await adaptive.loot_multiplier(session, character)
 
+    template = await session.get(EnemyTemplate, battle.enemy_template_id)
+    faction_code: str | None = None
+    if template is not None and template.faction_id is not None:
+        faction = await session.get(Faction, template.faction_id)
+        faction_code = faction.code if faction is not None else None
+
     from app.quests import track
 
-    await track(session, character, "battle_won", {"enemy": loadout.code})
+    await track(session, character, "battle_won", {"enemy": loadout.code, "faction": faction_code})
 
     gained: list[str] = []
-    template = await session.get(EnemyTemplate, battle.enemy_template_id)
     if template is not None and template.loot_table_id is not None:
         rows = (
             await session.execute(
@@ -397,8 +403,6 @@ async def _finish_win(
     )
     if pvp_battle:
         # PvP-победа (ТЗ): минус репутация у фракции соперника, плюс у своей
-        from app.models_game import Faction
-
         rep_deltas: dict[str, int] = {}
         own = (
             await session.get(Faction, character.faction_id)

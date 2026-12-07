@@ -218,6 +218,12 @@ RU: dict[str, str] = {
     "obj_expedition_start": "вылетов в экспедицию",
     "obj_event_resolved": "событий разрешено",
     "obj_battle_won": "побед в бою",
+    "obj_faction_kills": "побед над фракцией «{faction}»",
+    "faction_pirates": "Пираты",
+    "faction_helios": "Гелиос",
+    "faction_dark_cartel": "Тёмный картель",
+    "faction_veil_keepers": "Хранители завесы",
+    "faction_red_syndicate": "Красный синдикат",
     "obj_crafted": "предметов создано",
     "fevents_title": "🌐 Фракционные события:",
     "fevent_item": "— {name}: общий прогресс {total}/{goal} (до {until})",
@@ -245,7 +251,7 @@ RU: dict[str, str] = {
         "⛽ Аварийная заправка: топливо {fuel}/{cap}. Бак был пуст, а квантов не хватало — "
         "на этот раз бесплатно."
     ),
-    "kb_repair_kit": "🔧 Ремкомплект",
+    "kb_repair_kit": "🔧 Ремонт",
     "kb_repair_quant": "🪙 Ремонт за кванты",
     "kb_track_quest": "👁 Отслеживать «{name}»",
     "hall_main": "🏢 Основной зал космопорта.",
@@ -544,6 +550,12 @@ EN: dict[str, str] = {
     "obj_expedition_start": "expeditions launched",
     "obj_event_resolved": "events resolved",
     "obj_battle_won": "battles won",
+    "obj_faction_kills": "victories over «{faction}»",
+    "faction_pirates": "Pirates",
+    "faction_helios": "Helios",
+    "faction_dark_cartel": "Dark Cartel",
+    "faction_veil_keepers": "Veil Keepers",
+    "faction_red_syndicate": "Red Syndicate",
     "obj_crafted": "items crafted",
     "fevents_title": "🌐 Faction events:",
     "fevent_item": "— {name}: common progress {total}/{goal} (until {until})",
@@ -570,7 +582,7 @@ EN: dict[str, str] = {
         "⛽ Emergency refuel: fuel {fuel}/{cap}. The tank was empty and you had too few "
         "Quants — this one is free."
     ),
-    "kb_repair_kit": "🔧 Repair kit",
+    "kb_repair_kit": "🔧 Repair",
     "kb_repair_quant": "🪙 Repair for Quants",
     "kb_track_quest": "👁 Track «{name}»",
     "hall_main": "🏢 Spaceport main hall.",
