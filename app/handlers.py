@@ -304,10 +304,11 @@ async def cmd_exp(session: AsyncSession, ctx: CommandContext, args: dict[str, An
 async def cmd_launch(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
     character = await _load(session, ctx)
     expedition = await expeditions.launch_expedition(session, character)
+    # вместо текста запуска — состояние корабля (тот же блок, что и после событий)
     return CommandResult(
-        message=t("launch_started", character.lang, fuel=expedition.fuel_remaining),
+        message=await expeditions.describe_ship_status(session, character),
         data={"expedition_id": str(expedition.id)},
-        image_pack="travel",
+        image_pack="between_events",
     )
 
 

@@ -121,7 +121,7 @@ async def test_commands_carry_image_packs(session, seeded, sessions):
     assert r.image_pack == "port_main"
 
     r = await send("launch")
-    assert r.image_pack == "travel"
+    assert r.image_pack == "between_events"  # старт = состояние корабля (ТЗ)
     r = await send("go")
     assert r.image_pack == "travel"  # экран пути
 
