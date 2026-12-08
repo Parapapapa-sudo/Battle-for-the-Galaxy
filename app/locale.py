@@ -299,6 +299,13 @@ RU: dict[str, str] = {
     "kb_use_nano_bots_large": "🧰 Большие", "kb_factions": "factions",
     # события (describe_event)
     "event_title": "🌌 Событие «{name}» (опасность: {danger})",
+    "ambush_title": "«Вражеский корабль» (опасность: {danger})",
+    "ambush_description": (
+        "Из глубины космической туманности появляется неизвестный корабль. "
+        "Едва вы его заметили, как его системы вооружения активируются. "
+        "Попытка установить связь не приносит результата.\n\n"
+        "Корабль явно настроен враждебно. Что будете делать?"
+    ),
     "event_refuse": "Отказ: decline",
     "event_outcome": "📖 Исход: {message}",
     "effect_got": "получено {qty}× {code}",
@@ -627,6 +634,12 @@ EN: dict[str, str] = {
     "kb_use_nano_patch": "🧰 Small", "kb_use_nano_bots_medium": "🧰 Medium",
     "kb_use_nano_bots_large": "🧰 Large", "kb_factions": "factions",
     "event_title": "🌌 Event «{name}» (danger: {danger})",
+    "ambush_title": "«Hostile ship» (danger: {danger})",
+    "ambush_description": (
+        "An unknown ship emerges from the depths of a nebula. The moment you "
+        "notice it, its weapon systems activate. Hails go unanswered.\n\n"
+        "The ship is clearly hostile. What will you do?"
+    ),
     "event_refuse": "Decline: decline",
     "event_outcome": "📖 Outcome: {message}",
     "effect_got": "received {qty}× {code}",

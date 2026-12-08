@@ -54,3 +54,47 @@ def test_header_kept_when_requested():
     text = describe_event(_event("resolved", dict(RESOLVED)), lang="ru", header=True)
     assert "Сигнал бедствия" in text
     assert "ничего не обнаружили" in text
+
+
+AMBUSH_SNAPSHOT = {
+    "code": "pirate_ambush",
+    "name": "Засада пиратов",
+    "description": "Скиттеры пиратов перехватывают ваш курс.",
+    "kind": "interactive",
+    "danger_min": 4,
+    "danger_max": 8,
+    "script": {
+        "choices": [
+            {"key": "1", "text": "Принять бой",
+             "outcome": {"battle": {"enemy": "pirate_scout"}}},
+            {"key": "2", "text": "Проскочить",
+             "outcome": {"evade": {"enemy": "pirate_scout"}}},
+        ]
+    },
+}
+
+
+def _ambush(status: str, resolution: dict[str, object]) -> ExpeditionEvent:
+    return ExpeditionEvent(
+        id=uuid.uuid4(),
+        expedition_id=uuid.uuid4(),
+        event_template_id=uuid.uuid4(),
+        seq=0,
+        snapshot=dict(AMBUSH_SNAPSHOT),
+        status=status,
+        resolution=resolution,
+    )
+
+
+def test_ambush_masks_enemy_before_battle():
+    """Засада: до принятия боя — общий шаблон без названия фракции (ТЗ)."""
+    text = describe_event(_ambush("offered", {}), lang="ru")
+    assert "Вражеский корабль" in text
+    assert "туманности" in text
+    assert "Засада пиратов" not in text
+    assert "пират" not in text.lower()
+
+
+def test_ambush_shows_real_name_after_resolution():
+    text = describe_event(_ambush("resolved", dict(RESOLVED)), lang="ru", header=True)
+    assert "Засада пиратов" in text

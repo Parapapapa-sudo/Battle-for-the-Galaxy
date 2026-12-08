@@ -262,6 +262,22 @@ def event_has_battle(snapshot: dict[str, Any]) -> bool:
     return bool(_battle_enemy_codes(snapshot.get("script")))
 
 
+def is_ambush_event(snapshot: dict[str, Any]) -> bool:
+    """Засада: КАЖДЫЙ выбор ведёт в бой или на обход — врага скрываем до боя (ТЗ).
+
+    События с мирными вариантами (спор, сигнал бедствия) не трогаем."""
+    choices = (snapshot.get("script") or {}).get("choices") or []
+    if not choices:
+        return False
+
+    def _combat(choice: dict[str, Any]) -> bool:
+        outcomes: list[dict[str, Any]] = [choice.get("outcome") or {}]
+        outcomes += [v or {} for v in choice.get("variants", [])]
+        return any("battle" in o or "evade" in o for o in outcomes)
+
+    return all(_combat(c) for c in choices)
+
+
 async def proceed(
     session: AsyncSession, character: Character, *, rng: random.Random | None = None
 ) -> tuple[ExpeditionEvent | None, str]:
@@ -1574,10 +1590,17 @@ def describe_event(
             low_max=low_max, high_min=high_min,
         )
         label = t(f"danger_{ {'низкая': 'low', 'средняя': 'medium', 'высокая': 'high'}.get(label, 'medium') }", lang)
-        blocks = [
-            t("event_title", lang, name=snap.get("name", "?"), danger=label),
-            snap.get("description", ""),
-        ]
+        # засада: врага не раскрываем до принятия боя — общий шаблон (ТЗ)
+        if event.status == "offered" and not resolution and is_ambush_event(snap):
+            blocks = [
+                t("ambush_title", lang, danger=label),
+                t("ambush_description", lang),
+            ]
+        else:
+            blocks = [
+                t("event_title", lang, name=snap.get("name", "?"), danger=label),
+                snap.get("description", ""),
+            ]
     if resolution.get("peace_pending"):
         # ожидание ответа соперника на «Разойтись мирно» (ТЗ)
         blocks.append(
