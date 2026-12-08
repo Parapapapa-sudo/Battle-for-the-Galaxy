@@ -523,15 +523,24 @@ async function viewCraft() {
         <button class="btn ghost" onclick="act('craftcancel ${j.idx}')">Отменить</button></div>`).join(""));
   }
   const CATS = [
-    ["consumable", "💊 Расходуемое"],
-    ["buff", "✨ Усиления (на 1 час)"],
-    ["module_active", "⚡ Активные модули"],
-    ["module_passive", "🔩 Пассивные модули"],
-    ["repair_kit", "🧰 Ремонт"],
-    ["resource", "⛏️ Ресурсы"],
+    ["consumable", "💊 Расходуемое, ремонт и усиления"],
+    ["repair_kit", null],  // входят в первый раздел
+    ["buff", null],
+    ["module_active", "⚡ Активные и пассивные модули"],
+    ["module_passive", null],
     ["component", "🧩 Компоненты"],
-    ["special", "💎 Особое"],
+    ["resource", null],
+    ["special", null],
   ];
+  // категории, сгруппированные по разделам (порядок как в CATS)
+  const GROUPS = [];
+  {
+    let current = null;
+    for (const [cat, title] of CATS) {
+      if (title) { current = { title, cats: [cat] }; GROUPS.push(current); }
+      else if (current) current.cats.push(cat);
+    }
+  }
   const INSTANT = new Set(["consumable", "buff"]);
   const craftCard = (r) => {
     const mats = r.materials.map(m =>
@@ -554,10 +563,10 @@ async function viewCraft() {
       ${buttons}
     </div>`;
   };
-  for (const [cat, title] of CATS) {
-    const list = d.recipes.filter(r => (r.result.category || "special") === cat);
+  for (const g of GROUPS) {
+    const list = d.recipes.filter(r => g.cats.includes(r.result.category || "special"));
     if (!list.length) continue;
-    html += `<div class="catch">${title}</div><div class="craftgrid">${list.map(craftCard).join("")}</div>`;
+    html += `<div class="catch">${g.title}</div><div class="craftgrid">${list.map(craftCard).join("")}</div>`;
   }
   return html;
 }

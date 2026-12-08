@@ -403,7 +403,7 @@ RECIPES: list[dict[str, Any]] = [
         code="craft_nano_patch",
         name="Нано-боты (малые)",
         result_item_code="nano_patch",
-        result_qty=50,  # пачка (ТЗ заказчика)
+        result_qty=1,
         materials=[{"code": "scrap_metal", "qty": 3}],
         duration_sec=45,
         cancel_return_pct=50,
@@ -412,10 +412,10 @@ RECIPES: list[dict[str, Any]] = [
         code="craft_nano_bots_medium",
         name="Нано-боты (средние)",
         result_item_code="nano_bots_medium",
-        result_qty=50,
-        # +2 малых бота как компонент (ТЗ заказчика)
-        materials=[{"code": "scrap_metal", "qty": 5}, {"code": "biogel", "qty": 2},
-                   {"code": "nano_patch", "qty": 2}],
+        result_qty=1,
+        # +1 малый бот как компонент (ТЗ заказчика)
+        materials=[{"code": "scrap_metal", "qty": 2}, {"code": "biogel", "qty": 1},
+                   {"code": "nano_patch", "qty": 1}],
         duration_sec=90,
         cancel_return_pct=50,
     ),
@@ -423,11 +423,11 @@ RECIPES: list[dict[str, Any]] = [
         code="craft_nano_bots_large",
         name="Нано-боты (большие)",
         result_item_code="nano_bots_large",
-        result_qty=50,
-        # +2 средних бота как компонент (ТЗ заказчика)
-        materials=[{"code": "scrap_metal", "qty": 8}, {"code": "biogel", "qty": 3},
+        result_qty=1,
+        # +1 средний бот как компонент (ТЗ заказчика)
+        materials=[{"code": "scrap_metal", "qty": 3}, {"code": "biogel", "qty": 2},
                    {"code": "energy_crystal", "qty": 1},
-                   {"code": "nano_bots_medium", "qty": 2}],
+                   {"code": "nano_bots_medium", "qty": 1}],
         duration_sec=180,
         cancel_return_pct=50,
     ),

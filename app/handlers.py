@@ -610,7 +610,8 @@ async def cmd_recipes(session: AsyncSession, ctx: CommandContext, args: dict[str
     if not recipes:
         return CommandResult(message=t("recipes_empty", lang))
     blocks = [t("recipes_title", lang)]
-    for r in recipes:
+
+    def _block(r: dict[str, Any]) -> str:
         mats = ", ".join(
             t("recipe_mat_item", lang, name=m["name"], have=min(m["have"], m["need"]), need=m["need"])
             for m in r["materials"]
@@ -626,8 +627,19 @@ async def cmd_recipes(session: AsyncSession, ctx: CommandContext, args: dict[str
         )
         if mats:
             block += "\n" + t("recipe_materials", lang, list=mats)
-        block += "\n" + status
-        blocks.append(block)
+        return block + "\n" + status
+
+    # разделы (ТЗ): расходуемое/ремонт/усиления; модули; компоненты
+    sections = [
+        ("recipes_sec_consumables", {"consumable", "repair_kit", "buff"}),
+        ("recipes_sec_modules", {"module_active", "module_passive"}),
+        ("recipes_sec_components", {"component", "resource", "special"}),
+    ]
+    for sec_key, cats in sections:
+        group = [r for r in recipes if (r["result"].get("category") or "special") in cats]
+        if not group:
+            continue
+        blocks.append(t(sec_key, lang) + "\n\n" + "\n\n".join(_block(r) for r in group))
     jobs = await crafting.running_jobs(session, character)
     if jobs:
         blocks.append(t("recipes_slots", lang, used=len(jobs), total=character.craft_slots))
@@ -644,7 +656,9 @@ async def cmd_craft(session: AsyncSession, ctx: CommandContext, args: dict[str, 
     if raw_qty in ("all", "всё", "все"):
         # «всё»: максимум, на что хватит материалов
         _, rows = await characters.list_inventory(session, character.id)
-        owned = {r.code: r.qty for r in rows}
+        owned: dict[str, int] = {}
+        for r in rows:
+            owned[r.code] = owned.get(r.code, 0) + int(r.qty)
         recipe_row = next(
             (r for r in await crafting.list_recipes(session, character) if r["code"] == code),
             None,

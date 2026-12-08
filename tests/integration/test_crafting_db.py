@@ -248,21 +248,21 @@ async def test_craft_completion_grants_result_via_timer(session, seeded, bus):
 async def test_instant_craft_consumable_and_qty(session, seeded):
     """Расходники крафтятся мгновенно (без таймера/слота); крафт ×N списывает ×N."""
     character = await _character(session, seeded, scrap=10)
-    # мгновенный: job=None, результат сразу, таймера нет (пачка ×50)
+    # мгновенный: job=None, результат сразу, таймера нет (1 шт за крафт)
     job = await crafting.start_craft(session, character, "craft_nano_patch")
     assert job is None
     _, items = await characters.list_inventory(session, character.id)
-    assert sum(r.qty for r in items if r.code == "nano_patch") == 3 + 50
+    assert sum(r.qty for r in items if r.code == "nano_patch") == 3 + 1
     timer = await session.scalar(
         sa.select(Timer).where(Timer.type == "craft_done", Timer.status == "pending")
     )
     assert timer is None
 
-    # мгновенный ×3: материалы ×3 (9 лома), результат ×3 пачки
+    # мгновенный ×3: материалы ×3 (9 лома), результат ×3
     job = await crafting.start_craft(session, character, "craft_nano_patch", qty=3)
     assert job is None
     _, items = await characters.list_inventory(session, character.id)
-    assert sum(r.qty for r in items if r.code == "nano_patch") == 53 + 150
+    assert sum(r.qty for r in items if r.code == "nano_patch") == 4 + 3
     assert sum(r.qty for r in items if r.code == "scrap_metal") == 20 - 3 - 9
 
     # max_craftable: лома осталось 8, рецепт ремкомплекта — 5 → максимум 1
@@ -287,7 +287,7 @@ async def test_craft_luck_crit_doubles_instant_result(session, seeded):
     job = await crafting.start_craft(session, character, "craft_nano_patch")
     assert job is None
     _, items = await characters.list_inventory(session, character.id)
-    assert sum(r.qty for r in items if r.code == "nano_patch") == 3 + 100  # пачка 50, крит ×2
+    assert sum(r.qty for r in items if r.code == "nano_patch") == 3 + 2  # база 1, крит ×2
 
 
 async def test_craft_luck_crit_doubles_timed_result(session, seeded, bus):
@@ -500,3 +500,19 @@ async def test_craft_module_recipe_grants_module(session, seeded):
     await modules.install_module(session, character, "sniper_complex")
     stats = await modules.effective_combat_stats(session, character)
     assert stats["crit_chance_pct"] == 20 + 3
+
+
+@requires_db
+async def test_recipes_sum_stacks_for_materials(session, seeded):
+    """Остаток материалов = сумма всех стаков, а не последний стак (ТЗ)."""
+    character = await _character(session, seeded, scrap=0)
+    # лимит стака металлолома 50 → 30+30 лягут в два стака
+    await characters.grant_items(session, character, code="scrap_metal", qty=30, allow_loss=True)
+    await characters.grant_items(session, character, code="scrap_metal", qty=30, allow_loss=True)
+    _, rows = await characters.list_inventory(session, character.id)
+    assert len([r for r in rows if r.code == "scrap_metal"]) == 2  # два стака
+
+    recipes = await crafting.list_recipes(session, character)
+    nano = next(r for r in recipes if r["code"] == "craft_nano_patch")
+    scrap = next(m for m in nano["materials"] if m["code"] == "scrap_metal")
+    assert scrap["have"] == 70  # стартовые 10 + два стака по 30 (сумма, а не 30)

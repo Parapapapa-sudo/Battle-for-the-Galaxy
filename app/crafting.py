@@ -54,7 +54,11 @@ async def list_recipes(session: AsyncSession, character: Character) -> list[dict
         )
     ).all()
     _, rows = await characters.list_inventory(session, character.id)
-    owned = {r.code: r.qty for r in rows}
+    # один предмет может лежать в нескольких стаках — суммируем (иначе остаток
+    # в рецептах показывал последний стак, а не общий запас)
+    owned: dict[str, int] = {}
+    for row in rows:
+        owned[row.code] = owned.get(row.code, 0) + int(row.qty)
     # имена предметов одним запросом — коды игроку не показываем
     codes = {r.result_item_code for r in recipes} | {
         str(mat["code"]) for r in recipes for mat in r.materials
@@ -239,7 +243,9 @@ async def start_craft(
 
     # проверка материалов ДО списания (ТЗ: при нехватке ничего не списывается)
     _, rows = await characters.list_inventory(session, character.id)
-    owned = {r.code: r.qty for r in rows}
+    owned: dict[str, int] = {}
+    for r in rows:
+        owned[r.code] = owned.get(r.code, 0) + int(r.qty)
     missing = []
     for mat in recipe.materials:
         lack = int(mat["qty"]) * qty - owned.get(str(mat["code"]), 0)
