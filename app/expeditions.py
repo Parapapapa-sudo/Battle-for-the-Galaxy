@@ -948,6 +948,14 @@ async def _apply_outcome(
             "battle_id": str(battle.id),
         }
         event.resolved_at = datetime.now(UTC)
+        # награда за бой из события (например, благодарность спасённого конвоя)
+        rep_deltas = outcome.get("reputation") or {}
+        if rep_deltas:
+            from app import reputation as reputation_app
+
+            effects.extend(
+                await reputation_app.apply_deltas(session, character, rep_deltas, character.lang)
+            )
         from app.quests import track
 
         await track(session, character, "event_resolved", {"code": event.snapshot.get("code")})
@@ -1005,6 +1013,25 @@ async def _apply_outcome(
                 qty=expedition.fuel_remaining - before_fuel,
             )
         )
+
+    # кванты: положительное — начисление; отрицательное — списание (не глубже нуля)
+    quant_delta = int(outcome.get("quant", 0))
+    if quant_delta:
+        from app import economy as economy_app
+
+        if quant_delta > 0:
+            await economy_app.credit(
+                session, character, economy_app.QUANT, quant_delta, reason="event_quant"
+            )
+            effects.append(t("effect_quant", character.lang, delta=f"+{quant_delta}"))
+        else:
+            wallet = await economy_app.get_wallet(session, character.id, economy_app.QUANT)
+            taken = min(wallet.balance, -quant_delta)
+            if taken:
+                await economy_app.debit(
+                    session, character, economy_app.QUANT, taken, reason="event_quant"
+                )
+                effects.append(t("effect_quant", character.lang, delta=str(-taken)))
 
     if grants_allowed:
         effects.extend(await _roll_expedition_drop(session, character, rng))

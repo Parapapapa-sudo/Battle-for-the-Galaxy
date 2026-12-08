@@ -250,8 +250,17 @@ async def _end_search(
         if found
         else f"🪐 Поиски завершены ({reason}). Ничего не нашли."
     )
-    await _finish(session, event, result_key=f"search_{reason}", effects=[summary])
+    # репутация из спецификации поиска (например, благодарность Синода за зонд)
     character = await _event_owner(session, event)
+    spec = ((event.resolution or {}).get("outcome") or {}).get("search") or {}
+    rep_deltas = spec.get("reputation") or {}
+    if rep_deltas:
+        from app import reputation as reputation_app
+
+        summary += "\n" + "\n".join(
+            await reputation_app.apply_deltas(session, character, rep_deltas, character.lang)
+        )
+    await _finish(session, event, result_key=f"search_{reason}", effects=[summary])
     from app.expeditions import _queue_status
 
     await _queue_status(session, character)
