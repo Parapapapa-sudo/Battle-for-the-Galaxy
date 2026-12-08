@@ -98,3 +98,24 @@ def test_ambush_masks_enemy_before_battle():
 def test_ambush_shows_real_name_after_resolution():
     text = describe_event(_ambush("resolved", dict(RESOLVED)), lang="ru", header=True)
     assert "Засада пиратов" in text
+
+
+def test_random_tip_splits_multiline_entries(monkeypatch):
+    """Элемент списка с переносами строк — пул отдельных подсказок (ТЗ)."""
+    import asyncio
+    from typing import Any
+
+    from app import stores as stores_mod
+    from app import tips
+
+    async def fake_get_param(session: Any, key: str, default: Any = None) -> Any:
+        if key == "tips.enabled":
+            return 1
+        if key == "tips.list":
+            return ["Совет один.\n\nСовет два.\n\nСовет три."]
+        return default
+
+    monkeypatch.setattr(stores_mod, "get_param", fake_get_param)
+    dummy: Any = None  # фейк не трогает сессию
+    seen = {asyncio.run(tips.random_tip(dummy)) for _ in range(60)}
+    assert seen == {"Совет один.", "Совет два.", "Совет три."}

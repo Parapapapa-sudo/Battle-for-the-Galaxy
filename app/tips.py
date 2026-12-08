@@ -15,13 +15,26 @@ from app.models_game import Character
 
 
 async def random_tip(session: AsyncSession) -> str | None:
-    """Случайная подсказка или None (выключено/список пуст)."""
+    """Случайная подсказка или None (выключено/список пуст).
+
+    Элементы списка дополнительно режем по пустым строкам: в админке подсказки
+    вводятся каждая с новой строки, а старые значения могли сохраниться одной
+    многострочной строкой — всё равно должен получиться пул.
+    """
     if not int(await stores.get_param(session, "tips.enabled", 1)):
         return None
     tips: Any = await stores.get_param(session, "tips.list", [])
     if not isinstance(tips, list):
         return None
-    texts = [str(t).strip() for t in tips if str(t).strip()]
+    texts: list[str] = []
+    for entry in tips:
+        raw = str(entry)
+        # приоритет: разделитель «пустая строка»; иначе каждая строка — подсказка
+        chunks = raw.split("\n\n") if "\n\n" in raw else raw.splitlines()
+        for chunk in chunks:
+            chunk = " ".join(chunk.split())
+            if chunk:
+                texts.append(chunk)
     if not texts:
         return None
     return random.choice(texts)
