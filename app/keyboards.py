@@ -46,6 +46,9 @@ LABEL_KEY = {
     "use nano_patch": "kb_use_nano_patch",
     "use nano_bots_medium": "kb_use_nano_bots_medium",
     "use nano_bots_large": "kb_use_nano_bots_large",
+    "use corrosion_grenade": "kb_use_corrosion_grenade",
+    "use crit_stim": "kb_use_crit_stim",
+    "use finisher_harpoon": "kb_use_finisher_harpoon",
     "factions": "kb_factions",
     "intro": "kb_start",
     "intro2": "kb_continue",
@@ -145,7 +148,7 @@ async def keyboard_for_character(
         owned = {r.code for r in inv_rows}
         heal_row: list[Any] = [
             f"use {code}" for code in allowed if code in owned
-        ][:3]
+        ][:4]
         rows: list[list[Any]] = [
             ["attack"] + [str(a["combat_cmd"]) for a in abilities],
             heal_row + ["retreat"],

@@ -446,3 +446,48 @@ async def test_event_offer_carries_battle_pack_payload(session, seeded):
     )
     assert row is not None
     assert (row.payload or {}).get("image_pack") == "battle_events"
+
+
+@requires_db
+async def test_corrosion_grenade_dot_ticks(session, seeded):
+    """Коррозионная граната: DoT наносит урон в начале ходов игрока (ТЗ)."""
+    character = await _character(session, seeded, hull=1000)
+    battle = await battles.start_battle(session, character, enemy_code="pirate_scout")
+    await characters.grant_items(session, character, code="corrosion_grenade", qty=1)
+    hull0 = int(battle.state["enemy_hull"])
+
+    battle = await battles.player_use_item(session, character, "corrosion_grenade", rng=random.Random(1))
+    assert battle.state["dot"] == {"damage": 6, "turns_left": 3}
+
+    battle = await battles.player_attack(session, character, rng=random.Random(2))
+    dot = battle.state.get("dot")
+    # тикнул один раз: 2 осталось; корпус уменьшился минимум на урон DoT
+    assert dot is not None and int(dot["turns_left"]) == 2
+    assert int(battle.state["enemy_hull"]) <= hull0 - 6
+
+
+@requires_db
+async def test_crit_stim_bonus_next_attack(session, seeded):
+    """Крит-стимулятор: +40% к шансу крита следующего удара, затем сгорает (ТЗ)."""
+    character = await _character(session, seeded, hull=1000)
+    battle = await battles.start_battle(session, character, enemy_code="pirate_scout")
+    await characters.grant_items(session, character, code="crit_stim", qty=1)
+    battle = await battles.player_use_item(session, character, "crit_stim", rng=random.Random(1))
+    assert int(battle.state["next_crit_bonus"]) == 40
+    battle = await battles.player_attack(session, character, rng=random.Random(3))
+    assert "next_crit_bonus" not in battle.state  # бонус израсходован
+
+
+@requires_db
+async def test_finisher_harpoon_missing_hull_damage(session, seeded):
+    """Гарпун добивания: урон = 20% от недостающей прочности противника (ТЗ)."""
+    character = await _character(session, seeded, hull=1000)
+    battle = await battles.start_battle(session, character, enemy_code="pirate_scout")
+    max_hull = int(battle.enemy_snapshot["max_hull"])
+    missing = max_hull // 2  # недостаёт половины
+    battle.state["enemy_hull"] = max_hull - missing
+    await session.flush()
+    await characters.grant_items(session, character, code="finisher_harpoon", qty=1)
+    battle = await battles.player_use_item(session, character, "finisher_harpoon", rng=random.Random(1))
+    # 20% от недостающей прочности
+    assert int(battle.state["enemy_hull"]) == max_hull - missing - max(1, missing * 20 // 100)

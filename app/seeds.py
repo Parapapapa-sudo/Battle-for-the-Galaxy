@@ -99,6 +99,49 @@ ITEMS: list[dict[str, Any]] = [
         losable_on_defeat=True,
         params={"heal_pct": 35, "heal": 35},
     ),
+    # --- боевые расходники атакующего типа (ТЗ заказчика) ---
+    dict(
+        code="corrosion_grenade",
+        name="Коррозионная граната",
+        description=(
+            "Боевой расходник: разбрызгивает едкий нанитовый туман — противник "
+            "получает урон в начале каждого вашего хода (3 хода)."
+        ),
+        category="consumable",
+        rarity="common",
+        stack_limit=20,
+        sellable=True,
+        tradable=True,
+        losable_on_defeat=True,
+        params={"dot_damage": 6, "dot_turns": 3},
+    ),
+    dict(
+        code="crit_stim",
+        name="Крит-стимулятор",
+        description="Боевой расходник: следующий ваш удар получает +40% к шансу крита.",
+        category="consumable",
+        rarity="common",
+        stack_limit=20,
+        sellable=True,
+        tradable=True,
+        losable_on_defeat=True,
+        params={"next_crit_pct": 40},
+    ),
+    dict(
+        code="finisher_harpoon",
+        name="Гарпун добивания",
+        description=(
+            "Боевой расходник: наносит урон, равный 20% от недостающей прочности "
+            "противника — чем ближе враг к гибели, тем больнее."
+        ),
+        category="consumable",
+        rarity="rare",
+        stack_limit=20,
+        sellable=True,
+        tradable=True,
+        losable_on_defeat=True,
+        params={"missing_hull_pct": 20},
+    ),
     # --- материалы крафта (ТЗ заказчика): металлы/руды/кристаллы/компоненты ---
     dict(code="durastal", name="Дюрасталь", category="resource", rarity="rare",
          description="Прочный металлический сплав для качественного корабельного оборудования.",
@@ -386,6 +429,34 @@ RECIPES: list[dict[str, Any]] = [
                    {"code": "energy_crystal", "qty": 1},
                    {"code": "nano_bots_medium", "qty": 2}],
         duration_sec=180,
+        cancel_return_pct=50,
+    ),
+    # боевые расходники атакующего типа (ТЗ заказчика)
+    dict(
+        code="craft_corrosion_grenade",
+        name="Коррозионная граната",
+        result_item_code="corrosion_grenade",
+        result_qty=3,
+        materials=[{"code": "scrap_metal", "qty": 4}, {"code": "biogel", "qty": 2}],
+        duration_sec=60,
+        cancel_return_pct=50,
+    ),
+    dict(
+        code="craft_crit_stim",
+        name="Крит-стимулятор",
+        result_item_code="crit_stim",
+        result_qty=3,
+        materials=[{"code": "microchips", "qty": 1}, {"code": "energy_crystal", "qty": 1}],
+        duration_sec=60,
+        cancel_return_pct=50,
+    ),
+    dict(
+        code="craft_finisher_harpoon",
+        name="Гарпун добивания",
+        result_item_code="finisher_harpoon",
+        result_qty=2,
+        materials=[{"code": "scrap_metal", "qty": 3}, {"code": "durastal", "qty": 1}],
+        duration_sec=90,
         cancel_return_pct=50,
     ),
     dict(

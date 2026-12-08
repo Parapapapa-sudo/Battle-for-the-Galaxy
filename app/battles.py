@@ -512,25 +512,47 @@ async def _player_attack_round(
     snap = battle.player_snapshot
     spread = int(await stores.get_param(session, "combat.damage_spread_pct", 10))
     min_hit = int(await stores.get_param(session, "combat.min_hit_pct", 25))
+    # периодический урон (коррозия): тикает в начале каждого вашего хода
+    dot_note = ""
+    dot = state.get("dot")
+    if isinstance(dot, dict) and int(dot.get("turns_left", 0)) > 0:
+        dot_damage = int(dot.get("damage", 0))
+        state["enemy_hull"] = max(0, int(state.get("enemy_hull", 0)) - dot_damage)
+        dot = {**dot, "turns_left": int(dot["turns_left"]) - 1}
+        if int(dot["turns_left"]) <= 0:
+            state.pop("dot", None)
+        else:
+            state["dot"] = dot  # фиксация вложенного изменения (MutDict)
+        dot_note = t("sum_dot_tick", lang, damage=dot_damage) + " "
+        if int(state.get("enemy_hull", 0)) <= 0:
+            summary = dot_note + t("sum_dot_kill", lang)
+            await _write_turn(
+                session, battle, actor="player", action={"kind": "dot"}, summary=summary,
+                log=[f"DoT {dot_damage}: противник уничтожен"],
+            )
+            return summary
     # точность против уклонения (ТЗ); промах — ход потерян
     if not roll_hit(int(snap.get("accuracy", 0)), loadout.evasion, rng, min_hit_pct=min_hit):
-        summary = t("sum_player_miss", lang)
+        summary = dot_note + t("sum_player_miss", lang)
         await _write_turn(
             session, battle, actor="player", action={"kind": "attack", "miss": True},
             summary=summary, log=["промах: уклонение противника"],
         )
         return summary
     base = roll_damage(int(snap.get("attack", 5)), rng, spread_pct=spread)
-    crit = roll_crit(int(snap.get("crit_chance_pct", 20)), rng)
+    # крит-стимулятор: разовый бонус к шансу крита следующего удара
+    crit_bonus = int(state.pop("next_crit_bonus", 0))
+    crit = roll_crit(int(snap.get("crit_chance_pct", 20)) + crit_bonus, rng)
     if crit:
         base = max(1, round(base * crit_multiplier(int(snap.get("crit_damage_pct", 20)))))
     damage = apply_incoming_modifiers(base, loadout.passives, loadout.weaknesses)
     state["enemy_hull"] = max(0, int(state.get("enemy_hull", loadout.hull)) - damage)
-    summary = t("sum_player_crit" if crit else "sum_player_attack", lang, damage=damage)
+    summary = dot_note + t("sum_player_crit" if crit else "sum_player_attack", lang, damage=damage)
     await _write_turn(
         session, battle, actor="player",
         action={"kind": "attack", "crit": crit}, summary=summary,
-        log=[f"базовая атака {base}", f"крит: {crit}", f"после пассивов/слабостей {damage}"],
+        log=[f"базовая атака {base}", f"крит: {crit} (бонус {crit_bonus})",
+             f"после пассивов/слабостей {damage}"],
     )
     return summary
 
@@ -586,6 +608,7 @@ async def player_use_item(
 
     ship = await expeditions.get_ship(session, character.id)
     params = template.params or {}
+    notes: list[str] = []
     heal_flat = int(params.get("heal", 0))
     heal_pct = int(params.get("heal_pct", 0))
     if heal_flat > 0 or heal_pct > 0:
@@ -595,14 +618,44 @@ async def player_use_item(
         heal = heal_flat + cap * heal_pct // 100  # нано-боты: % от максимума + фикс (ТЗ)
         before = ship.current_hull
         ship.current_hull = min(cap, before + heal)
-        summary = t("sum_use_heal", lang, name=template.name, healed=ship.current_hull - before)
-    else:
-        summary = t("sum_use_plain", lang, name=template.name)
+        notes.append(t("sum_use_heal", lang, name=template.name, healed=ship.current_hull - before))
+
+    # коррозионная граната: периодический урон по противнику (тикает в начале ходов игрока)
+    dot_damage = int(params.get("dot_damage", 0))
+    dot_turns = int(params.get("dot_turns", 0))
+    if dot_damage > 0 and dot_turns > 0:
+        state["dot"] = {"damage": dot_damage, "turns_left": dot_turns}
+        notes.append(
+            t("sum_use_dot", lang, name=template.name, damage=dot_damage, turns=dot_turns)
+        )
+
+    # крит-стимулятор: +N% к шансу крита следующего удара
+    next_crit_pct = int(params.get("next_crit_pct", 0))
+    if next_crit_pct > 0:
+        state["next_crit_bonus"] = next_crit_pct
+        notes.append(t("sum_use_crit_stim", lang, name=template.name, pct=next_crit_pct))
+
+    # гарпун добивания: урон = % от недостающей прочности противника
+    missing_pct = int(params.get("missing_hull_pct", 0))
+    if missing_pct > 0:
+        max_hull = int(battle.enemy_snapshot.get("max_hull", 0))
+        enemy_hull = int(state.get("enemy_hull", max_hull))
+        damage = max(1, (max_hull - enemy_hull) * missing_pct // 100)
+        state["enemy_hull"] = max(0, enemy_hull - damage)
+        notes.append(t("sum_use_finisher", lang, name=template.name, damage=damage))
+
+    summary = " ".join(notes) if notes else t("sum_use_plain", lang, name=template.name)
     state["consumables_used_turn"] = int(state.get("consumables_used_turn", 0)) + 1
     await _write_turn(
         session, battle, actor="player", action={"kind": "use", "code": code},
-        summary=summary, log=[f"heal={heal}"],
+        summary=summary, log=[n for n in notes],
     )
+
+    # гарпун мог добить противника — бой завершается до ответного хода
+    if int(state.get("enemy_hull", 0)) <= 0:
+        await _finish_win(session, character, battle, loadout, rng)
+        await session.flush()
+        return battle
 
     # расходник не отнимает ход: противник отвечает
     parts_enemy = await _enemy_round(session, character, battle, loadout, rng, lang=character.lang)
@@ -687,6 +740,25 @@ async def player_ability(
         raise DomainError("no_ability", f"Нет установленной способности «{combat_cmd}».")
     loadout = await _battle_loadout(session, battle)
     state = battle.state
+    # периодический урон (коррозия) тикает в начале каждого вашего хода
+    dot = state.get("dot")
+    if isinstance(dot, dict) and int(dot.get("turns_left", 0)) > 0:
+        dot_damage = int(dot.get("damage", 0))
+        state["enemy_hull"] = max(0, int(state.get("enemy_hull", 0)) - dot_damage)
+        dot = {**dot, "turns_left": int(dot["turns_left"]) - 1}
+        if int(dot["turns_left"]) <= 0:
+            state.pop("dot", None)
+        else:
+            state["dot"] = dot
+        await _write_turn(
+            session, battle, actor="player", action={"kind": "dot"},
+            summary=t("sum_dot_tick", character.lang, damage=dot_damage),
+            log=[f"DoT {dot_damage}, осталось ходов: {dot['turns_left']}"],
+        )
+        if int(state.get("enemy_hull", 0)) <= 0:
+            await _finish_win(session, character, battle, loadout, rng)
+            await session.flush()
+            return battle
     turn_no = int(state.get("turn_no", 1))
     cooldowns: dict[str, int] = dict(state.get("player_cooldowns", {}))
     ready_at = int(cooldowns.get(str(ability.get("combat_cmd")), 0))
