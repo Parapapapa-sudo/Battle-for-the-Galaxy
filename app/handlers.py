@@ -1044,7 +1044,9 @@ async def cmd_patch(session: AsyncSession, ctx: CommandContext, args: dict[str, 
     from app import tips
 
     await tips.send_tip(session, character)  # отдельное сообщение с задержкой (ТЗ)
-    return CommandResult(message=t("patch_started", character.lang, delay=delay))
+    return CommandResult(
+        message=t("patch_started", character.lang, delay=delay), image_pack="patch"
+    )
 
 
 async def cmd_sync(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:

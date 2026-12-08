@@ -461,21 +461,23 @@ async def arrive_event(
         pack = (
             await battle_image_pack(session, active_battle) if active_battle is not None else None
         )
-        # значок фракции не нужен: бой начался сразу — есть изображение врага
+        # значок фракции не нужен: бой начался сразу — есть изображение врага;
+        # мирный исход — универсальная картинка события (пак events)
+        outbox_payload = {"image_pack": pack} if pack else {"image_pack": "events"}
         await stores.add_outbox(
             session,
             character_id=character.id,
             text=describe_event(event, lang=lang),
-            payload={"image_pack": pack} if pack else None,
+            payload=outbox_payload,
         )
         if active_battle is None:
             # состояние — после исхода события; в бою оно неуместно (ТЗ)
             await _queue_status(session, character)
     else:
-        # боевое событие: случайная универсальная картинка пака battle_events
-        outbox_payload = (
-            {"image_pack": "battle_events"} if event_has_battle(event.snapshot) else None
-        )
+        # боевое событие — battle_events; обычное — универсальный пак events
+        outbox_payload = {
+            "image_pack": "battle_events" if event_has_battle(event.snapshot) else "events"
+        }
         await stores.add_outbox(
             session,
             character_id=character.id,
