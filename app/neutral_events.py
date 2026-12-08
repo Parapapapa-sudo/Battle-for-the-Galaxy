@@ -53,7 +53,7 @@ async def _emit(
     expedition: Expedition,
     snapshot: dict[str, Any],
 ) -> ExpeditionEvent | None:
-    from app.expeditions import describe_event, event_has_battle
+    from app.expeditions import describe_event, event_image_pack
 
     base = await _base_template(session)
     if base is None:
@@ -68,8 +68,8 @@ async def _emit(
     expedition.next_event_at = None
     session.add(event)
     await session.flush()
-    # спор с переходом к бою: случайная картинка пака battle_events
-    payload = {"image_pack": "battle_events"} if event_has_battle(snapshot) else None
+    # картинка: свой пак события (events/<код>) или боевой/общий по типу
+    payload = {"image_pack": event_image_pack(snapshot)}
     await stores.add_outbox(
         session, character_id=character.id, text=describe_event(event, lang=character.lang),
         payload=payload,
@@ -123,7 +123,7 @@ async def offer_dispute(
         "kind": "interactive",
         "danger_min": 4,
         "danger_max": 7,
-        "can_refuse": True,
+        "can_refuse": False,  # есть вариант «Пролететь мимо» — decline не нужен
         "script": {
             "choices": [
                 {
@@ -196,7 +196,7 @@ async def offer_help(
         "kind": "interactive",
         "danger_min": 1,
         "danger_max": 2,
-        "can_refuse": True,
+        "can_refuse": False,  # есть вариант «Отказать» — decline не нужен
         "script": {
             "choices": [
                 {
@@ -251,7 +251,7 @@ async def offer_relic_trader(
         "kind": "interactive",
         "danger_min": 1,
         "danger_max": 1,
-        "can_refuse": True,
+        "can_refuse": False,  # есть вариант «Отказаться» — decline не нужен
         "script": {
             "choices": [
                 {

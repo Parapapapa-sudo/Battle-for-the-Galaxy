@@ -1398,6 +1398,9 @@ CONFIG_SECTIONS: dict[str, tuple[str, list[tuple[str, str, str, float | None, fl
         ("tips.delay_sec", "Задержка сообщения-подсказки, сек", "int", 0, 300),
         ("tips.list", "Подсказки (JSON-список строк)", "json", None, None),
     ]),
+    "travel": ("Путешествие", [
+        ("travel.texts", "Тексты экрана путешествия (JSON-список строк)", "json", None, None),
+    ]),
     "pvp": ("PvP", [
         ("pvp.chance_pct", "Шанс PvP-перехвата в экспедиции, %", "int", 0, 100),
         ("pvp.bp_spread_pct", "Разброс боевого потенциала соперника, ±%", "int", 1, 100),

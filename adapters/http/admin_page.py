@@ -253,6 +253,8 @@ const TABS = [
 ];
 let ROLE = null, CHOSEN = null, ITEM_MODE = null, ITEMS = [], CONTENT = null;
 let CONFIG_SECTIONS = [], OPEN_SECTIONS = new Set();
+// ключи конфига с построчным редактором (один элемент = одна строка)
+const LINE_LIST_KEYS = new Set(["tips.list", "travel.texts"]);
 const $ = (id) => document.getElementById(id);
 const KEY = () => $("key").value.trim();
 const H = () => ({ "X-Admin-Key": KEY(), "Content-Type": "application/json" });
@@ -609,14 +611,14 @@ function renderConfigSections() {
     let fields = "";
     s.fields.forEach(f => {
       const id = csId(s.id, f.key);
-      if (f.key === "tips.list") {
-        // построчный редактор подсказок: одна подсказка = одна строка (ТЗ)
-        const tipsArr = Array.isArray(f.value) ? f.value : [];
+      if (LINE_LIST_KEYS.has(f.key)) {
+        // построчный редактор: один элемент = одна строка (ТЗ)
+        const items = Array.isArray(f.value) ? f.value : [];
         fields += '<div class="formrow" style="display:block">' +
-          '<span class="lbl">' + esc(f.label) + ' (' + tipsArr.length + " шт.)</span>" +
+          '<span class="lbl">' + esc(f.label) + ' (' + items.length + " шт.)</span>" +
           '<textarea id="' + id + '" rows="12" class="mono">' +
-          esc(tipsArr.join("\\n")) + "</textarea>" +
-          '<div class="fieldhint">Каждая подсказка — на отдельной строке. Пустые строки игнорируются. Сохраните изменения кнопкой ниже.</div></div>';
+          esc(items.join("\\n")) + "</textarea>" +
+          '<div class="fieldhint">Каждый элемент — на отдельной строке. Пустые строки игнорируются. Сохраните изменения кнопкой ниже.</div></div>';
       } else if (f.type === "json") {
         fields += jsonField(id, f.label, f.value, {
           shape: CONFIG_JSON_SHAPES[f.key] || "any",
@@ -662,7 +664,7 @@ async function configSectionSave(sid) {
   try {
     for (const f of s.fields) {
       const id = csId(sid, f.key);
-      if (f.key === "tips.list") {
+      if (LINE_LIST_KEYS.has(f.key)) {
         values[f.key] = $(id).value.split("\\n").map(x => x.trim()).filter(Boolean);
       } else if (f.type === "json") {
         values[f.key] = readJson(id);

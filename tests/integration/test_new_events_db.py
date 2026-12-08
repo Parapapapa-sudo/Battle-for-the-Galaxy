@@ -163,3 +163,65 @@ async def test_convoy_battle_grants_reputation(session, seeded):
     assert battle is not None  # бой начался
     row = await session.get(Reputation, (character.id, faction.id))
     assert row is not None and int(row.value) == before_value + 150
+
+
+@requires_db
+async def test_travel_texts_pool_from_config(session, seeded, monkeypatch):
+    """Экран путешествия: текст выбирается из пула travel.texts (ТЗ)."""
+    from app.models import ConfigParam
+
+    param = await session.get(ConfigParam, "travel.texts")
+    if param is None:
+        session.add(ConfigParam(key="travel.texts", value=["Текст А.", "Текст Б."]))
+    else:
+        param.value = ["Текст А.", "Текст Б."]
+    await session.flush()
+
+    from app.expeditions import describe_travel
+
+    character = await _character(session, seeded)
+    expedition = await expeditions.launch_expedition(session, character)
+    seen = set()
+    for _ in range(30):
+        text = await describe_travel(session, character, expedition)
+        seen.add(text.split("\n\n")[0])
+    assert seen == {"Текст А.", "Текст Б."}
+
+
+@requires_db
+async def test_event_image_pack_per_event_code(session, seeded):
+    """Не боевые события: пак картинки = events/<код> при наличии файлов (ТЗ)."""
+    import asyncio
+    from pathlib import Path
+
+    from app.expeditions import event_image_pack
+
+    specific_dir = Path("assets/images/events/captains_bet")
+
+    def _setup_probe() -> bool:
+        specific_dir.mkdir(parents=True, exist_ok=True)
+        has_images = any(
+            p.suffix in (".jpg", ".jpeg", ".png", ".gif") for p in specific_dir.iterdir()
+        )
+        if not has_images:
+            (specific_dir / "probe_pack_test.txt").write_text("x", encoding="utf-8")
+        return not has_images
+
+    def _cleanup() -> None:
+        (specific_dir / "probe_pack_test.txt").unlink(missing_ok=True)
+
+    created = await asyncio.to_thread(_setup_probe)
+    try:
+        snap_specific = {"code": "captains_bet", "script": {"choices": [
+            {"key": "1", "text": "x", "outcome": {"message": "y"}},
+        ]}}
+        snap_generic = {"code": "solar_storm", "script": {"variants": [{"message": "z"}]}}
+        snap_battle = {"code": "pirate_ambush", "script": {"choices": [
+            {"key": "1", "text": "x", "outcome": {"battle": {"enemy": "pirate_scout"}}},
+        ]}}
+        assert event_image_pack(snap_specific) == "events"
+        assert event_image_pack(snap_generic) == "events"
+        assert event_image_pack(snap_battle) == "battle_events"
+    finally:
+        if created:
+            await asyncio.to_thread(_cleanup)

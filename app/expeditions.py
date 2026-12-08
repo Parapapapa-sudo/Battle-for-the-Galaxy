@@ -262,6 +262,18 @@ def event_has_battle(snapshot: dict[str, Any]) -> bool:
     return bool(_battle_enemy_codes(snapshot.get("script")))
 
 
+def event_image_pack(snapshot: dict[str, Any]) -> str:
+    """Пак картинок события: боевые — battle_events; остальные — своя папка
+    assets/images/events/<код>/, если в ней есть файлы, иначе общий events."""
+    from app.images import list_pack_files
+
+    if event_has_battle(snapshot) or is_ambush_event(snapshot):
+        return "battle_events"
+    code = str(snapshot.get("code", ""))
+    specific = f"events/{code}"
+    return specific if list_pack_files(specific) else "events"
+
+
 def is_ambush_event(snapshot: dict[str, Any]) -> bool:
     """Засада: КАЖДЫЙ выбор ведёт в бой или на обход — врага скрываем до боя (ТЗ).
 
@@ -462,8 +474,8 @@ async def arrive_event(
             await battle_image_pack(session, active_battle) if active_battle is not None else None
         )
         # значок фракции не нужен: бой начался сразу — есть изображение врага;
-        # мирный исход — универсальная картинка события (пак events)
-        outbox_payload = {"image_pack": pack} if pack else {"image_pack": "events"}
+        # мирный исход — картинка своего события (папка events/<код> или общий events)
+        outbox_payload = {"image_pack": pack or event_image_pack(event.snapshot)}
         await stores.add_outbox(
             session,
             character_id=character.id,
@@ -474,10 +486,8 @@ async def arrive_event(
             # состояние — после исхода события; в бою оно неуместно (ТЗ)
             await _queue_status(session, character)
     else:
-        # боевое событие — battle_events; обычное — универсальный пак events
-        outbox_payload = {
-            "image_pack": "battle_events" if event_has_battle(event.snapshot) else "events"
-        }
+        # своя папка события (events/<код>) или общий пак events
+        outbox_payload = {"image_pack": event_image_pack(event.snapshot)}
         await stores.add_outbox(
             session,
             character_id=character.id,
@@ -1416,7 +1426,13 @@ async def describe_travel(
         t("fuel_line", lang, cur=expedition.fuel_remaining, max=capacity)
         + f"\n{bar} {pct}%"
     )
-    return "\n\n".join([t("travel_started", lang), fuel_block])
+    # вступительный текст — случайный из пула travel.texts (админ-панель);
+    # пусто/нет ключа — текст по умолчанию из локали
+    from app import tips as tips_app
+
+    pool = await tips_app.text_pool(session, "travel.texts")
+    intro = random.choice(pool) if pool else t("travel_started", lang)
+    return "\n\n".join([intro, fuel_block])
 
 
 # --- «Залатать корабль» (ремонт в экспедиции) -------------------------------------

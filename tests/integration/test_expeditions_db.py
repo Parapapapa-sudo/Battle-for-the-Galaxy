@@ -62,7 +62,7 @@ async def _skip_event(session, character, event) -> None:
         await expeditions.resolve_choice(session, character, str(evade["key"]), rng=random.Random(1))
         return
     # свой «мирный» выход (Пройти мимо / Не рисковать и т.п.) — без долгих механик
-    LONG_KEYS = {"battle", "dodge", "wait", "search", "pvp_battle", "pvp_peace"}
+    LONG_KEYS = {"battle", "dodge", "wait", "search", "pvp_battle", "pvp_peace", "help", "dispute", "relic_sale", "trader"}
 
     def _long(choice: dict[str, Any]) -> bool:
         outcomes: list[dict[str, Any]] = [choice.get("outcome") or {}]
