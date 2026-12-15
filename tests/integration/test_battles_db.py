@@ -530,3 +530,17 @@ async def test_victory_message_mentions_cores_not_xp(session, seeded):
     )
     assert "опыт" not in summary.lower()
     assert "Модульное ядро" in summary
+
+
+@requires_db
+async def test_victory_loot_merges_duplicate_items(session, seeded):
+    """Дроп победы: один предмет — одна строка, количество суммируется (ТЗ)."""
+    character = await _character(session, seeded, hull=1000)
+    battle = await battles.start_battle(session, character, enemy_code="pirate_scout")
+    summary = await battles._finish_win(
+        session, character, battle,
+        await battles._battle_loadout(session, battle), random.Random(7),
+    )
+    # металлолом может выпасть и из таблицы лута, и боевым дропом — строка одна
+    assert summary.count("Металлолом") <= 1
+    assert summary.count("Модульное ядро") == 1

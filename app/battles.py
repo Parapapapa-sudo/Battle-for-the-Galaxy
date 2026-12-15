@@ -308,7 +308,13 @@ async def _finish_win(
 
     await track(session, character, "battle_won", {"enemy": loadout.code, "faction": faction_code})
 
-    gained: list[str] = []
+    gained_map: dict[str, tuple[str, int]] = {}  # имя -> (иконка, суммарное количество)
+
+    def add_drop(icon: str, name: str, qty: int) -> None:
+        # один предмет — одна строка: дроп из разных источников суммируется (ТЗ)
+        prev_icon, prev_qty = gained_map.get(name, (icon, 0))
+        gained_map[name] = (prev_icon, prev_qty + qty)
+
     if template is not None and template.loot_table_id is not None:
         rows = (
             await session.execute(
@@ -331,7 +337,7 @@ async def _finish_win(
                 sa.select(ItemTemplate).where(ItemTemplate.code == grant["code"])
             )
             loot_name = loot_tpl.name if loot_tpl else grant["code"]
-            gained.append(f"📦 {given}× {loot_name}")
+            add_drop("📦", loot_name, given)
 
     # модульные ядра (ТЗ заказчика): 1-3 базово + 1-2 за каждые 50 боевого
     # потенциала противника (потенциал после адаптивного масштабирования)
@@ -341,7 +347,7 @@ async def _finish_win(
         loadout.hull, loadout.damage, loadout.crit_chance_pct, loadout.crit_damage_pct
     )
     core_qty = rng.randint(1, 3) + sum(rng.randint(1, 2) for _ in range(bp // 50))
-    gained.append(f"🔧 +{core_qty}× Модульное ядро")
+    add_drop("🔧", "Модульное ядро", core_qty)
     await characters.grant_items(
         session, character, code="module_core", qty=core_qty, allow_loss=True
     )
@@ -405,7 +411,8 @@ async def _finish_win(
             session, character, code=item_tpl.code, qty=qty, allow_loss=True
         )
         if given > 0:
-            gained.append(f"📦 {given}× {item_tpl.name}")
+            add_drop("📦", item_tpl.name, given)
+    gained = [f"{icon} {qty}× {name}" for name, (icon, qty) in gained_map.items()]
     # репутация за убийство врага: прибавка одним фракциям, минус другим (ТЗ)
     from app import reputation as reputation_app
 
