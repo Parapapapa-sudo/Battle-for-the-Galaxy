@@ -327,7 +327,7 @@ async def shop(character: Character = Depends(current_character)) -> dict[str, A
         from app import ships as ships_app
 
         ships_out = []
-        for template in await ships_app.purchasable_ships(session):
+        for template in await ships_app.purchasable_ships(session, character):
             offer = await ships_app.ship_offer(session, character, template)
             offer["icon"] = icon_url("ships", template.code)
             ships_out.append(offer)

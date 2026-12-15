@@ -434,7 +434,7 @@ async def _finish_win(
                 await reputation_app.apply_deltas(session, character, rep_deltas, lang)
             )
     rewards = (
-        [f"✨ +{loadout.xp} опыта", money_line]
+        [money_line]
         + gained
         + [f"⭐ {line}" for line in rep_lines]
     )

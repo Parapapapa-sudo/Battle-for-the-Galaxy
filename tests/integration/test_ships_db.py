@@ -10,7 +10,7 @@ from core.errors import DomainError
 from tests.conftest import requires_db
 
 
-async def _character(session, seeded) -> Character:
+async def _character(session, seeded, faction: str = "azimuth") -> Character:
     account, _ = await characters.get_or_create_account(
         session, platform="console", platform_user_id=f"user-{uuid.uuid4().hex[:12]}"
     )
@@ -18,7 +18,7 @@ async def _character(session, seeded) -> Character:
         session,
         account_id=account.id,
         name=f"Тестер{uuid.uuid4().hex[:6]}",
-        faction_code="azimuth",
+        faction_code=faction,
     )
     await session.flush()
     return character
@@ -39,18 +39,16 @@ async def test_ship_catalog_locks_by_reputation(session, seeded):
     """Витрина (ТЗ): корабли всех фракций; замок по репутации с фракцией."""
     character = await _character(session, seeded)
     catalog = []
-    for template in await ships.purchasable_ships(session):
+    for template in await ships.purchasable_ships(session, character):
         catalog.append(await ships.ship_offer(session, character, template))
-    assert len(catalog) == 8  # по 2 корабля на 4 фракции
+    assert len(catalog) == 2  # витрина: только своя фракция (ТЗ заказчика)
     by_code = {s["code"]: s for s in catalog}
 
     # своя фракция, стартовая репутация 0 < 5000 — закрыто
     assert by_code["azimuth_courier"]["locked"] is True
     assert by_code["azimuth_courier"]["min_reputation"] == 5000
-    # чужая фракция — тоже закрыто, статы и особенности видны
-    dread = by_code["helion_dreadnought"]
-    assert dread["locked"] is True and dread["stats"]["max_hull"] == 220
-    assert "Особенность" in dread["description"]
+    assert by_code["azimuth_galleon"]["locked"] is True
+    assert "Особенность" in by_code["azimuth_galleon"]["description"]
 
     # репутация открывает покупку
     await _set_rep(session, character, "azimuth", 5000)
@@ -149,3 +147,50 @@ async def test_ship_stat_upgrades_cost_double_and_apply(session, seeded):
     with pytest.raises(DomainError) as exc_info:
         await ships_app.upgrade_ship_stat(session, character, "might")
     assert exc_info.value.code == "insufficient_funds"
+
+
+@requires_db
+async def test_shop_shows_own_faction_only(session, seeded):
+    """Витрина: своя фракция видна, чужие основные — скрыты (ТЗ заказчика)."""
+    from app import ships as ships_app
+
+    char_az = await _character(session, seeded, faction="azimuth")
+    codes_az = {t.code for t in await ships_app.purchasable_ships(session, char_az)}
+    assert "azimuth_courier" in codes_az and "azimuth_galleon" in codes_az
+    assert "helion_frigate" not in codes_az
+    assert "cinder_cutter" not in codes_az and "lumen_seeker" not in codes_az
+
+    char_he = await _character(session, seeded, faction="helion")
+    codes_he = {t.code for t in await ships_app.purchasable_ships(session, char_he)}
+    assert "helion_frigate" in codes_he and "helion_dreadnought" in codes_he
+    assert "azimuth_courier" not in codes_he
+
+
+@requires_db
+async def test_shop_neutral_ships_gated_by_reputation(session, seeded):
+    """Корабли нейтральных фракций видны только при достаточной репутации (ТЗ)."""
+    from app import ships as ships_app
+    from app.models_game import Faction, ShipTemplate
+
+    char = await _character(session, seeded, faction="azimuth")
+    pirates = await session.scalar(sa.select(Faction).where(Faction.code == "pirates"))
+    session.add(
+        ShipTemplate(
+            code="pirate_brig",
+            name="Пиратский бриг",
+            description="тест",
+            base_stats={"max_hull": 100, "attack": 5},
+            module_slots=3,
+            price_quant=8000,
+            min_reputation=3000,
+            faction_id=pirates.id,
+        )
+    )
+    await session.flush()
+
+    codes = {t.code for t in await ships_app.purchasable_ships(session, char)}
+    assert "pirate_brig" not in codes  # репутации нет — скрыт
+
+    await _set_rep(session, char, "pirates", 5000)
+    codes = {t.code for t in await ships_app.purchasable_ships(session, char)}
+    assert "pirate_brig" in codes  # репутации хватает — виден

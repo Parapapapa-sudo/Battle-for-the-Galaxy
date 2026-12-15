@@ -15,8 +15,17 @@ from app.models_game import Character, Faction, Ship, ShipTemplate
 from core.errors import DomainError
 
 
-async def purchasable_ships(session: AsyncSession) -> list[ShipTemplate]:
-    return list(
+async def purchasable_ships(
+    session: AsyncSession, character: Character
+) -> list[ShipTemplate]:
+    """Корабли для витрины магазина (ТЗ заказчика):
+
+    - без требования репутации — всегда видны;
+    - своей фракции — всегда видны;
+    - нейтральных фракций — только если репутации хватает для покупки;
+    - чужих ОСНОВНЫХ фракций — не показываются (корабли врагов скрыты).
+    """
+    ships = list(
         (
             await session.scalars(
                 sa.select(ShipTemplate)
@@ -27,6 +36,21 @@ async def purchasable_ships(session: AsyncSession) -> list[ShipTemplate]:
             )
         ).all()
     )
+    visible: list[ShipTemplate] = []
+    for template in ships:
+        if template.faction_id is None or template.min_reputation <= 0:
+            visible.append(template)
+            continue
+        faction = await session.get(Faction, template.faction_id)
+        if faction is None or faction.id == character.faction_id:
+            visible.append(template)
+            continue
+        if faction.kind == "neutral":
+            rep = await reputation_with(session, character, faction.id)
+            if rep >= template.min_reputation:
+                visible.append(template)
+        # чужие основные фракции — скрыты
+    return visible
 
 
 async def reputation_with(

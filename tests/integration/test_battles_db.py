@@ -517,3 +517,16 @@ async def test_victory_grants_module_cores_instead_of_xp(session, seeded):
     delta = cores - cores_before
     assert delta >= 2  # минимум: 1-3 базово (БП врага добавляет сверху)
     assert character.xp_pool == 0  # опыт не начисляется
+
+
+@requires_db
+async def test_victory_message_mentions_cores_not_xp(session, seeded):
+    """Сообщение о победе: ядра, а не опыт (ТЗ заказчика)."""
+    character = await _character(session, seeded, hull=1000)
+    battle = await battles.start_battle(session, character, enemy_code="pirate_scout")
+    summary = await battles._finish_win(
+        session, character, battle,
+        await battles._battle_loadout(session, battle), random.Random(1),
+    )
+    assert "опыт" not in summary.lower()
+    assert "Модульное ядро" in summary
