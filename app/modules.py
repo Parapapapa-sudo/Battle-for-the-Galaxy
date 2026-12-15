@@ -164,7 +164,7 @@ async def effective_combat_stats(
         await stores.get_param(session, "combat.crit_damage_base", DEFAULT_CRIT_DAMAGE_PCT)
     )
     stats = {
-        "might": int(base.get("attack", 5)),
+        "might": int(base.get("attack", 5)) + int(ship.might_upgrades),  # прокачка за кванты (ТЗ)
         "crit_chance_pct": int(base.get("crit_chance", crit_chance_base)),
         "crit_damage_pct": int(base.get("crit_damage", crit_damage_base)),
         "accuracy": int(base.get("accuracy", 0)),
@@ -196,7 +196,7 @@ async def effective_max_hull(session: AsyncSession, character: Character) -> int
 
     ship = await get_ship(session, character.id)
     stats = await effective_combat_stats(session, character)
-    return max_hull(ship.base_max_hull + stats["hull_bonus"])
+    return max_hull(ship.base_max_hull + int(ship.hull_upgrades) + stats["hull_bonus"])
 
 
 async def character_combat_potential(session: AsyncSession, character: Character) -> int:

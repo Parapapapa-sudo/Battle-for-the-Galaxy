@@ -245,6 +245,9 @@ class Ship(Base, TimestampMixin):
     malfunctions: Mapped[int] = mapped_column(nullable=False, default=0)
     fuel: Mapped[int] = mapped_column(nullable=False, default=0)
     status: Mapped[str] = mapped_column(String(16), default="dock")  # dock|expedition|returning|battle
+    # прокачка за кванты (ТЗ заказчика): +1 к характеристике за уровень, цена ×2
+    might_upgrades: Mapped[int] = mapped_column(nullable=False, default=0)
+    hull_upgrades: Mapped[int] = mapped_column(nullable=False, default=0)
 
 
 class ItemTemplate(Base, TimestampMixin):

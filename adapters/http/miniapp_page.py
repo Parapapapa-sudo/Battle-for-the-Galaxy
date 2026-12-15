@@ -343,8 +343,17 @@ async function viewEquipment() {
     `<div class="slot free" onclick="openSlotPicker('${kind}')" title="Установить модуль">＋</div>`).join("");
   const passiveFree = Math.max(0, (eq.passive_slots_total || 0) - eq.passive_modules.length);
   const activeFree = Math.max(0, (eq.active_slots_total || 0) - eq.active_modules.length);
+  const su = eq.ship_upgrades || {};
+  const upgBtn = (stat, label, lvl, cost) =>
+    `<button class="btn ghost" onclick="upgradeShip('${stat}')">${label} +1 (${cost} 🪙)</button>`;
+  const shipCard = card("🚀 Корпус корабля",
+    `<div class="note">Мощь: <b>+${su.might_upgrades || 0}</b> · Прочность: <b>+${su.hull_upgrades || 0}</b> · Кванты: <b>${eq.quants || 0}</b> 🪙</div>
+     <div class="formrow">${upgBtn("might", "⚔️ Мощь", su.might_upgrades, su.next_might_cost)}
+     ${upgBtn("hull", "🛡 Прочность", su.hull_upgrades, su.next_hull_cost)}</div>
+     <div class="note">Каждая прокачка +1 к характеристике; цена растёт в 2 раза.</div>`);
   return await walletBar()
     + card("🔧 Модульные ядра", `<div class="note">В наличии: <b>${eq.cores}</b> 🔧 — падают с PvE-противников и в наградах за задания. Тапните модуль, чтобы улучшить его.</div>`)
+    + shipCard
     + card("🔩 Пассивные модули",
       `<div class="grid">${eq.passive_modules.map(m => cell(m, "passive")).join("")}${free("passive", passiveFree)}</div>`)
     + card("⚡ Активные модули",
@@ -776,6 +785,17 @@ async function render() {
   }
 }
 render();
+
+
+async function upgradeShip(stat) {
+  try {
+    const r = await api("/api/action", { method: "POST", body: JSON.stringify({ cmd: `upgrade ${stat}` }) });
+    TOAST = r.message;
+  } catch (e) { TOAST = "Ошибка: " + e.message; }
+  ME = null;
+  await viewEquip();
+}
+
 </script>
 </body>
 </html>"""
@@ -785,3 +805,4 @@ render();
 async def miniapp_page() -> HTMLResponse:
     # no-store: вебвью VK агрессивно кэширует HTML — иначе игроки не видят обновлений
     return HTMLResponse(PAGE, headers={"Cache-Control": "no-store, must-revalidate"})
+

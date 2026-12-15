@@ -1362,6 +1362,8 @@ CONFIG_SECTIONS: dict[str, tuple[str, list[tuple[str, str, str, float | None, fl
         ("workshop.refuel_cooldown_sec", "Кулдаун заправки, сек (подписка ÷2)", "int", 0, 604800),
         ("repair.quant_per_hull", "Ремонт: Квантов за 1 прочности", "int", 0, 100000),
         ("repair.quant_per_malfunction", "Ремонт: Квантов за 1 поломку", "int", 0, 1000000),
+        ("ship.upgrade_cost_base", "Прокачка корабля: базовая цена, Квантов", "int", 1, 100000000),
+        ("ship.upgrade_cost_growth", "Прокачка корабля: рост цены (множитель)", "int", 1, 10),
     ]),
     "combat": ("Бой", [
         ("combat.retreat_chance_pct", "Шанс отступления, %", "int", 0, 100),

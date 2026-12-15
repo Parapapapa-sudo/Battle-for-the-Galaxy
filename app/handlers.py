@@ -639,11 +639,20 @@ async def cmd_uninstall(session: AsyncSession, ctx: CommandContext, args: dict[s
 
 
 async def cmd_upgrade(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
-    """Апгрейд модуля на +1 уровень за модульные ядра (+ рег-ресурсы с 10 ур.)."""
+    """Апгрейд: модуль на +1 уровень (ядра) ИЛИ характеристика корабля за кванты."""
     character = await _load(session, ctx)
     code = str(args.get("code", "")).strip()
     if not code:
         raise DomainError("bad_args", t("train_bad", character.lang))
+    if code.lower() in ("might", "hull", "мощь", "прочность"):
+        from app import ships as ships_app
+
+        stat = "might" if code.lower() in ("might", "мощь") else "hull"
+        result = await ships_app.upgrade_ship_stat(session, character, stat)
+        label = "Мощь" if stat == "might" else "Прочность"
+        return CommandResult(
+            message=t("ship_upgrade_ok", character.lang, stat=label, level=result["level"], cost=result["cost"])
+        )
     result = await modules.upgrade_module(session, character, code)
     res_line = ""
     if result["resources"]:

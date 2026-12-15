@@ -135,3 +135,58 @@ async def buy_ship(session: AsyncSession, character: Character, ship_code: str) 
         f"Слотов модулей: {template.module_slots}.\n"
         "Модули и их прокачка сохранены."
     )
+
+
+# --- Прокачка корабля за кванты (ТЗ заказчика) ---------------------------------
+
+SHIP_STATS = ("might", "hull")
+
+
+async def ship_upgrade_info(session: AsyncSession, character: Character) -> dict[str, Any]:
+    """Состояние прокачки корабля: уровни и стоимость следующих улучшений."""
+    from app import stores
+    from core.progression import ship_upgrade_cost
+
+    ship = await session.get(Ship, character.id)
+    assert ship is not None
+    base = int(await stores.get_param(session, "ship.upgrade_cost_base", 100))
+    growth = int(await stores.get_param(session, "ship.upgrade_cost_growth", 2))
+    return {
+        "might_upgrades": int(ship.might_upgrades),
+        "hull_upgrades": int(ship.hull_upgrades),
+        "might_bonus": int(ship.might_upgrades),  # +1 к мощи за уровень
+        "hull_bonus": int(ship.hull_upgrades),  # +1 к макс. прочности за уровень
+        "next_might_cost": ship_upgrade_cost(base, growth, int(ship.might_upgrades)),
+        "next_hull_cost": ship_upgrade_cost(base, growth, int(ship.hull_upgrades)),
+    }
+
+
+async def upgrade_ship_stat(
+    session: AsyncSession, character: Character, stat: str
+) -> dict[str, Any]:
+    """+1 к мощи или прочности корабля за кванты: 100, 200, 400… (цена ×2)."""
+    from app import stores
+    from core.progression import ship_upgrade_cost
+
+    if stat not in SHIP_STATS:
+        raise DomainError("bad_stat", "Характеристика: might (мощь) или hull (прочность).")
+    ship = await session.get(Ship, character.id)
+    assert ship is not None
+    base = int(await stores.get_param(session, "ship.upgrade_cost_base", 100))
+    growth = int(await stores.get_param(session, "ship.upgrade_cost_growth", 2))
+    done = int(ship.might_upgrades if stat == "might" else ship.hull_upgrades)
+    cost = ship_upgrade_cost(base, growth, done)
+    wallet = await economy.get_wallet(session, character.id, economy.QUANT)
+    if wallet.balance < cost:
+        raise DomainError(
+            "insufficient_funds", f"Нужно {cost} квантов, есть {wallet.balance}."
+        )
+    await economy.debit(session, character, economy.QUANT, cost, reason="ship_upgrade")
+    if stat == "might":
+        ship.might_upgrades = done + 1
+    else:
+        ship.hull_upgrades = done + 1
+        # прочность выросла — текущую тоже поднимаем на +1 (не выше максимума)
+        ship.current_hull += 1
+    await session.flush()
+    return {"stat": stat, "level": done + 1, "cost": cost}

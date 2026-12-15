@@ -249,13 +249,16 @@ async def equipment(character: Character = Depends(current_character)) -> dict[s
 
             template = await session.get(ShipTemplate, ship.template_id)
             passive_slots_total = template.module_slots if template else 0
-        from app import stores
-
+        from app import economy, stores
+        from app.ships import ship_upgrade_info
         active_slots_total = int(await stores.get_param(session, "modules.active_slots", 2))
+        quants = await economy.get_wallet(session, character.id, economy.QUANT)
         return {
             "cores": next(
                 (m["owned_cores"] for m in mods), 0
             ),
+            "ship_upgrades": await ship_upgrade_info(session, character),
+            "quants": quants.balance,
             "passive_modules": [m for m in installed if m["kind"] != "ability"],
             "passive_slots_total": passive_slots_total,
             "active_modules": [m for m in installed if m["kind"] == "ability"],

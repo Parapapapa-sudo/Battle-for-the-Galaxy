@@ -87,3 +87,8 @@ def reset_cost(base_qty: int, resets_done: int, *, formula: str = "linear") -> i
     if formula != "linear":
         raise ValueError(f"unknown reset formula: {formula}")
     return base_qty * (resets_done + 1)
+
+
+def ship_upgrade_cost(base: int, growth: int, upgrades_done: int) -> int:
+    """Стоимость следующей прокачки корабля: base × growth^(сделано улучшений)."""
+    return max(1, round(base * (float(growth) ** upgrades_done)))

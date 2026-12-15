@@ -129,6 +129,7 @@ RU: dict[str, str] = {
     "uninstall_ok": "Модуль «{code}» снят (прогресс сохранён).",
     "train_bad": "Формат: улучшить <код модуля>",
     "upgrade_ok": "«{code}» улучшен до уровня {level} (−{cores} модульных ядер).",
+    "ship_upgrade_ok": "🚀 {stat} корабля повышена до +{level} (−{cost} квантов).",
     "reset_ok": "Сборка сброшена: возвращено {returned} модульных ядер. Модули остались установленными.",
     # crafting
     "recipes_empty": "🧪 Нет доступных рецептов.",
@@ -485,6 +486,7 @@ EN: dict[str, str] = {
     "uninstall_ok": "Module «{code}» removed (progress kept).",
     "train_bad": "Format: upgrade <module code>",
     "upgrade_ok": "«{code}» upgraded to level {level} (−{cores} module cores).",
+    "ship_upgrade_ok": "🚀 Ship {stat} raised to +{level} (−{cost} quants).",
     "reset_ok": "Build reset: {returned} module cores returned. Modules stay installed.",
     "recipes_empty": "🧪 No recipes available.",
     "recipes_title": "🧪 Recipes",
