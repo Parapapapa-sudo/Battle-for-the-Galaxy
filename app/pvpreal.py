@@ -501,8 +501,8 @@ async def _arena_find_partner(
         )
     ).all()
     for cand in queued:
-        if cand.faction_id is not None and cand.faction_id == character.faction_id:
-            continue  # своих не бьём (ТЗ)
+        # своя фракция — допустима: арена и вызов — тренировочные режимы,
+        # репутация с фракцией не изменяется (ТЗ заказчика)
         if not is_online(cand, online_sec=online_sec):
             cand.arena_queued_at = None  # ушёл в офлайн — из очереди
             continue

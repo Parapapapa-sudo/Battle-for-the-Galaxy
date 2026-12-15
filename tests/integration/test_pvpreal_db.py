@@ -130,6 +130,30 @@ async def test_arena_match_two_online(session, seeded):
 
 
 @requires_db
+async def test_arena_same_faction_allowed_no_rep_loss(session, seeded):
+    """Арена/вызов: своя фракция допустима, репутация с фракцией не меняется (ТЗ)."""
+    from app.models_game import Faction, Reputation
+
+    a = await _character(session, seeded, faction="azimuth")
+    b = await _character(session, seeded, faction="azimuth")  # та же фракция
+    text = await pvpreal.arena_join(session, a)
+    assert "очереди" in text
+    text = await pvpreal.arena_join(session, b)
+    assert "Соперник найден" in text
+    battle = await pvpreal.active_battle_for(session, a.id)
+    assert battle is not None
+
+    faction = await session.scalar(sa.select(Faction).where(Faction.code == "azimuth"))
+    rep_before_a = (await session.get(Reputation, (a.id, faction.id))).value
+    rep_before_b = (await session.get(Reputation, (b.id, faction.id))).value
+    await pvpreal.surrender(session, a)
+    rep_after_a = (await session.get(Reputation, (a.id, faction.id))).value
+    rep_after_b = (await session.get(Reputation, (b.id, faction.id))).value
+    assert rep_after_a == rep_before_a  # репутация не отнялась
+    assert rep_after_b == rep_before_b
+
+
+@requires_db
 async def test_challenge_flow(session, seeded):
     """Личный вызов: отправка → принятие → бой начался (ТЗ)."""
     a = await _character(session, seeded, name="Вызовник")
