@@ -47,8 +47,10 @@ async def test_create_battle_notify_and_turns(session, seeded):
     assert battle.turn_deadline is not None
     assert battle.attacker_hull == 2000 and battle.defender_hull == 2000
     # второй бой для того же игрока запрещён
+    from core.errors import DomainError
+
     c = await _character(session, seeded)
-    with pytest.raises(Exception):
+    with pytest.raises(DomainError):
         await _make_battle(session, a, c)
 
 
@@ -68,7 +70,9 @@ async def test_attack_switches_turn_and_damages(session, seeded):
     assert battle.turn == "attacker"
     assert battle.attacker_hull < 2000
     # ходить не в свою очередь нельзя
-    with pytest.raises(Exception):
+    from core.errors import DomainError
+
+    with pytest.raises(DomainError):
         await pvpreal.attack(session, b, rng=random.Random(1))
 
 
@@ -193,7 +197,7 @@ async def test_intercept_victory_hits_faction_relations(session, seeded):
     fb = await session.scalar(sa.select(Faction).where(Faction.code == "helion"))
     before = await reputation_app.relation_value(session, fa.id, fb.id)
 
-    battle = await pvpreal.create_battle(session, a, b, source="intercept")
+    await pvpreal.create_battle(session, a, b, source="intercept")
     await pvpreal.surrender(session, a)
     after = await reputation_app.relation_value(session, fa.id, fb.id)
     assert after == before - 25
