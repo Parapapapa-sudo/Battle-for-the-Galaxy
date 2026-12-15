@@ -793,7 +793,7 @@ async function upgradeShip(stat) {
     TOAST = r.message;
   } catch (e) { TOAST = "Ошибка: " + e.message; }
   ME = null;
-  await viewEquip();
+  render();
 }
 
 </script>
