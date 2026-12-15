@@ -311,7 +311,7 @@ async function viewShipInfo() {
   if (me.expedition) {
     html += card("🛰 Экспедиция", row("Глубина", me.expedition.depth) + row("Статус", me.expedition.status));
   }
-  html += card("✨ Прогресс", row("Пул опыта", me.xp_pool) + row("🍀 Удача", me.luck) + row("Инвентарь (слотов)", me.inventory_size));
+  html += card("✨ Прогресс", row("🍀 Удача", me.luck) + row("Инвентарь (слотов)", me.inventory_size));
   return html;
 }
 
@@ -344,7 +344,7 @@ async function viewEquipment() {
   const passiveFree = Math.max(0, (eq.passive_slots_total || 0) - eq.passive_modules.length);
   const activeFree = Math.max(0, (eq.active_slots_total || 0) - eq.active_modules.length);
   return await walletBar()
-    + card("✨ Опыт для прокачки", `<div class="note">Пул: <b>${eq.xp_pool}</b> ✨ — тапните модуль, чтобы вложить опыт в его уровень.</div>`)
+    + card("🔧 Модульные ядра", `<div class="note">В наличии: <b>${eq.cores}</b> 🔧 — падают с PvE-противников и в наградах за задания. Тапните модуль, чтобы улучшить его.</div>`)
     + card("🔩 Пассивные модули",
       `<div class="grid">${eq.passive_modules.map(m => cell(m, "passive")).join("")}${free("passive", passiveFree)}</div>`)
     + card("⚡ Активные модули",
@@ -484,29 +484,22 @@ async function marketSell(code) {
   await openItem(code);
 }
 
-// --- Прокачка модулей опытом (ТЗ) -------------------------------------------------
+// --- Прокачка модулей ядрами (ТЗ) -------------------------------------------------
 function trainCard(code, m) {
-  let progress;
-  if (m.next_level_xp === null) {
-    progress = `<div class="note">Максимальный уровень достигнут.</div>`;
-  } else {
-    const pct = Math.min(100, Math.round(100 * m.xp / m.next_level_xp));
-    progress = `<div class="note">Уровень ${m.level}/${m.max_level} · опыт: ${m.xp}/${m.next_level_xp} до следующего</div>
-      <div style="background:#1c2740;border-radius:6px;height:10px;margin:6px 0">
-        <div style="background:#5f8bff;height:10px;border-radius:6px;width:${pct}%"></div></div>`;
-  }
-  const btns = [10, 50, 100].map(v =>
-    `<button class="btn ghost" onclick="trainMod('${code}', ${v})">+${v}</button>`).join("") +
-    `<button class="btn ghost" onclick="trainMod('${code}', ${m.xp_pool})">Всё (${m.xp_pool})</button>`;
-  return card("✨ Прокачка модуля",
-    `<div class="note">Пул опыта: <b>${m.xp_pool}</b> ✨ (опыт добывается в боях)</div>` + progress +
-    (m.xp_pool > 0 && m.next_level_xp !== null
-      ? `<div class="formrow">${btns}</div>` : ""));
+  if (!m) return "";
+  const resLine = (m.next_level_resources || []).map(r => `${r.code} ×${r.qty}`).join(", ");
+  const costLine = `Следующий уровень: ${m.next_level_cores} 🔧 ядер` + (resLine ? ` + ${resLine}` : "");
+  const btn = m.can_upgrade
+    ? `<button class="btn" onclick="upgradeMod('${code}')">Улучшить до ур. ${m.level + 1}</button>`
+    : `<button class="btn" disabled style="opacity:.4">Не хватает материалов</button>`;
+  return card("🔧 Улучшение модуля",
+    `<div class="note">Уровень ${m.level} (бесконечная прокачка, прибавка за уровень маленькая).</div>
+     <div class="note">${costLine}. В наличии ядер: <b>${m.owned_cores}</b>.</div>
+     <div class="formrow">${btn}</div>`);
 }
-async function trainMod(code, xp) {
-  if (!xp || xp <= 0) { TOAST = "Пул опыта пуст"; render(); return; }
+async function upgradeMod(code) {
   try {
-    const r = await api("/api/action", { method: "POST", body: JSON.stringify({ cmd: `train ${code} ${xp}` }) });
+    const r = await api("/api/action", { method: "POST", body: JSON.stringify({ cmd: `upgrade ${code}` }) });
     TOAST = r.message;
   } catch (e) { TOAST = "Ошибка: " + e.message; }
   ME = null;
@@ -757,8 +750,7 @@ async function viewStats() {
       row("Имя", s.name) + row("Фракция", s.faction) + row("В игре с", s.created_at))
     + card("📊 Показатели",
       row("Боёв", s.battles_total) + row("Побед", s.battles_won + " (" + winrate + ")") +
-      row("Экспедиций", s.expeditions_total) + row("Заданий выполнено", s.quests_completed) +
-      row("Пул опыта", s.xp_pool))
+      row("Экспедиций", s.expeditions_total) + row("Заданий выполнено", s.quests_completed))
     + card("💰 Кошельки", row("💎 Эоны", s.eon) + row("🪙 Кванты", s.quant));
 }
 

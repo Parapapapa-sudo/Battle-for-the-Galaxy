@@ -333,7 +333,10 @@ async def _finish_win(
             loot_name = loot_tpl.name if loot_tpl else grant["code"]
             gained.append(f"📦 {given}× {loot_name}")
 
-    character.xp_pool += loadout.xp
+    gained.append(f"🔧 +{loadout.xp}× Модульное ядро")
+    await characters.grant_items(
+        session, character, code="module_core", qty=loadout.xp, allow_loss=True
+    )
     # награда за победу (ТЗ): PvP — трофей с кошелька соперника; PvE — кванты,
     # с шансом 1% — 1-3 Эона вместо них
     from app import economy, stores

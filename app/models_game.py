@@ -585,7 +585,7 @@ class ModuleInstance(Base, TimestampMixin):
     template_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("module_templates.id", ondelete="RESTRICT"), nullable=False
     )
-    xp_invested: Mapped[int] = mapped_column(default=0)
+    cores_invested: Mapped[int] = mapped_column(default=0)  # вложенные «модульные ядра»
     installed_slot: Mapped[int | None] = mapped_column(nullable=True)  # NULL = в инвентаре
 
 
@@ -881,6 +881,7 @@ class PvpBattle(Base, TimestampMixin):
     attacker_max_hull: Mapped[int] = mapped_column(nullable=False)
     defender_max_hull: Mapped[int] = mapped_column(nullable=False)
     turn: Mapped[str] = mapped_column(String(8), nullable=False)  # attacker|defender
+    source: Mapped[str] = mapped_column(String(16), default="arena")  # arena|challenge|intercept
     turn_deadline: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

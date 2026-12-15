@@ -161,12 +161,16 @@ async def cmd_me(session: AsyncSession, ctx: CommandContext, args: dict[str, Any
     from app import reputation as reputation_app
 
     rep_block = await reputation_app.describe_reputations(session, character)
+    from app.characters import list_inventory
+
+    _, inv = await list_inventory(session, character.id)
+    cores = sum(int(r.qty) for r in inv if r.code == "module_core")
     message = t(
         "profile",
         lang,
         name=character.name,
         faction=faction_row.name if faction_row else "?",
-        xp=character.xp_pool,
+        xp=cores,
         luck=await luck_app.effective_luck(session, character),
     )
     if rep_block:
@@ -193,7 +197,7 @@ async def cmd_me(session: AsyncSession, ctx: CommandContext, args: dict[str, Any
         data={
             "name": character.name,
             "faction": faction_row.code if faction_row else None,
-            "xp_pool": character.xp_pool,
+            "module_cores": cores,
         },
     )
 
@@ -585,7 +589,8 @@ async def cmd_mods(session: AsyncSession, ctx: CommandContext, args: dict[str, A
     mods = await modules.list_modules(session, character)
     if not mods:
         return CommandResult(message=t("mods_empty", lang))
-    lines = [t("mods_header", lang, xp=character.xp_pool, resets=character.build_resets)]
+    cores = next((m["owned_cores"] for m in mods), 0)
+    lines = [t("mods_header", lang, xp=cores, resets=character.build_resets)]
     for m in mods:
         status = (
             t("mods_status_slot", lang, slot=m["slot"])
@@ -597,6 +602,7 @@ async def cmd_mods(session: AsyncSession, ctx: CommandContext, args: dict[str, A
             extra = t("mods_extra_attack", lang, bonus=m["attack_bonus"])
         if m["ability"]:
             extra += t("mods_extra_ability", lang, cmd=m["ability"].get("combat_cmd"))
+        res = ", ".join(f"{r['code']}×{r['qty']}" for r in m["next_level_resources"])
         lines.append(
             t(
                 "mods_item",
@@ -604,10 +610,11 @@ async def cmd_mods(session: AsyncSession, ctx: CommandContext, args: dict[str, A
                 kind=m["kind"],
                 name=m["name"],
                 level=m["level"],
-                xp=m["xp_invested"],
+                xp=m["cores_invested"],
                 status=status,
                 extra=extra,
             )
+            + f"\n— далее: {m['next_level_cores']} ядер" + (f" + {res}" if res else "")
         )
     lines.append(t("mods_hint", lang))
     return CommandResult(message="\n".join(lines))
@@ -631,15 +638,22 @@ async def cmd_uninstall(session: AsyncSession, ctx: CommandContext, args: dict[s
     return CommandResult(message=t("uninstall_ok", character.lang, code=code))
 
 
-async def cmd_train(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
+async def cmd_upgrade(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
+    """Апгрейд модуля на +1 уровень за модульные ядра (+ рег-ресурсы с 10 ур.)."""
     character = await _load(session, ctx)
     code = str(args.get("code", "")).strip()
-    xp = int(args.get("xp", 0))
-    if not code or xp <= 0:
+    if not code:
         raise DomainError("bad_args", t("train_bad", character.lang))
-    await modules.train_module(session, character, code, xp)
+    result = await modules.upgrade_module(session, character, code)
+    res_line = ""
+    if result["resources"]:
+        names = ", ".join(f"{m['code']} ×{m['qty']}" for m in result["resources"])
+        res_line = f" + рег-ресурсы: {names}."
     return CommandResult(
-        message=t("train_ok", character.lang, xp=xp, code=code, pool=character.xp_pool)
+        message=t(
+            "upgrade_ok", character.lang,
+            code=code, level=result["level"], cores=result["cores_cost"],
+        ) + res_line
     )
 
 
@@ -647,7 +661,7 @@ async def cmd_resetbuild(session: AsyncSession, ctx: CommandContext, args: dict[
     character = await _load(session, ctx)
     returned = await modules.reset_build(session, character)
     return CommandResult(
-        message=t("reset_ok", character.lang, returned=returned, pool=character.xp_pool)
+        message=t("reset_ok", character.lang, returned=returned)
     )
 
 
@@ -1248,10 +1262,8 @@ def parse_command(text: str) -> tuple[str, dict[str, Any]]:
     if cmd in ("install", "uninstall"):
         tokens = rest.split()
         return cmd, {"code": tokens[0]} if tokens else {}
-    if cmd == "train":
+    if cmd in ("upgrade", "улучшить"):
         tokens = rest.split()
-        if len(tokens) >= 2:
-            return cmd, {"code": tokens[0], "xp": int(tokens[1])}
         return cmd, {"code": tokens[0]} if tokens else {}
     if cmd in ("store", "take"):
         tokens = rest.split()
@@ -1359,7 +1371,8 @@ CHARACTER_COMMANDS: dict[str, Any] = {
     "mods": cmd_mods,
     "install": cmd_install,
     "uninstall": cmd_uninstall,
-    "train": cmd_train,
+    "upgrade": cmd_upgrade,
+    "улучшить": cmd_upgrade,
     "resetbuild": cmd_resetbuild,
     "ability": cmd_ability,
     "recipes": cmd_recipes,

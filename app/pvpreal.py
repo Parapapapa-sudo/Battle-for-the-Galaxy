@@ -102,6 +102,7 @@ async def create_battle(
     defender: Character,
     *,
     attacker_first: bool = True,
+    source: str = "arena",
 ) -> PvpBattle:
     """Создать бой между двумя игроками: прочность = текущая, первый ход — атакующему."""
     from app.expeditions import get_ongoing_expedition, get_ship
@@ -133,6 +134,7 @@ async def create_battle(
         attacker_max_hull=int(a_stats["max_hull"]),
         defender_max_hull=int(d_stats["max_hull"]),
         turn="attacker" if attacker_first else "defender",
+        source=source,
         turn_deadline=datetime.now(UTC) + timedelta(seconds=turn_sec),
         effects={
             "a": a_stats,  # боевые статы на момент начала (снапшоты)
@@ -292,7 +294,6 @@ async def use_item(session: AsyncSession, character: Character, code: str, *, rn
     from app.modules import effective_max_hull
 
     battle, side = await _require_turn(session, character)
-    lang = character.lang
     allowed = list(await stores.get_param(session, "combat.allowed_consumables", []) or [])
     if code not in allowed:
         raise DomainError("not_allowed_in_combat", f"«{code}» нельзя использовать в бою.")
@@ -411,6 +412,22 @@ async def _finish(
 
     await apply_rating(session, winner, loser)
 
+    # перехват: победа ухудшает отношения фракций сторон (ТЗ заказчика);
+    # арена и личный вызов — тренировочные режимы, отношения не трогаем
+    relation_line = ""
+    if (
+        battle.source == "intercept"
+        and winner.faction_id is not None
+        and loser.faction_id is not None
+    ):
+        hit = int(await stores.get_param(session, "pvp.intercept_relation_hit", 25))
+        from app import reputation as reputation_app
+
+        await reputation_app.adjust_relation(
+            session, winner.faction_id, loser.faction_id, -hit
+        )
+        relation_line = f" Отношения ваших фракций ухудшились на {hit}."
+
     # корабли: остаток прочности из боя, статус — по месту (порт/экспедиция)
     for side, player in ((winner_side, winner), (loser_side, loser)):
         ship = await get_ship(session, player.id)
@@ -429,14 +446,14 @@ async def _finish(
         session,
         character_id=winner.id,
         text=(note + "\n\n" if note else "")
-        + f"🏆 Победа над {loser.name}!{stake_line} Рейтинг: {winner.pvp_rating}.",
+        + f"🏆 Победа над {loser.name}!{stake_line} Рейтинг: {winner.pvp_rating}.{relation_line}",
     )
     await stores.add_outbox(
         session,
         character_id=loser.id,
         text=(
             f"💀 Поражение от {winner.name}.{f' Потеряно {stake} квантов.' if stake else ''} "
-            f"Рейтинг: {loser.pvp_rating}."
+            f"Рейтинг: {loser.pvp_rating}.{relation_line}"
         ),
     )
     await session.flush()
@@ -458,7 +475,7 @@ async def arena_join(session: AsyncSession, character: Character) -> str:
         character.arena_queued_at = None
         partner.arena_queued_at = None
         first, second = (character, partner)
-        battle = await create_battle(session, first, second)
+        await create_battle(session, first, second)
         return (
             f"⚔ Соперник найден: {partner.name}! Бой начался — ваш ход первый."
         )
@@ -655,6 +672,6 @@ async def try_real_intercept(
     if not is_online(defender, online_sec=online_sec):
         return None
     try:
-        return await create_battle(session, attacker, defender)
+        return await create_battle(session, attacker, defender, source="intercept")
     except DomainError:
         return None  # соперник в бою/возвращается — остаёмся на фантом

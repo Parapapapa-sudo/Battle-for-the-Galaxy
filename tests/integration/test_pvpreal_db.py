@@ -179,3 +179,39 @@ async def test_use_heal_in_pvp(session, seeded):
     await session.refresh(battle)
     assert battle.attacker_hull > 1000
     assert battle.turn == "defender"
+
+
+@requires_db
+async def test_intercept_victory_hits_faction_relations(session, seeded):
+    """Перехват: победа одной из сторон ухудшает отношения фракций на 25 (ТЗ)."""
+    from app import reputation as reputation_app
+    from app.models_game import Faction
+
+    a = await _character(session, seeded, faction="azimuth")
+    b = await _character(session, seeded, faction="helion")
+    fa = await session.scalar(sa.select(Faction).where(Faction.code == "azimuth"))
+    fb = await session.scalar(sa.select(Faction).where(Faction.code == "helion"))
+    before = await reputation_app.relation_value(session, fa.id, fb.id)
+
+    battle = await pvpreal.create_battle(session, a, b, source="intercept")
+    await pvpreal.surrender(session, a)
+    after = await reputation_app.relation_value(session, fa.id, fb.id)
+    assert after == before - 25
+
+
+@requires_db
+async def test_arena_victory_keeps_faction_relations(session, seeded):
+    """Арена: отношения фракций не меняются (тренировочный режим, ТЗ)."""
+    from app import reputation as reputation_app
+    from app.models_game import Faction
+
+    a = await _character(session, seeded, faction="azimuth")
+    b = await _character(session, seeded, faction="helion")
+    fa = await session.scalar(sa.select(Faction).where(Faction.code == "azimuth"))
+    fb = await session.scalar(sa.select(Faction).where(Faction.code == "helion"))
+    before = await reputation_app.relation_value(session, fa.id, fb.id)
+
+    await pvpreal.create_battle(session, a, b, source="arena")
+    await pvpreal.surrender(session, a)
+    after = await reputation_app.relation_value(session, fa.id, fb.id)
+    assert after == before

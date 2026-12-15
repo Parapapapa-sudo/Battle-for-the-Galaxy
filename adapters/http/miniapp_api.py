@@ -114,7 +114,6 @@ async def me(
             "app_bg": icon_url("ui", "app_bg"),
             "eon": eon_wallet.balance,
             "quant": quant_wallet.balance,
-            "xp_pool": character.xp_pool,
             "luck": await luck_app.effective_luck(session, character),
             "combat": combat_stats,
             "buffs": buffs_list,
@@ -162,7 +161,7 @@ async def inventory(
 @router.get("/mods")
 async def mods(character: Character = Depends(current_character)) -> dict[str, Any]:
     async with session_factory() as session, transactional(session):
-        return {"xp_pool": character.xp_pool, "modules": await modules.list_modules(session, character)}
+        return {"modules": await modules.list_modules(session, character)}
 
 
 @router.get("/items/{code}")
@@ -220,10 +219,11 @@ async def item_detail(code: str, character: Character = Depends(current_characte
                 {
                     "installed": mod["installed"],
                     "level": mod["level"],
-                    "max_level": mod["max_level"],
-                    "next_level_xp": mod["next_level_xp"],
-                    "xp": mod["xp_invested"],
-                    "xp_pool": character.xp_pool,
+                    "cores_invested": mod["cores_invested"],
+                    "next_level_cores": mod["next_level_cores"],
+                    "next_level_resources": mod["next_level_resources"],
+                    "owned_cores": mod["owned_cores"],
+                    "can_upgrade": mod["can_upgrade"],
                 }
                 if mod
                 else None
@@ -253,7 +253,9 @@ async def equipment(character: Character = Depends(current_character)) -> dict[s
 
         active_slots_total = int(await stores.get_param(session, "modules.active_slots", 2))
         return {
-            "xp_pool": character.xp_pool,
+            "cores": next(
+                (m["owned_cores"] for m in mods), 0
+            ),
             "passive_modules": [m for m in installed if m["kind"] != "ability"],
             "passive_slots_total": passive_slots_total,
             "active_modules": [m for m in installed if m["kind"] == "ability"],
@@ -633,7 +635,6 @@ async def stats(character: Character = Depends(current_character)) -> dict[str, 
             "name": character.name,
             "faction": faction.name if faction else "?",
             "created_at": f"{character.created_at:%d.%m.%Y}" if character.created_at else "?",
-            "xp_pool": character.xp_pool,
             "battles_total": battles_total,
             "battles_won": battles_won,
             "expeditions_total": expeditions_total,

@@ -270,7 +270,10 @@ async def _complete_quest(
             session, character, economy.QUANT, int(rewards["quant"]), reason="quest_reward"
         )
     if rewards.get("xp"):
-        character.xp_pool += int(rewards["xp"])
+        # «опыт» заданий — модульные ядра (прокачка модулей, ТЗ заказчика)
+        await characters.grant_items(
+            session, character, code="module_core", qty=int(rewards["xp"]), allow_loss=True
+        )
 
     # репутация: из наград задания (фракционные квесты) + цепочки улучшают
     # репутацию со СВОЕЙ фракцией (ТЗ)
@@ -485,7 +488,9 @@ async def finish_faction_event(session: AsyncSession, event: FactionEvent) -> No
                     reason="faction_event", ref_id=str(event.id),
                 )
             if rewards.get("xp"):
-                character.xp_pool += int(rewards["xp"])
+                await characters.grant_items(
+                    session, character, code="module_core", qty=int(rewards["xp"]), allow_loss=True
+                )
             participant.rewards_granted = True
             await stores.add_outbox(
                 session,

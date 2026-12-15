@@ -63,11 +63,10 @@ async def test_attack_round_player_then_enemy(session, seeded):
 
 
 @requires_db
-async def test_victory_grants_xp_and_loot_once(session, seeded):
-    """Победа (ТЗ): награды атомарно, опыт только за победу."""
+async def test_victory_grants_cores_and_loot_once(session, seeded):
+    """Победа (ТЗ): награды атомарно, ядра только за победу."""
     character = await _character(session, seeded, hull=1000)
     battle = await _battle(session, character)
-    xp_before = character.xp_pool
 
     rng = random.Random(3)
     for _ in range(50):
@@ -75,7 +74,10 @@ async def test_victory_grants_xp_and_loot_once(session, seeded):
         if battle.status != "active":
             break
     assert battle.status == "won"
-    assert character.xp_pool == xp_before + 15  # xp pirate_scout, только за победу
+    _, items = await characters.list_inventory(session, character.id)
+    cores = sum(r.qty for r in items if r.code == "module_core")
+    # 10 стартовых ядер (tutorial_1 при вылете) + 15 за победу над pirate_scout
+    assert cores == 25
 
     _, items = await characters.list_inventory(session, character.id)
     scrap = sum(r.qty for r in items if r.code == "scrap_metal")
@@ -95,7 +97,8 @@ async def test_retreat_success_no_rewards_and_single_attempt(session, seeded):
     """Отступление (ТЗ): успех = противник исчезает, награды не выдаются, 1 попытка."""
     character = await _character(session, seeded, hull=1000)
     battle = await _battle(session, character)
-    xp_before = character.xp_pool
+    _, items = await characters.list_inventory(session, character.id)
+    cores_before = sum(r.qty for r in items if r.code == "module_core")
 
     # шанс 100%, последствия 0%
     await session.execute(
@@ -109,7 +112,9 @@ async def test_retreat_success_no_rewards_and_single_attempt(session, seeded):
     )
     battle = await battles.player_retreat(session, character, rng=random.Random(1))
     assert battle.status == "retreated"
-    assert character.xp_pool == xp_before  # награда за победу не выдаётся (ТЗ)
+    _, items = await characters.list_inventory(session, character.id)
+    cores_after = sum(r.qty for r in items if r.code == "module_core")
+    assert cores_after == cores_before  # награда за победу не выдаётся (ТЗ)
 
     ship = await session.get(Ship, character.id)
     assert ship is not None and ship.status == "expedition"  # противник исчез, полёт продолжается
@@ -491,3 +496,18 @@ async def test_finisher_harpoon_missing_hull_damage(session, seeded):
     battle = await battles.player_use_item(session, character, "finisher_harpoon", rng=random.Random(1))
     # 20% от недостающей прочности
     assert int(battle.state["enemy_hull"]) == max_hull - missing - max(1, missing * 20 // 100)
+
+
+@requires_db
+async def test_victory_grants_module_cores_instead_of_xp(session, seeded):
+    """Победа в PvE: модульные ядра вместо опыта (ТЗ заказчика)."""
+    character = await _character(session, seeded, hull=1000)
+    battle = await battles.start_battle(session, character, enemy_code="pirate_scout")
+    await battles._finish_win(
+        session, character, battle,
+        await battles._battle_loadout(session, battle), random.Random(1),
+    )
+    _, rows = await characters.list_inventory(session, character.id)
+    cores = sum(r.qty for r in rows if r.code == "module_core")
+    assert cores >= 15  # pirate_scout даёт 15 ядер
+    assert character.xp_pool == 0  # опыт не начисляется

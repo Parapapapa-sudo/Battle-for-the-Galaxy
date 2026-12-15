@@ -83,9 +83,12 @@ async def find_opponent(
         bp = await character_combat_potential(session, cand)
         if not my_bp * (100 - spread) / 100 <= bp <= my_bp * (100 + spread) / 100:
             continue
-        if cand.faction_id is not None and attacker.faction_id is not None:
-            if cand.faction_id == attacker.faction_id:
-                continue  # своих не перехватываем (как в PvE, ТЗ)
+        if (
+            cand.faction_id is not None
+            and attacker.faction_id is not None
+            and cand.faction_id == attacker.faction_id
+        ):
+            continue  # своих не перехватываем (как в PvE, ТЗ)
         matching.append(cand)
     if not matching:
         return None

@@ -68,9 +68,9 @@ async def test_buy_ship_swaps_hull_keeps_modules(session, seeded):
     await _set_rep(session, character, "helion", 5000)
     await economy.credit(session, character, economy.QUANT, 6000, reason="test")
     character.hall = "workshop"
-    character.xp_pool = 50
+    await characters.grant_items(session, character, code="module_core", qty=50, allow_loss=True)
     await modules.grant_module(session, character, "fortuna_nav")
-    await modules.train_module(session, character, "fortuna_nav", 30)
+    await modules.upgrade_module(session, character, "fortuna_nav")
     await session.flush()
 
     message = await ships.buy_ship(session, character, "helion_frigate")
@@ -86,10 +86,10 @@ async def test_buy_ship_swaps_hull_keeps_modules(session, seeded):
     wallet = await economy.get_wallet(session, character.id, economy.QUANT)
     assert wallet.balance == 1000  # 6000 − 5000
 
-    # модуль и вложенный опыт на месте
+    # модуль и вложенные ядра на месте
     mods = await modules.list_modules(session, character)
     fort = next(m for m in mods if m["code"] == "fortuna_nav")
-    assert fort["xp_invested"] == 30
+    assert fort["cores_invested"] == 10
 
 
 @requires_db

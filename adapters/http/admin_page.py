@@ -822,7 +822,7 @@ const CONTENT_FIELDS = {
     { key: "faction", label: "Фракция", type: "faction" },
     { key: "hull", label: "Здоровье (прочность корпуса)", type: "number", min: 1, max: 1000000 },
     { key: "damage", label: "Урон", type: "number", min: 1, max: 1000000 },
-    { key: "xp", label: "Опыт за победу", type: "number", min: 0, max: 1000000 },
+    { key: "xp", label: "Модульных ядер за победу", type: "number", min: 0, max: 1000000 },
     { key: "reputation", label: "Репутация за победу", type: "list", list: "reputation" },
     { key: "abilities", label: "Способности (коды)", type: "list", list: "abilities" },
     { key: "passives", label: "Пассивы (JSON, elite/boss)", type: "json", shape: "object", templateKey: "enemy_passives",

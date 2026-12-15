@@ -4,8 +4,9 @@
 - способности активные, навыки пассивные; полученный модуль сразу доступен к установке;
 - снятый модуль возвращается в инвентарь без потери прогресса;
 - допустимое число одинаковых модулей — настройка модуля (max_per_ship);
-- распределение опыта — только в космопорту; общий опыт не теряется при сбросе;
-- сброс сборки — за спец. предмет/ресурс, формула повторных сбросов из config;
+- прокачка — «модульными ядрами» (падают с PvE-противников) + рег-ресурсы с
+  высоких уровней; только в космопорту; уровней бесконечно много;
+- сброс сборки — за спец. предмет/ресурс, вложенные ядра возвращаются;
 - характеристики корабля пересчитываются: база + модули (+ эффекты — позже).
 """
 import uuid
@@ -23,15 +24,27 @@ from core.battle import (
 )
 from core.errors import DomainError
 from core.hull import max_hull
-from core.progression import effect_value, level_for_xp, reset_cost
+from core.progression import (
+    level_for_cores,
+    leveled_effect,
+    reset_cost,
+    upgrade_core_cost,
+    upgrade_resources,
+)
 
 
-async def _thresholds(session: AsyncSession) -> list[int]:
-    return [int(v) for v in (await stores.get_param(session, "module.level_thresholds", [0, 50, 150]))]
+async def _upgrade_cfg(session: AsyncSession) -> tuple[int, int, str, str, str]:
+    """(base_qty ядер, bonus_pct, редкий, эпический, легендарный ресурсы)."""
+    base = int(await stores.get_param(session, "module.upgrade_base_qty", 10))
+    pct = int(await stores.get_param(session, "module.bonus_pct_per_level", 2))
+    rare = str(await stores.get_param(session, "module.rare_resource", "durastal"))
+    epic = str(await stores.get_param(session, "module.epic_resource", "titanostal"))
+    legendary = str(await stores.get_param(session, "module.legendary_resource", "null_metal"))
+    return base, pct, rare, epic, legendary
 
 
-def module_level(xp: int, thresholds: list[int]) -> int:
-    return level_for_xp(xp, thresholds)
+def module_level(cores: int, base_qty: int) -> int:
+    return level_for_cores(cores, base_qty)
 
 
 async def grant_module(
@@ -69,28 +82,38 @@ async def _require_dock(session: AsyncSession, character: Character) -> None:
     if ship.status != "dock":
         raise DomainError(
             "not_in_port",
-            "Модули и опыт можно менять только в космопорту.",
+            "Модули можно улучшать только в космопорту.",
             details={"status": ship.status},
         )
 
 
 async def list_modules(session: AsyncSession, character: Character) -> list[dict[str, Any]]:
-    thresholds = await _thresholds(session)
+    base, pct, rare, epic, legendary = await _upgrade_cfg(session)
+    from app.characters import list_inventory
+
+    _, inv = await list_inventory(session, character.id)
+    owned: dict[str, int] = {}
+    for row in inv:
+        owned[row.code] = owned.get(row.code, 0) + int(row.qty)
     result = []
     for instance, template in await _instances(session, character.id):
-        level = module_level(instance.xp_invested, thresholds)
-        attack_bonus = _skill_attack_bonus(template, level)
-        # следующий порог уровня (None — максимум достигнут)
-        next_level_xp = thresholds[level] if level < len(thresholds) else None
+        level = module_level(int(instance.cores_invested), base)
+        attack_bonus = _skill_attack_bonus(template, level, pct)
+        next_cost = upgrade_core_cost(base, level)
+        next_resources = upgrade_resources(level + 1, rare=rare, epic=epic, legendary=legendary)
         result.append(
             {
                 "code": template.code,
                 "name": template.name,
                 "kind": template.kind,
                 "level": level,
-                "max_level": len(thresholds),
-                "next_level_xp": next_level_xp,
-                "xp_invested": instance.xp_invested,
+                "max_level": None,  # уровней бесконечно много (ТЗ)
+                "cores_invested": instance.cores_invested,
+                "next_level_cores": next_cost,
+                "next_level_resources": next_resources,
+                "owned_cores": owned.get("module_core", 0),
+                "can_upgrade": owned.get("module_core", 0) >= next_cost
+                and all(owned.get(str(m["code"]), 0) >= int(m["qty"]) for m in next_resources),
                 "installed": instance.installed_slot is not None,
                 "slot": instance.installed_slot,
                 "attack_bonus": attack_bonus,
@@ -100,15 +123,17 @@ async def list_modules(session: AsyncSession, character: Character) -> list[dict
     return result
 
 
-def _skill_stat_bonus(template: ModuleTemplate, level: int, key: str) -> int:
+def _skill_stat_bonus(template: ModuleTemplate, level: int, key: str, bonus_pct: int) -> int:
     bonus = (template.params or {}).get(key)
     if not bonus:
         return 0
-    return effect_value(int(bonus.get("base", 0)), int(bonus.get("per_level", 0)), level)
+    return leveled_effect(
+        int(bonus.get("base", 0)), int(bonus.get("per_level", 0)), level, bonus_pct
+    )
 
 
-def _skill_attack_bonus(template: ModuleTemplate, level: int) -> int:
-    return _skill_stat_bonus(template, level, "attack_bonus")
+def _skill_attack_bonus(template: ModuleTemplate, level: int, bonus_pct: int = 2) -> int:
+    return _skill_stat_bonus(template, level, "attack_bonus", bonus_pct)
 
 
 # характеристика → ключ бонуса в params модуля (ТЗ: мощь, крит, точность, уклонение)
@@ -146,13 +171,13 @@ async def effective_combat_stats(
         "evasion": int(base.get("evasion", 0)),
         "hull_bonus": int(base.get("hull_bonus", 0)),
     }
-    thresholds = await _thresholds(session)
+    base_qty, pct, _rare, _epic, _legendary = await _upgrade_cfg(session)
     for instance, mod_template in await _instances(session, character.id):
         if instance.installed_slot is None:
             continue
-        level = module_level(instance.xp_invested, thresholds)
+        level = module_level(int(instance.cores_invested), base_qty)
         for stat, param_key in _STAT_BONUS_KEYS.items():
-            stats[stat] += _skill_stat_bonus(mod_template, level, param_key)
+            stats[stat] += _skill_stat_bonus(mod_template, level, param_key, pct)
     # временные бонусы из расходников (ТЗ): 1 атакующий + 1 защитный
     from app.buffs import buff_stats
 
@@ -183,21 +208,25 @@ async def character_combat_potential(session: AsyncSession, character: Character
     )
 
 
-def _skill_luck_bonus(template: ModuleTemplate, level: int) -> int:
+def _skill_luck_bonus(template: ModuleTemplate, level: int, bonus_pct: int) -> int:
     bonus = (template.params or {}).get("luck_bonus")
     if not bonus:
         return 0
-    return effect_value(int(bonus.get("base", 0)), int(bonus.get("per_level", 0)), level)
+    return leveled_effect(
+        int(bonus.get("base", 0)), int(bonus.get("per_level", 0)), level, bonus_pct
+    )
 
 
 async def luck_from_modules(session: AsyncSession, character: Character) -> int:
     """Суммарный бонус удачи установленных модулей-навыков (ТЗ: источник удачи)."""
-    thresholds = await _thresholds(session)
+    base, pct, _rare, _epic, _legendary = await _upgrade_cfg(session)
     total = 0
     for instance, template in await _instances(session, character.id):
         if instance.installed_slot is None:
             continue
-        total += _skill_luck_bonus(template, module_level(instance.xp_invested, thresholds))
+        total += _skill_luck_bonus(
+            template, module_level(int(instance.cores_invested), base), pct
+        )
     return total
 
 
@@ -243,29 +272,58 @@ async def uninstall_module(session: AsyncSession, character: Character, module_c
     await session.flush()
 
 
-async def train_module(
-    session: AsyncSession, character: Character, module_code: str, xp: int
-) -> None:
-    """Распределение опыта из общего пула на модуль — только в космопорту (ТЗ)."""
+async def upgrade_module(session: AsyncSession, character: Character, module_code: str) -> dict[str, Any]:
+    """Апгрейд модуля на +1 уровень: модульные ядра + рег-ресурсы (ТЗ).
+
+    Стоимость ядер растёт ×1.5 за уровень; с 10 уровня добавляются редкие,
+    с 100 — эпические, с 500 — большими партиями, с 1000 — легендарные рег-ресурсы.
+    """
     await _require_dock(session, character)
-    if xp <= 0:
-        raise DomainError("bad_xp", "Опыт должен быть положительным.")
-    if character.xp_pool < xp:
-        raise DomainError("not_enough_xp", f"Недостаточно опыта: есть {character.xp_pool}.")
+    base, _pct, rare, epic, legendary = await _upgrade_cfg(session)
     rows = await _instances(session, character.id)
     target = next((i for i, t in rows if t.code == module_code), None)
     if target is None:
         raise DomainError("no_module", f"Модуля «{module_code}» у вас нет.")
-    character.xp_pool -= xp
-    target.xp_invested += xp
+    instance = target
+    level = module_level(int(instance.cores_invested), base)
+    core_cost = upgrade_core_cost(base, level)
+    res_cost = upgrade_resources(level + 1, rare=rare, epic=epic, legendary=legendary)
+
+    from app.characters import list_inventory, remove_items
+
+    _, inv = await list_inventory(session, character.id)
+    owned: dict[str, int] = {}
+    for row in inv:
+        owned[row.code] = owned.get(row.code, 0) + int(row.qty)
+    missing = []
+    if owned.get("module_core", 0) < core_cost:
+        missing.append(f"модульных ядер не хватает {core_cost - owned.get('module_core', 0)}")
+    for mat in res_cost:
+        lack = int(mat["qty"]) - owned.get(str(mat["code"]), 0)
+        if lack > 0:
+            missing.append(f"{mat['code']} не хватает {lack}")
+    if missing:
+        raise DomainError("not_enough_resources", "Не хватает материалов: " + ", ".join(missing))
+
+    removed_cores = await remove_items(session, character, code="module_core", qty=core_cost)
+    if removed_cores < core_cost:
+        raise DomainError("not_enough_resources", "Не хватает модульных ядер.")
+    for mat in res_cost:
+        await remove_items(session, character, code=str(mat["code"]), qty=int(mat["qty"]))
+    instance.cores_invested = int(instance.cores_invested) + core_cost
     await session.flush()
+    return {
+        "level": module_level(int(instance.cores_invested), base),
+        "cores_cost": core_cost,
+        "resources": res_cost,
+    }
 
 
 async def reset_build(session: AsyncSession, character: Character) -> int:
-    """Полный сброс распределения опыта (ТЗ): опыт возвращается в пул (не теряется),
+    """Полный сброс прокачки модулей (ТЗ): вложенные ядра возвращаются (не теряются),
     оплата спец. ресурсом по формуле повторных сбросов из config."""
     await _require_dock(session, character)
-    from app.characters import remove_items
+    from app.characters import grant_items, remove_items
 
     item = str(await stores.get_param(session, "progression.reset_item", "trinium_ore"))
     base_qty = int(await stores.get_param(session, "progression.reset_base_qty", 5))
@@ -279,9 +337,10 @@ async def reset_build(session: AsyncSession, character: Character) -> int:
         )
     returned = 0
     for instance, _ in await _instances(session, character.id):
-        returned += instance.xp_invested
-        instance.xp_invested = 0
-    character.xp_pool += returned
+        returned += int(instance.cores_invested)
+        instance.cores_invested = 0
+    if returned:
+        await grant_items(session, character, code="module_core", qty=returned, allow_loss=True)
     character.build_resets += 1
     await session.flush()
     return returned

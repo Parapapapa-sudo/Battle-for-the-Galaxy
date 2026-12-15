@@ -94,7 +94,8 @@ async def test_tutorial_chain_progression(session, seeded, bus):
     assert (character.tutorial_state or {}).get("quest_accept_next") == "tutorial_2"
     await quests.accept_quest(session, character, "tutorial_2")
     assert (character.tutorial_state or {}).get("quest_accept_next") is None
-    assert character.xp_pool >= 10
+    _, inv = await characters.list_inventory(session, character.id)
+    assert sum(r.qty for r in inv if r.code == "module_core") >= 10  # награда tutorial_1
 
     # шаг 2: два разрешённых события (отклонения не считаются — считаем resolved)
     for attempt in range(40):

@@ -185,6 +185,11 @@ ITEMS: list[dict[str, Any]] = [
          description="Осколки загадочной формы. Неизвестно, представляют ли они какую-то "
                      "ценность. Возможно, стоит спросить о них у торговцев нейтральных фракций?",
          stack_limit=20, losable_on_defeat=False, drop_weight=4, battle_drop_weight=3),
+    # предмет прокачки модулей: падает с PvE-противников вместо опыта (ТЗ заказчика)
+    dict(code="module_core", name="Модульное ядро", category="component", rarity="rare",
+         description="Сжатое поле нанитов: базовый компонент улучшения модулей. "
+                     "Добывается с поверженных противников.",
+         stack_limit=100, losable_on_defeat=True),
     dict(code="quantum_processor", name="Квантовый процессор", category="component", rarity="rare",
          description="Редкий компонент для сложных корабельных модулей.",
          stack_limit=20, losable_on_defeat=True),
