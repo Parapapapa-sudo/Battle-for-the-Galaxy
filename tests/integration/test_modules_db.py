@@ -3,7 +3,6 @@ import random
 import uuid
 
 import pytest
-import sqlalchemy as sa
 
 from app import battles, characters, expeditions, modules
 from app.models_game import Character, Ship

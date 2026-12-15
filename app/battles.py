@@ -333,9 +333,17 @@ async def _finish_win(
             loot_name = loot_tpl.name if loot_tpl else grant["code"]
             gained.append(f"📦 {given}× {loot_name}")
 
-    gained.append(f"🔧 +{loadout.xp}× Модульное ядро")
+    # модульные ядра (ТЗ заказчика): 1-3 базово + 1-2 за каждые 50 боевого
+    # потенциала противника (потенциал после адаптивного масштабирования)
+    from core.battle import combat_potential
+
+    bp = combat_potential(
+        loadout.hull, loadout.damage, loadout.crit_chance_pct, loadout.crit_damage_pct
+    )
+    core_qty = rng.randint(1, 3) + sum(rng.randint(1, 2) for _ in range(bp // 50))
+    gained.append(f"🔧 +{core_qty}× Модульное ядро")
     await characters.grant_items(
-        session, character, code="module_core", qty=loadout.xp, allow_loss=True
+        session, character, code="module_core", qty=core_qty, allow_loss=True
     )
     # награда за победу (ТЗ): PvP — трофей с кошелька соперника; PvE — кванты,
     # с шансом 1% — 1-3 Эона вместо них

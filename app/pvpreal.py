@@ -614,7 +614,7 @@ async def challenge_accept(session: AsyncSession, character: Character) -> str:
     if not is_online(challenger, online_sec=online_sec):
         await session.flush()
         raise DomainError("offline", f"«{challenger.name}» вышел из сети.")
-    battle = await create_battle(session, challenger, character)
+    await create_battle(session, challenger, character)
     await session.flush()
     return f"⚔ Вызов принят! Бой с {challenger.name} — соперник ходит первым."
 

@@ -64,9 +64,11 @@ async def test_attack_round_player_then_enemy(session, seeded):
 
 @requires_db
 async def test_victory_grants_cores_and_loot_once(session, seeded):
-    """Победа (ТЗ): награды атомарно, ядра только за победу."""
+    """Победа (ТЗ): награды атомарно, ядра только за победу (1-3 + 1-2/50 БП)."""
     character = await _character(session, seeded, hull=1000)
     battle = await _battle(session, character)
+    _, items = await characters.list_inventory(session, character.id)
+    cores_before = sum(r.qty for r in items if r.code == "module_core")
 
     rng = random.Random(3)
     for _ in range(50):
@@ -76,8 +78,9 @@ async def test_victory_grants_cores_and_loot_once(session, seeded):
     assert battle.status == "won"
     _, items = await characters.list_inventory(session, character.id)
     cores = sum(r.qty for r in items if r.code == "module_core")
-    # 10 стартовых ядер (tutorial_1 при вылете) + 15 за победу над pirate_scout
-    assert cores == 25
+    delta = cores - cores_before
+    # 1-3 базово + 1-2 за каждые 50 БП противника (БП противника ~70-80 → 1 ступень)
+    assert 3 <= delta <= 5
 
     _, items = await characters.list_inventory(session, character.id)
     scrap = sum(r.qty for r in items if r.code == "scrap_metal")
@@ -500,8 +503,10 @@ async def test_finisher_harpoon_missing_hull_damage(session, seeded):
 
 @requires_db
 async def test_victory_grants_module_cores_instead_of_xp(session, seeded):
-    """Победа в PvE: модульные ядра вместо опыта (ТЗ заказчика)."""
+    """Победа в PvE: модульные ядра вместо опыта (1-3 + 1-2/50 БП, ТЗ заказчика)."""
     character = await _character(session, seeded, hull=1000)
+    _, rows = await characters.list_inventory(session, character.id)
+    cores_before = sum(r.qty for r in rows if r.code == "module_core")
     battle = await battles.start_battle(session, character, enemy_code="pirate_scout")
     await battles._finish_win(
         session, character, battle,
@@ -509,5 +514,6 @@ async def test_victory_grants_module_cores_instead_of_xp(session, seeded):
     )
     _, rows = await characters.list_inventory(session, character.id)
     cores = sum(r.qty for r in rows if r.code == "module_core")
-    assert cores >= 15  # pirate_scout даёт 15 ядер
+    delta = cores - cores_before
+    assert delta >= 2  # минимум: 1-3 базово (БП врага добавляет сверху)
     assert character.xp_pool == 0  # опыт не начисляется
