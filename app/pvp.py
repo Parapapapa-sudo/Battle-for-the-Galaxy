@@ -77,25 +77,37 @@ async def find_opponent(
             )
         ).all()
     )
-    pool: list[Character] = []
-    weights: list[float] = []
+    online_sec = int(await stores.get_param(session, "pvp_rt.online_sec", 300))
+    matching: list[Character] = []
     for cand in candidates:
         bp = await character_combat_potential(session, cand)
         if not my_bp * (100 - spread) / 100 <= bp <= my_bp * (100 + spread) / 100:
             continue
-        weight = 1.0
         if cand.faction_id is not None and attacker.faction_id is not None:
             if cand.faction_id == attacker.faction_id:
                 continue  # своих не перехватываем (как в PvE, ТЗ)
+        matching.append(cand)
+    if not matching:
+        return None
+    # реальный PvP предпочтительнее: сначала онлайн-кандидаты, офлайн — фантомы
+    online = [c for c in matching if is_online_character(c, online_sec)]
+    pool = online if online else matching
+    weights: list[float] = []
+    for cand in pool:
+        weight = 1.0
+        if cand.faction_id is not None and attacker.faction_id is not None:
             relation = await reputation_app.relation_value(
                 session, attacker.faction_id, cand.faction_id
             )
             weight = reputation_app.hostility_weight(relation, scale)
-        pool.append(cand)
         weights.append(weight)
-    if not pool:
-        return None
     return rng.choices(pool, weights=weights, k=1)[0]
+
+
+def is_online_character(character: Character, online_sec: int) -> bool:
+    from app import pvpreal
+
+    return pvpreal.is_online(character, online_sec=online_sec)
 
 
 async def offer_intercept(
@@ -339,7 +351,22 @@ async def respond_peace(session: AsyncSession, defender: Character, *, accept: b
         )
         await session.flush()
         return "🤝 Вы разошлись мирно. Путь свободен."
-    # отказ = бой
+    # отказ = бой; защитник онлайн (только что нажал кнопку) — реальный PvP
+    from app import pvpreal
+
+    real = await pvpreal.try_real_intercept(session, attacker, enemy)
+    if real is not None:
+        await _finish_peace_event(
+            session, event, outcome_key="battle",
+            effects=[f"⚔ Капитан {defender.name} отверг мир — реальный бой!"],
+        )
+        await stores.add_outbox(
+            session,
+            character_id=attacker.id,
+            text=f"⚔ Капитан {defender.name} отверг мир — бой с реальным капитаном!",
+        )
+        await session.flush()
+        return "⚔ Вы отвергли мир — бой с реальным капитаном начался!"
     battle = await start_pvp_battle(session, attacker, enemy, expedition=expedition)
     from app.battles import describe_battle_intro
 

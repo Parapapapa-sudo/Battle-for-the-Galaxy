@@ -64,6 +64,9 @@ async def route_text_command(
             from app.timer_handlers import sync_character_timers
 
             await sync_character_timers(session, character.id)
+            from app import pvpreal
+
+            await pvpreal.touch_online(session, character)
 
         try:
             if character is not None and cmd in CHARACTER_COMMANDS:

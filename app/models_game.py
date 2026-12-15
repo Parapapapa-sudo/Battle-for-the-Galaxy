@@ -132,6 +132,16 @@ class Character(Base, TimestampMixin):
     side_job_ends_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # реальное PvP: последняя активность (онлайн-статус), очередь арены, входящий вызов
+    last_seen_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    arena_queued_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    challenge_pending: Mapped[dict[str, Any] | None] = mapped_column(
+        MutDict, nullable=True
+    )
 
 
 class Reputation(Base):
@@ -850,6 +860,39 @@ class CharacterQuest(Base):
     status: Mapped[str] = mapped_column(String(16), default="active")  # active|completed
     progress: Mapped[dict[str, Any]] = mapped_column(MutDict, default=dict)  # {"0": count}
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class PvpBattle(Base, TimestampMixin):
+    """Реальный PvP между двумя онлайн-игроками (ТЗ): ходы по очереди, таймер хода,
+    ставка квантами. Состояние — общее: прочность обоих кораблей в строке боя."""
+
+    __tablename__ = "pvp_battles"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=new_uuid)
+    attacker_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("characters.id", ondelete="CASCADE")
+    )
+    defender_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("characters.id", ondelete="CASCADE")
+    )
+    status: Mapped[str] = mapped_column(String(16), default="active")  # active|finished
+    attacker_hull: Mapped[int] = mapped_column(nullable=False)
+    defender_hull: Mapped[int] = mapped_column(nullable=False)
+    attacker_max_hull: Mapped[int] = mapped_column(nullable=False)
+    defender_max_hull: Mapped[int] = mapped_column(nullable=False)
+    turn: Mapped[str] = mapped_column(String(8), nullable=False)  # attacker|defender
+    turn_deadline: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    winner_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("characters.id", ondelete="SET NULL"), nullable=True
+    )
+    stake_amount: Mapped[int] = mapped_column(default=0)  # выигрыш победителя
+    effects: Mapped[dict[str, Any]] = mapped_column(MutDict, default=dict)
+    log: Mapped[list[Any]] = mapped_column(MutList, default=list)  # [{turn, actor, text}]
+    finished_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
 
 class FactionEvent(Base, TimestampMixin):

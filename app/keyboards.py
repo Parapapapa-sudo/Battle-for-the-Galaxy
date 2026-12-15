@@ -37,6 +37,9 @@ LABEL_KEY = {
     "exp": "kb_exp",
     "pvppeace": "kb_pvppeace",
     "pvpfight": "kb_pvpfight",
+    "arena": "kb_arena",
+    "chaccept": "kb_chaccept",
+    "chdecline": "kb_chdecline",
     "return": "kb_return",
     "sync": "kb_sync",
     "patch": "kb_patch",
@@ -130,6 +133,29 @@ async def keyboard_for_character(
     if character is None:
         return None
     lang = character.lang
+
+    # реальный PvP-бой поверх всего: свой ход — атака/расходники/сдача; чужой — ожидание
+    from app import characters as characters_app
+    from app import pvpreal
+    from app import stores as _stores
+
+    pvp_battle = await pvpreal.active_battle_for(session, character_id)
+    if pvp_battle is not None:
+        my_side = "attacker" if pvp_battle.attacker_id == character_id else "defender"
+        if pvp_battle.turn == my_side:
+            allowed = list(
+                await _stores.get_param(session, "combat.allowed_consumables", ["nano_patch"])
+                or []
+            )
+            _, inv_rows = await characters_app.list_inventory(session, character_id)
+            owned = {r.code for r in inv_rows}
+            use_row = [f"use {code}" for code in allowed if code in owned][:3]
+            return vk_keyboard([["attack"], use_row + ["retreat"]], lang)
+        return vk_keyboard([[("app:inv", t("kb_inv", lang))]], lang)
+
+    # входящий личный вызов — кнопки ответа поверх любого меню
+    if character.challenge_pending:
+        return vk_keyboard([["chaccept", "chdecline"]], lang)
 
     battle = await get_active_battle(session, character_id)
     if battle is not None:
@@ -262,10 +288,10 @@ async def keyboard_for_character(
         if sidejob_app.is_active(_char):
             hq_rows: list[list[Any]] = [
                 ["quests", shop_btn],
-                [("sidejob abort", t("kb_sidejob_abort", lang))],
+                [("sidejob abort", t("kb_sidejob_abort", lang)), "arena"],
             ]
         else:
-            hq_rows = [["quests", shop_btn], [("sidejob", t("kb_sidejob", lang))]]
+            hq_rows = [["quests", shop_btn], [("sidejob", t("kb_sidejob", lang)), "arena"]]
         pool = []
         # принятие доступных заданий и переключение отслеживания — прямо кнопками;
         # покупки переехали в мини-апп (раздел «Магазин»)

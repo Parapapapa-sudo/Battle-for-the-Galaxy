@@ -1410,6 +1410,12 @@ CONFIG_SECTIONS: dict[str, tuple[str, list[tuple[str, str, str, float | None, fl
         ("pvp.win_rep_own", "Репутация со своей фракцией за PvP-победу", "int", 0, 100000),
         ("pvp.win_rep_enemy", "Репутация с фракцией соперника за PvP-победу", "int", -100000, 0),
     ]),
+    "pvp_rt": ("PvP онлайн (реальный)", [
+        ("pvp_rt.turn_sec", "Таймер хода, сек (просрочка = поражение)", "int", 10, 3600),
+        ("pvp_rt.online_sec", "Онлайн: активность за, сек", "int", 30, 3600),
+        ("pvp_rt.challenge_timeout_sec", "Время ответа на вызов, сек", "int", 10, 3600),
+        ("pvp_rt.arena_bp_spread_pct", "Арена: разброс боевого потенциала, ±%", "int", 1, 100),
+    ]),
     "economy": ("Экономика и рынок", [
         ("eon.rub_rate", "Курс: 1 Эон = N руб.", "int", 1, 1000),
         ("market.reference_price_quant", "Референс-цена Эона, квантов", "int", 1, 1000000),

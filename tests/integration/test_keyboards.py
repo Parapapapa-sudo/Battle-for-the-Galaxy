@@ -144,7 +144,7 @@ async def test_port_halls_navigation(session, seeded):
     assert kb is not None
     rows = [[b["action"]["label"] for b in row] for row in kb["buttons"]]
     assert rows[0] == ["📜 Задания", "🛒 Магазин"]
-    assert rows[1] == ["💼 Подработать"]  # анти-тупик кнопка (ТЗ)
+    assert rows[1] == ["💼 Подработать", "⚔️ Арена"]  # анти-тупик + PvP-арена (ТЗ)
     # первое задание уже активно и отслеживается — «Принять» показывать нечего
     assert not any("Принять" in label for row in rows for label in row)
     # но цепочка может сама предложить следующее задание: кнопка видна сразу,

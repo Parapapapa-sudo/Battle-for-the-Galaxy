@@ -413,6 +413,42 @@ async def cmd_pvpfight(session: AsyncSession, ctx: CommandContext, args: dict[st
     return CommandResult(message=await pvp_app.respond_peace(session, character, accept=False))
 
 
+async def cmd_arena(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
+    """Арена: встать в очередь / выйти (переключатель); при нахождении пары — бой."""
+    character = await _load(session, ctx)
+    from app import pvpreal
+
+    if character.arena_queued_at is None:
+        text = await pvpreal.arena_join(session, character)
+    else:
+        text = await pvpreal.arena_leave(session, character)
+    return CommandResult(message=text)
+
+
+async def cmd_challenge(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
+    """Личный вызов: «вызов <имя капитана>»."""
+    character = await _load(session, ctx)
+    from app import pvpreal
+
+    name = str(args.get("name", "")).strip()
+    text = await pvpreal.challenge_send(session, character, name)
+    return CommandResult(message=text)
+
+
+async def cmd_chaccept(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
+    character = await _load(session, ctx)
+    from app import pvpreal
+
+    return CommandResult(message=await pvpreal.challenge_accept(session, character))
+
+
+async def cmd_chdecline(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
+    character = await _load(session, ctx)
+    from app import pvpreal
+
+    return CommandResult(message=await pvpreal.challenge_decline(session, character))
+
+
 async def cmd_decline(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
     character = await _load(session, ctx)
     lang = character.lang
@@ -466,6 +502,14 @@ async def _battle_pack(session: AsyncSession, battle: Battle) -> str | None:
 
 async def cmd_attack(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
     character = await _load(session, ctx)
+    from app import pvpreal
+
+    pvp_battle = await pvpreal.active_battle_for(session, character.id)
+    if pvp_battle is not None:
+        import random
+
+        summary = await pvpreal.attack(session, character, rng=random.Random())
+        return CommandResult(message=summary, image_pack="battle")
     battle = await battles.player_attack(session, character)
     return CommandResult(
         message=await _battle_message(session, battle, lang=character.lang),
@@ -478,6 +522,14 @@ async def cmd_use(session: AsyncSession, ctx: CommandContext, args: dict[str, An
     code = str(args.get("code", "")).strip()
     if not code:
         raise DomainError("no_item", t("craft_bad", character.lang))
+    from app import pvpreal
+
+    pvp_battle = await pvpreal.active_battle_for(session, character.id)
+    if pvp_battle is not None:
+        import random
+
+        summary = await pvpreal.use_item(session, character, code, rng=random.Random())
+        return CommandResult(message=summary, image_pack="battle")
     battle = await battles.player_use_item(session, character, code)
     return CommandResult(
         message=await _battle_message(session, battle, lang=character.lang),
@@ -487,6 +539,12 @@ async def cmd_use(session: AsyncSession, ctx: CommandContext, args: dict[str, An
 
 async def cmd_retreat(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
     character = await _load(session, ctx)
+    from app import pvpreal
+
+    pvp_battle = await pvpreal.active_battle_for(session, character.id)
+    if pvp_battle is not None:
+        summary = await pvpreal.surrender(session, character)
+        return CommandResult(message=summary, image_pack="defeat")
     battle = await battles.player_retreat(session, character)
     return CommandResult(
         message=await _battle_message(session, battle, lang=character.lang),
@@ -1182,6 +1240,8 @@ def parse_command(text: str) -> tuple[str, dict[str, Any]]:
     if cmd == "choice":
         tokens = rest.split()
         return cmd, {"key": tokens[0]} if tokens else {}
+    if cmd in ("challenge", "вызов"):
+        return cmd, {"name": rest} if rest else {}
     if cmd == "use":
         tokens = rest.split()
         return cmd, {"code": tokens[0]} if tokens else {}
@@ -1319,6 +1379,13 @@ CHARACTER_COMMANDS: dict[str, Any] = {
     "bid": cmd_bid,
     "pvppeace": cmd_pvppeace,
     "pvpfight": cmd_pvpfight,
+    # реальный PvP (ТЗ): арена в Штабе, личный вызов, принять/отклонить
+    "arena": cmd_arena,
+    "арена": cmd_arena,
+    "вызов": cmd_challenge,
+    "challenge": cmd_challenge,
+    "chaccept": cmd_chaccept,
+    "chdecline": cmd_chdecline,
     "sidejob": cmd_sidejob,
     "waitabort": cmd_waitabort,
     "searchgo": cmd_searchgo,

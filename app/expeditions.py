@@ -882,12 +882,34 @@ async def _apply_outcome(
                     "weights": evade.get("weights"),
                 }
     if isinstance(pvp_spec, dict) and isinstance(pvp_spec.get("enemy"), dict):
-        # PvP-перехват (ТЗ): бой против снапшота другого капитана
+        # PvP-перехват (ТЗ): бой против снапшота другого капитана; если тот
+        # онлайн — реальный PvP-бой с общим состоянием (ходы по очереди)
         from app import pvp as pvp_app
         from app.battles import describe_battle_intro
 
+        enemy = dict(pvp_spec["enemy"])
+        from app import pvpreal
+
+        real = await pvpreal.try_real_intercept(session, character, enemy)
+        if real is not None:
+            effects.append(
+                t("battle_join", character.lang, name=str(enemy.get("name", "соперник")))
+                + " (реальный капитан!)"
+            )
+            event.status = "resolved"
+            event.resolution = {
+                "outcome": outcome,
+                "effects": effects,
+                "pvp_real_battle_id": str(real.id),
+            }
+            event.resolved_at = datetime.now(UTC)
+            from app.quests import track
+
+            await track(session, character, "event_resolved", {"code": event.snapshot.get("code")})
+            await session.flush()
+            return effects
         battle = await pvp_app.start_pvp_battle(
-            session, character, dict(pvp_spec["enemy"]),
+            session, character, enemy,
             expedition=expedition if expedition.status == "active" else None,
         )
         enemy_name = str(battle.enemy_snapshot.get("name", "соперник"))

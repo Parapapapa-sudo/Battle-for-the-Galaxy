@@ -104,6 +104,16 @@ async def build_timer_handlers() -> TimerHandlers:
 
         await dodge_expire(session, payload)
 
+    async def pvp_rt_turn(session: AsyncSession, payload: stores.Params) -> None:
+        from app.pvpreal import turn_timeout
+
+        await turn_timeout(session, payload)
+
+    async def pvp_rt_challenge(session: AsyncSession, payload: stores.Params) -> None:
+        from app.pvpreal import challenge_timeout
+
+        await challenge_timeout(session, payload)
+
     return {
         "ping": ping,
         "exp_return_arrival": exp_return_arrival,
@@ -123,6 +133,8 @@ async def build_timer_handlers() -> TimerHandlers:
         "event_search_expire": event_search_expire,
         "event_dodge_signal": event_dodge_signal,
         "event_dodge_expire": event_dodge_expire,
+        "pvp_rt_turn": pvp_rt_turn,
+        "pvp_rt_challenge": pvp_rt_challenge,
     }
 
 
