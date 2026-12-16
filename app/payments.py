@@ -154,6 +154,21 @@ async def create_eon_order(
         amount_rub=order.amount_rub, eons=order.eons,
         payload={"custom_eons": eons, "provider_order_id": created.provider_order_id},
     )
+    # ссылка на оплату — в игровой чат (ТЗ заказчика): игрок платит из чата,
+    # мини-апп в этот момент закрывается
+    from app.locale import t
+
+    await stores.add_outbox(
+        session,
+        character_id=character.id,
+        text=t(
+            "payment_link_message",
+            character.lang,
+            eons=eons,
+            rub=order.amount_rub,
+            url=order.pay_url,
+        ),
+    )
     await session.flush()
     return order
 

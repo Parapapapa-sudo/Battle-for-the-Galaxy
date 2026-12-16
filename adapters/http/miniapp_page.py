@@ -694,17 +694,15 @@ async function buyEons() {
   const eons = Number(document.getElementById("eonAmount").value) || 0;
   if (eons < 1) { TOAST = "Введите количество Эонов"; render(); return; }
   try {
-    const r = await api("/api/payments/eons", { method: "POST", body: JSON.stringify({ eons }) });
-    if (r.pay_url) {
-      $c().innerHTML = `<button class="back" onclick="render()">← Назад</button>` + toast()
-        + card("💎 Заказ создан",
-          `<div class="note">Заказ на ${eons} 💎 создан. Оплатите по ссылке — Эоны придут автоматически.</div>
-           <a class="btn" href="${r.pay_url}" target="_blank" style="display:block;text-align:center;text-decoration:none">Оплатить ${r.amount_rub} ₽</a>`);
-    } else {
-      TOAST = "Заказ создан";
-      render();
+    await api("/api/payments/eons", { method: "POST", body: JSON.stringify({ eons }) });
+    // заказ создан; ссылка на оплату ушла в игровой чат — закрываем мини-апп (ТЗ)
+    TOAST = "Ссылка на оплату отправлена в чат";
+    if (typeof vkBridge !== "undefined") {
+      try { await vkBridge.send("VKWebAppClose", { status: "success" }); } catch (e) {}
     }
-  } catch (e) { TOAST = "Ошибка: " + e.message; render(); }
+  } catch (e) { TOAST = "Ошибка: " + e.message; }
+  ME = null;
+  render();
 }
 
 // --- Журнал ----------------------------------------------------------------------

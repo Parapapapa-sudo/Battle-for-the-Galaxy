@@ -255,3 +255,25 @@ async def test_rub_rate_configurable(session, seeded):
         session, character, offer_code="eon_pack_100", provider=FakeProvider()
     )
     assert order.eons == 50
+
+
+@requires_db
+async def test_eon_order_sends_pay_link_to_chat(session, seeded):
+    """Заказ Эонов: ссылка на оплату приходит в игровой чат (ТЗ заказчика)."""
+    from app.models import Outbox
+
+    character = await _character(session, seeded)
+    provider = FakeProvider()
+    order = await payments.create_eon_order(
+        session, character, eons=250, provider=provider, idempotency_key=None
+    )
+    row = await session.scalar(
+        sa.select(Outbox).where(Outbox.character_id == character.id)
+        .order_by(Outbox.id.desc())
+    )
+    assert row is not None
+    assert "250 Эонов" in row.text
+    assert "250 рублей" in row.text
+    assert "http://pay/" in row.text
+    assert "20 минут" in row.text
+    assert str(order.id) not in row.text  # в тексте только ссылка, без служебных id
