@@ -277,3 +277,29 @@ async def test_eon_order_sends_pay_link_to_chat(session, seeded):
     assert "http://pay/" in row.text
     assert "20 минут" in row.text
     assert str(order.id) not in row.text  # в тексте только ссылка, без служебных id
+
+
+class FakeYooKassa(FakeProvider):
+    """Тот же фейк, но с именем провайдера yookassa."""
+
+    name = "yookassa"
+
+
+@requires_db
+async def test_yookassa_webhook_credits_eons_once(session, seeded):
+    """Webhook ЮKassa (payment.succeeded): Эоны зачислены, повтор — идемпотентен (ТЗ)."""
+    character = await _character(session, seeded)
+    provider = FakeYooKassa()
+    order = await payments.create_eon_order(
+        session, character, eons=100, provider=provider, idempotency_key=None
+    )
+    await payments.handle_webhook(
+        session, provider_name="yookassa",
+        provider_order_id=order.provider_order_id, status="paid",
+    )
+    assert await _eons(session, character) == 100
+    await payments.handle_webhook(
+        session, provider_name="yookassa",
+        provider_order_id=order.provider_order_id, status="paid",
+    )
+    assert await _eons(session, character) == 100  # повторное уведомление — без эффекта

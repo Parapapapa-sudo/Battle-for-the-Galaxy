@@ -34,10 +34,9 @@ def _guard(exc: DomainError) -> NoReturn:
 
 
 def _provider(request: Request) -> Any:
-    from adapters.payments.mock import MockProvider
+    from adapters.payments import provider_from_settings
 
-    settings = request.app.state.settings
-    return MockProvider(base_url=settings.payments_base_url)
+    return provider_from_settings(request.app.state.settings)
 
 
 # --- игрок ---------------------------------------------------------------------
@@ -49,7 +48,7 @@ async def create_order(
     body: CreateOrderBody,
     character: Character = Depends(current_character),
 ) -> dict[str, Any]:
-    from adapters.payments.mock import provider_from_settings
+    from adapters.payments import provider_from_settings
 
     async with session_factory() as session, transactional(session):
         try:
@@ -71,7 +70,7 @@ async def create_eon_order(
     character: Character = Depends(current_character),
 ) -> dict[str, Any]:
     """Заказ произвольного количества Эонов (ТЗ: 1 Эон = 1 ₽)."""
-    from adapters.payments.mock import provider_from_settings
+    from adapters.payments import provider_from_settings
 
     async with session_factory() as session, transactional(session):
         try:
@@ -102,7 +101,7 @@ async def cancel_order(
     request: Request, order_id: uuid.UUID,
     character: Character = Depends(current_character),
 ) -> dict[str, Any]:
-    from adapters.payments.mock import provider_from_settings
+    from adapters.payments import provider_from_settings
 
     async with session_factory() as session, transactional(session):
         try:
@@ -124,19 +123,56 @@ class WebhookBody(BaseModel):
     status: str
 
 
+class YooKassaNotification(BaseModel):
+    """Уведомление ЮKassa: event + object.id (payment....)."""
+
+    event: str
+    object: dict[str, Any]
+
+
 @router.post("/payments/webhook")
-async def payments_webhook(body: WebhookBody) -> dict[str, str]:
+async def payments_webhook(request: Request) -> dict[str, str]:
+    # ЮKassa шлёт {"type":"notification","event":"payment.succeeded","object":{"id":...}};
+    # мок — плоский {provider, provider_order_id, status}. Принимаем оба формата.
+    raw = await request.json()
     async with session_factory() as session, transactional(session):
         try:
-            await payments.handle_webhook(
-                session,
-                provider_name=body.provider,
-                provider_order_id=body.provider_order_id,
-                status=body.status,
-            )
+            if "event" in raw:
+                from adapters.payments.yookassa import map_event
+
+                status = map_event(str(raw["event"]))
+                if status is None:
+                    return {"status": "ignored"}
+                await payments.handle_webhook(
+                    session,
+                    provider_name="yookassa",
+                    provider_order_id=str(raw["object"]["id"]),
+                    status=status,
+                )
+            else:
+                body = WebhookBody(**raw)
+                await payments.handle_webhook(
+                    session,
+                    provider_name=body.provider,
+                    provider_order_id=body.provider_order_id,
+                    status=body.status,
+                )
             return {"status": "ok"}
         except DomainError as exc:
             _guard(exc)
+
+
+@router.get("/payments/done", response_class=HTMLResponse)
+async def payment_done_page() -> str:
+    """Страница, куда ЮKassa возвращает игрока после оплаты."""
+    return """<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Оплата</title></head>
+<body style="font-family:sans-serif;background:#0d1526;color:#dfe7ff;display:flex;
+min-height:100vh;align-items:center;justify-content:center;text-align:center;margin:0">
+<div><div style="font-size:56px">💎</div>
+<h2 style="margin:12px 0">Оплата завершена</h2>
+<p style="color:#8fa3d9">Эоны зачислятся в течение нескольких минут.<br>
+Вернитесь в чат с ботом — уведомление придёт туда.</p></div></body></html>"""
 
 
 # --- mock-страница оплаты (локальный dev) --------------------------------------------
@@ -179,7 +215,7 @@ async def admin_refund(
     request: Request, order_id: uuid.UUID,
     admin_login: str = "owner",  # в MVP сценарий админа; RBAC-заголовок — из admin_api
 ) -> dict[str, Any]:
-    from adapters.payments.mock import provider_from_settings
+    from adapters.payments import provider_from_settings
 
     async with session_factory() as session, transactional(session):
         try:

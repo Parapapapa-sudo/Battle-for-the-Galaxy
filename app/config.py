@@ -23,6 +23,12 @@ class Settings(BaseSettings):
 
     # платежи: базовый URL для webhook/pay_url мок-провайдера (в проде — публичный адрес)
     payments_base_url: str = "http://localhost:8000"
+    # провайдер: mock (локально) | yookassa (реальные платежи)
+    payments_provider: str = "mock"
+    # ЮKassa: id магазина (shopId) + секретный ключ — Basic-авторизация API
+    yookassa_shop_id: str = ""
+    yookassa_secret_key: str = ""
+    yookassa_return_url: str = ""  # куда вернёт игрок после оплаты (по умолчанию — base_url)
 
     # VK Mini App: защищённый ключ приложения (верификация launch params, решение C2)
     vk_app_secret: str | None = None
