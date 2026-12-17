@@ -104,18 +104,18 @@ class VkApi:
         Фолбэк: VK отдаёт 200/2222 на сохранение фото у части токенов —
         тогда грузим как документ (превью в сообщении сохраняется).
         """
-        server = await self.call("photos.getMessagesUploadServer", peer_id=peer_id)
         content = await asyncio.to_thread(path.read_bytes)
-        resp = await self._http.post(
-            server["upload_url"], files={"photo": (path.name, content)}
-        )
-        uploaded = resp.json()
-        if not uploaded.get("photo"):
-            raise VkApiError(
-                -1,
-                f"upload server returned no photo: {resp.text[:200]}",
-            )
         try:
+            server = await self.call("photos.getMessagesUploadServer", peer_id=peer_id)
+            resp = await self._http.post(
+                server["upload_url"], files={"photo": (path.name, content)}
+            )
+            uploaded = resp.json()
+            if not uploaded.get("photo"):
+                raise VkApiError(
+                    -1,
+                    f"upload server returned no photo: {resp.text[:200]}",
+                )
             saved = await self.call(
                 "photos.saveMessagesPhoto",
                 server=uploaded["server"],
@@ -123,6 +123,8 @@ class VkApi:
                 hash=uploaded["hash"],
             )
         except VkApiError as exc:
+            # 200 — VK не даёт сохранять фото части токенов; 2222 — квота
+            # сторонних клиентов: грузим документом (превью сохраняется)
             if exc.code not in (200, 2222):
                 raise
             return await self._upload_as_doc(peer_id, path, content)
