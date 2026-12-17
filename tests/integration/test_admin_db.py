@@ -236,6 +236,62 @@ async def test_moderator_cannot_create_effects(session, seeded):
 
 
 @requires_db
+async def test_content_editor_modules(session, seeded):
+    """Тип контента «Модуль»: список, правка params, удаление занятого — отказ."""
+    owner, _, cm = await _admins(session)
+
+    catalog = await admin.list_content(session, owner)
+    codes = [m["code"] for m in catalog["modules"]]
+    assert "aim_computer" in codes and catalog["module_options"]
+
+    # контент-менеджер модули править не может
+    with pytest.raises(DomainError):
+        await admin.create_content(session, cm, "module", {
+            "code": "test_mod", "name": "X", "kind": "skill",
+        })
+
+    # создание с фракцией и правка params
+    mod = await admin.create_content(session, owner, "module", {
+        "code": "test_mod", "name": "Тестовый модуль", "kind": "skill",
+        "faction": "azimuth", "params": {"attack_bonus": {"base": 3, "per_level": 2}},
+        "max_per_ship": 2,
+    })
+    assert mod["faction"] == "azimuth" and mod["params"]["attack_bonus"]["base"] == 3
+    updated = await admin.update_content(session, owner, "module", "test_mod", {
+        "params": {"attack_bonus": {"base": 5, "per_level": 2}},
+    })
+    assert updated["params"]["attack_bonus"]["base"] == 5
+
+    # рецепт с модульным результатом: предмет результата — существующий предмет
+    recipe = await admin.create_content(session, owner, "recipe", {
+        "code": "test_craft_mod", "name": "Крафт тест-модуля",
+        "result_item_code": "scrap_metal", "result_module_code": "test_mod",
+        "materials": [{"code": "scrap_metal", "qty": 2}],
+    })
+    assert recipe["result_module_code"] == "test_mod"
+    with pytest.raises(DomainError):
+        await admin.create_content(session, owner, "recipe", {
+            "code": "test_craft_bad", "name": "X",
+            "result_item_code": "scrap_metal", "result_module_code": "no_such_module",
+        })
+
+    # удаление: занятый игроком (стартовый) — отказ; свободный — можно
+    character = await _character(session, seeded)  # azimuth → aim_computer
+    from app.models_game import ModuleInstance, ModuleTemplate
+
+    tpl = await session.scalar(
+        sa.select(ModuleTemplate).where(ModuleTemplate.code == "aim_computer")
+    )
+    session.add(ModuleInstance(character_id=character.id, template_id=tpl.id))
+    await session.flush()
+    with pytest.raises(DomainError) as exc_info:
+        await admin.delete_content(session, owner, "module", "aim_computer")
+    assert "есть у игроков" in exc_info.value.message
+    result = await admin.delete_content(session, owner, "module", "test_mod")
+    assert result["mode"] == "hard"
+
+
+@requires_db
 async def test_content_editor_ships(session, seeded):
     """Тип контента «Корабль»: создание, правка характеристик, удаление."""
     owner, _, cm = await _admins(session)

@@ -34,6 +34,8 @@ from app.models_game import (
     ExpeditionEvent,
     Faction,
     ItemTemplate,
+    ModuleInstance,
+    ModuleTemplate,
     QuestTemplate,
     RecipeTemplate,
     Ship,
@@ -47,6 +49,7 @@ CONTENT_MANAGER_TABLES = {
     "event_templates": EventTemplate,
     "quest_templates": QuestTemplate,
     "recipe_templates": RecipeTemplate,
+    "module_templates": ModuleTemplate,  # правит только админ (require_role ниже по зоне)
 }
 ADMIN_ONLY_TABLES = {"config_params", "formulas", "item_templates", "enemy_templates"}
 
@@ -56,7 +59,7 @@ CONTENT_MANAGER_ZONE = ("event", "quest", "recipe")
 
 # Колонки шаблонов имеют ограничения длины: проверяем до записи, иначе БД
 # вернёт ошибку усечения и админ увидит 500 вместо понятного сообщения.
-_CODE_MAX = {"event": 64, "quest": 64, "recipe": 64, "ship": 64, "enemy": 64, "faction": 32}
+_CODE_MAX = {"event": 64, "quest": 64, "recipe": 64, "ship": 64, "enemy": 64, "faction": 32, "module": 64}
 _NAME_MAX = 128
 _ITEM_NAME_MAX = 128
 _ITEM_CATEGORY_MAX = 32
@@ -374,6 +377,9 @@ async def set_content_status(
             raise DomainError("not_implemented", f"Редактор «{table}» — в разработке.")
         raise DomainError("unknown_table", f"Неизвестная таблица: {table}")
     require_role(admin, "admin", "content_manager")
+    zone = ("event_templates", "quest_templates", "recipe_templates")
+    if table not in zone:  # контент-менеджер правит только события/задания/рецепты
+        require_role(admin, "admin")
     row = await session.scalar(sa.select(model).where(model.code == code))
     if row is None:
         raise DomainError("not_found", f"«{code}» не найден.")
@@ -569,6 +575,7 @@ CONTENT_KINDS: dict[str, Any] = {
     "ship": ShipTemplate,
     "faction": Faction,
     "enemy": EnemyTemplate,
+    "module": ModuleTemplate,
 }
 _CONTENT_STATUSES = ("draft", "published", "archived")
 _QUEST_KINDS = ("tutorial", "story", "faction")
@@ -612,6 +619,18 @@ def _content_to_dict(kind: str, row: Any, *, faction_code: str = "") -> dict[str
             "defense": int(stats.get("defense", 5)),
             "module_slots": row.module_slots,
         }
+    if kind == "module":
+        return {
+            "code": row.code,
+            "name": row.name,
+            "status": row.status,
+            "description": row.description,
+            "kind": row.kind,
+            "faction": faction_code,
+            "params": row.params or {},
+            "max_per_ship": row.max_per_ship,
+            "in_combat_restrictions": row.in_combat_restrictions or {},
+        }
     base = {"code": row.code, "name": row.name, "status": row.status}
     if kind == "event":
         return base | {
@@ -635,6 +654,7 @@ def _content_to_dict(kind: str, row: Any, *, faction_code: str = "") -> dict[str
         }
     return base | {
         "result_item_code": row.result_item_code,
+        "result_module_code": row.result_module_code or "",
         "result_qty": row.result_qty,
         "materials": row.materials or [],
         "duration_sec": row.duration_sec,
@@ -669,6 +689,15 @@ async def list_content(session: AsyncSession, admin: AdminUser) -> dict[str, Any
                 )
             ).all()
         ],
+        "module_options": [
+            {"code": code, "name": name}
+            for code, name in (
+                await session.execute(
+                    sa.select(ModuleTemplate.code, ModuleTemplate.name)
+                    .order_by(ModuleTemplate.code)
+                )
+            ).all()
+        ],
         "ability_options": list(
             (await session.scalars(sa.select(EnemyAbility.code).order_by(EnemyAbility.code))).all()
         ),
@@ -684,10 +713,11 @@ async def list_content(session: AsyncSession, admin: AdminUser) -> dict[str, Any
         "ship": "ships",
         "faction": "factions",
         "enemy": "enemies",
+        "module": "modules",
     }
     for kind, model in CONTENT_KINDS.items():
         rows = (await session.scalars(sa.select(model).order_by(model.code))).all()
-        if kind in ("ship", "enemy"):
+        if kind in ("ship", "enemy", "module"):
             result[plural[kind]] = [
                 _content_to_dict(kind, row, faction_code=faction_codes.get(row.faction_id, ""))
                 for row in rows
@@ -1004,12 +1034,30 @@ def _validate_content(
             "price_eon": _int("price_eon", 0, 0, 1000000),
             "min_reputation": _int("min_reputation", 0, 0, 10000000),
         }
+    elif kind == "module":
+        mkind = str(pick("kind", "skill")).strip()
+        if mkind not in ("ability", "skill"):
+            errors.append("тип модуля: ability|skill")
+        faction = str(pick("faction", "")).strip()
+        if len(faction) > 32:
+            errors.append("фракция: код до 32 символов")
+        fields |= {
+            "description": str(pick("description", "")).strip(),
+            "kind": mkind,
+            "faction": faction,  # код; в id — при записи
+            "params": _json("params", {}, dict),
+            "max_per_ship": _int("max_per_ship", 1, 1, 20),
+            "in_combat_restrictions": _json("in_combat_restrictions", {}, dict),
+        }
     else:  # recipe
         result_code = str(pick("result_item_code", "")).strip()
         if not result_code:
             errors.append("код предмета результата обязателен")
         elif len(result_code) > 64:
             errors.append("код предмета результата: до 64 символов")
+        result_module = str(pick("result_module_code", "")).strip()
+        if len(result_module) > 64:
+            errors.append("код модуля результата: до 64 символов")
         materials = _json("materials", [], list)
         for idx, mat in enumerate(materials, 1):
             label = f"materials[{idx}]"
@@ -1024,6 +1072,7 @@ def _validate_content(
             _check_int(mat.get("qty", 0), f"{label}.qty", 1, 1_000_000, errors)
         fields |= {
             "result_item_code": result_code,
+            "result_module_code": result_module or None,
             "result_qty": _int("result_qty", 1, 1, 1000),
             "materials": materials,
             "duration_sec": _int("duration_sec", 60, 0, 604800),
@@ -1037,7 +1086,7 @@ def _validate_content(
     return fields
 
 async def _validate_recipe_items(session: AsyncSession, fields: dict[str, Any]) -> None:
-    """Предмет результата и материалы рецепта должны существовать (подсказки — в UI)."""
+    """Предмет результата, модуль результата и материалы рецепта должны существовать."""
     codes = {str(fields["result_item_code"])}
     for material in fields.get("materials", []):
         if isinstance(material, dict):
@@ -1047,6 +1096,13 @@ async def _validate_recipe_items(session: AsyncSession, fields: dict[str, Any]) 
         (await session.scalars(sa.select(ItemTemplate.code).where(ItemTemplate.code.in_(codes)))).all()
     )
     missing = sorted(codes - existing)
+    result_module = fields.get("result_module_code")
+    if result_module:
+        module_exists = await session.scalar(
+            sa.select(ModuleTemplate.id).where(ModuleTemplate.code == str(result_module))
+        )
+        if module_exists is None:
+            missing.append(f"модуль {result_module}")
     if missing:
         raise DomainError(
             "bad_content",
@@ -1066,9 +1122,9 @@ async def create_content(
     if kind == "recipe":
         await _validate_recipe_items(session, fields)
     faction_code = (
-        str(fields.pop("faction", "") or "") if kind in ("ship", "enemy") else ""
+        str(fields.pop("faction", "") or "") if kind in ("ship", "enemy", "module") else ""
     )
-    if kind in ("ship", "enemy"):
+    if kind in ("ship", "enemy", "module"):
         fields["faction_id"] = await _resolve_faction(session, faction_code)
     if await session.scalar(sa.select(model).where(model.code == fields["code"])) is not None:
         raise DomainError(
@@ -1110,7 +1166,7 @@ async def update_content(
     if row is None:
         raise DomainError("not_found", f"Контент «{code}» не найден.")
     faction_code = ""
-    if kind in ("ship", "enemy"):
+    if kind in ("ship", "enemy", "module"):
         faction_code = (
             str(
                 await session.scalar(
@@ -1128,9 +1184,9 @@ async def update_content(
     if kind == "recipe":
         await _validate_recipe_items(session, fields)
     new_faction_code = (
-        str(fields.pop("faction", "") or "") if kind in ("ship", "enemy") else ""
+        str(fields.pop("faction", "") or "") if kind in ("ship", "enemy", "module") else ""
     )
-    if kind in ("ship", "enemy"):
+    if kind in ("ship", "enemy", "module"):
         fields["faction_id"] = await _resolve_faction(session, new_faction_code)
     for key, value in fields.items():
         if key != "code":
@@ -1210,6 +1266,21 @@ async def delete_content(
             raise DomainError(
                 "bad_content",
                 f"Ошибка: корабль «{name}» используется игроками ({used}) — удаление невозможно.",
+            )
+    if kind == "module":
+        # ModuleInstance → RESTRICT: жёсткое удаление занятого модуля дало бы 500
+        used = int(
+            await session.scalar(
+                sa.select(sa.func.count()).select_from(ModuleInstance)
+                .where(ModuleInstance.template_id == row.id)
+            )
+            or 0
+        )
+        if used:
+            raise DomainError(
+                "bad_content",
+                f"Ошибка: модуль «{name}» есть у игроков ({used}) — "
+                "удаление невозможно; снимите его с публикации.",
             )
     if kind == "quest":
         # CharacterQuest → CASCADE: жёсткое удаление стёрло бы прогресс игроков

@@ -129,6 +129,7 @@ textarea.mono, input.mono { font-family: ui-monospace, Consolas, monospace; font
         <option value="event">Событие</option>
         <option value="quest">Задание</option>
         <option value="recipe">Рецепт</option>
+        <option value="module">Модуль</option>
         <option value="ship">Корабль</option>
         <option value="faction">Фракция</option>
         <option value="enemy">Враг</option>
@@ -149,6 +150,7 @@ textarea.mono, input.mono { font-family: ui-monospace, Consolas, monospace; font
         <option value="event">Событие</option>
         <option value="quest">Задание</option>
         <option value="recipe">Рецепт</option>
+        <option value="module">Модуль</option>
         <option value="ship">Корабль</option>
         <option value="faction">Фракция</option>
         <option value="enemy">Враг</option>
@@ -238,6 +240,7 @@ textarea.mono, input.mono { font-family: ui-monospace, Consolas, monospace; font
 </main>
 <div id="out"></div>
 <datalist id="dl-items"></datalist>
+<datalist id="dl-modules"></datalist>
 <datalist id="dl-factions"></datalist>
 <datalist id="dl-abilities"></datalist>
 <datalist id="dl-bonuses"></datalist>
@@ -364,6 +367,8 @@ const JSON_TEMPLATES = {
   event_conditions: {},
   quest_rewards: { quant: 100, xp: 10, items: [{ code: "nano_patch", qty: 1 }], reputation: { azimuth: 10 } },
   recipe_requirements: {},
+  module_params: { attack_bonus: { base: 2, per_level: 1 } },
+  module_restrictions: {},
   enemy_passives: { passive_example: { chance: 0.3, effect: "damage_reduction" } },
   enemy_weaknesses: { weakness_example: { multiplier: 1.5 } },
   item_params: { heal: 15 },
@@ -765,7 +770,7 @@ async function setContent() {
 }
 
 /* --- редактор контента -------------------------------------------------------- */
-const CONTENT_LIST_KEYS = { event: "events", quest: "quests", recipe: "recipes", ship: "ships", faction: "factions", enemy: "enemies" };
+const CONTENT_LIST_KEYS = { event: "events", quest: "quests", recipe: "recipes", ship: "ships", faction: "factions", enemy: "enemies", module: "modules" };
 const CONTENT_FIELDS = {
   event: [
     { key: "code", label: "Код (a-z, 0-9, _)", type: "text", required: true },
@@ -799,12 +804,28 @@ const CONTENT_FIELDS = {
     { key: "code", label: "Код (a-z, 0-9, _)", type: "text", required: true },
     { key: "name", label: "Название", type: "text", required: true },
     { key: "result_item_code", label: "Предмет результата (код)", type: "item", required: true },
+    { key: "result_module_code", label: "Модуль результата (код, если крафт модуля)", type: "module",
+      hint: "Для крафта модуля укажите тот же код, что и у предмета результата." },
     { key: "result_qty", label: "Количество результата", type: "number", min: 1, max: 1000 },
     { key: "materials", label: "Материалы", type: "list", list: "materials" },
     { key: "duration_sec", label: "Длительность крафта, сек", type: "number", min: 0, max: 604800 },
     { key: "cancel_return_pct", label: "Возврат материалов при отмене, %", type: "number", min: 0, max: 100 },
     { key: "requirements", label: "Требования (JSON)", type: "json", shape: "object", templateKey: "recipe_requirements",
       hint: "Пока не используется игровой логикой; сохраняется как есть. Пусто = {}." },
+    { key: "status", label: "Статус", type: "select", options: ["published", "draft", "archived"] },
+  ],
+  module: [
+    { key: "code", label: "Код (a-z, 0-9, _)", type: "text", required: true },
+    { key: "name", label: "Название", type: "text", required: true },
+    { key: "description", label: "Описание", type: "textarea" },
+    { key: "kind", label: "Тип модуля", type: "select", options: ["skill", "ability"],
+      hint: "skill — пассивный бонус из params; ability — активная способность в бою." },
+    { key: "faction", label: "Фракция (пусто — универсальный)", type: "faction" },
+    { key: "params", label: "Параметры (JSON)", type: "json", shape: "object", templateKey: "module_params",
+      hint: "Навык: {\"attack_bonus\": {\"base\": 2, \"per_level\": 1}}. Способность: {\"ability\": \"код\", ...}. Пусто = {}." },
+    { key: "max_per_ship", label: "Макс. на корабле", type: "number", min: 1, max: 20 },
+    { key: "in_combat_restrictions", label: "Ограничения в бою (JSON)", type: "json", shape: "object", templateKey: "module_restrictions",
+      hint: "Свободная структура; сохраняется как есть. Пусто = {}." },
     { key: "status", label: "Статус", type: "select", options: ["published", "draft", "archived"] },
   ],
   faction: [
@@ -850,6 +871,7 @@ const CONTENT_DEFAULTS = {
     script: { variants: [{ chance: 1, message: "..." }] }, conditions: {} },
   quest: { kind: "tutorial", chain_order: 0, objectives: [{ type: "expedition_start", count: 1 }], rewards: { quant: 100 }, status: "published" },
   recipe: { result_qty: 1, materials: [{ code: "scrap_metal", qty: 1 }], duration_sec: 60, cancel_return_pct: 50, requirements: {}, status: "published" },
+  module: { kind: "skill", faction: "", params: {}, max_per_ship: 1, in_combat_restrictions: {}, status: "published" },
   ship: { faction: "", max_hull: 100, fuel_capacity: 50, attack: 5, defense: 5, module_slots: 3,
     description: "", price_quant: 0, price_eon: 0, min_reputation: 0 },
   faction: { kind: "neutral", bonuses: {}, trader_offers: [] },
@@ -887,7 +909,8 @@ function fieldHtml(def, id, value, prefix) {
     return '<div class="formrow"><span class="lbl">' + esc(def.label) + "</span>" +
       '<input id="' + id + '" type="number"' + min + max + ' value="' + esc(val) + '" style="flex:2"></div>';
   }
-  const listAttr = def.type === "item" ? ' list="dl-items"' : "";
+  const listAttr = def.type === "item" ? ' list="dl-items"'
+    : def.type === "module" ? ' list="dl-modules"' : "";
   const disabled = def.key === "code" && prefix === "ce" ? " disabled" : "";
   return '<div class="formrow"><span class="lbl">' + esc(def.label) + "</span>" +
     '<input id="' + id + '" type="text"' + listAttr + disabled + ' value="' + esc(value) + '" style="flex:2"' +
@@ -927,6 +950,7 @@ async function loadContentList() {
   try {
     CONTENT = await api("GET", "/admin/content", undefined, true);
     fillDatalist("dl-items", CONTENT.item_options || [], "code", "name");
+    fillDatalist("dl-modules", CONTENT.module_options || [], "code", "name");
     fillDatalist("dl-factions", CONTENT.faction_options || [], "code", "name");
     fillDatalist("dl-abilities", (CONTENT.ability_options || []).map(c => ({ code: c, name: c })), "code", "name");
     fillDatalist("dl-bonuses", CONTENT.bonus_options || [], "key", "label");
@@ -935,7 +959,7 @@ async function loadContentList() {
   } catch (e) {}
 }
 function restrictContentKinds() {
-  const all = { event: "Событие", quest: "Задание", recipe: "Рецепт", ship: "Корабль", faction: "Фракция", enemy: "Враг" };
+  const all = { event: "Событие", quest: "Задание", recipe: "Рецепт", module: "Модуль", ship: "Корабль", faction: "Фракция", enemy: "Враг" };
   const allowed = ROLE === "admin" ? Object.keys(all) : ["event", "quest", "recipe"];
   ["ce-type", "ca-type"].forEach(id => {
     const sel = $(id);
