@@ -87,6 +87,10 @@ class YooKassaProvider(PaymentProvider):
             f"{API_ROOT}/payments/{provider_order_id}/cancel",
             headers={**self._headers, "Idempotence-Key": str(uuid.uuid4())},
         )
+        if resp.status_code == 400:
+            # pending-платёж отменить нельзя — истечёт сам через 24 ч; локально
+            # заказ всё равно закрывается, а webhook оплаты будет отклонён (ТЗ)
+            return
         resp.raise_for_status()
 
     async def refund(
