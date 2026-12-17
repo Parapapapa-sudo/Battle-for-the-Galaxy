@@ -709,6 +709,19 @@ ENEMIES: list[dict[str, Any]] = [
         weaknesses={"bonus_damage_taken_pct": 25},
         loot_code="pirate_captain_loot",
     ),
+    # флагман противника в цикле войны фракций: без фракции (очки — через war.py)
+    dict(
+        code="war_flagship",
+        faction=None,
+        reputation={},
+        category="boss",
+        name="Флагман противника",
+        stats={"hull": 350, "damage": 30, "xp": 300},
+        abilities=["railgun_burst"],
+        passives={"damage_reduction_pct": 30},
+        weaknesses={"bonus_damage_taken_pct": 25},
+        loot_code="war_flagship_loot",
+    ),
 ]
 
 LOOT_TABLES: dict[str, list[dict[str, Any]]] = {
@@ -723,6 +736,12 @@ LOOT_TABLES: dict[str, list[dict[str, Any]]] = {
         dict(item="scrap_metal", weight=10, qty_min=20, qty_max=30, chance=1.0),
         dict(item="repair_kit", weight=6, qty_min=1, qty_max=1, chance=0.6),
         dict(item="trinium_ore", weight=2, qty_min=1, qty_max=2, chance=0.4),
+    ],
+    "war_flagship_loot": [
+        dict(item="scrap_metal", weight=10, qty_min=30, qty_max=50, chance=1.0),
+        dict(item="durastal", weight=6, qty_min=2, qty_max=4, chance=0.8),
+        dict(item="energy_crystal", weight=4, qty_min=1, qty_max=2, chance=0.6),
+        dict(item="plasma_concentrate", weight=2, qty_min=1, qty_max=1, chance=0.4),
     ],
 }
 

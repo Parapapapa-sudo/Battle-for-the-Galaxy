@@ -114,6 +114,11 @@ async def build_timer_handlers() -> TimerHandlers:
 
         await challenge_timeout(session, payload)
 
+    async def war_phase(session: AsyncSession, payload: stores.Params) -> None:
+        from app.war import phase_tick
+
+        await phase_tick(session, payload)
+
     return {
         "ping": ping,
         "exp_return_arrival": exp_return_arrival,
@@ -135,6 +140,7 @@ async def build_timer_handlers() -> TimerHandlers:
         "event_dodge_expire": event_dodge_expire,
         "pvp_rt_turn": pvp_rt_turn,
         "pvp_rt_challenge": pvp_rt_challenge,
+        "war_phase": war_phase,
     }
 
 

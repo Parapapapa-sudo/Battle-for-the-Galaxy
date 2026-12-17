@@ -778,3 +778,22 @@ async def api_quests(
             {"name": event.name, "progress": total, "goal": int(goal.get("count", 0))}
         )
     return {"quests": quests, "faction_events": faction_events}
+
+
+@router.get("/war")
+async def api_war(
+    session: AsyncSession = Depends(_session),
+    character: Character = Depends(current_character),
+) -> dict[str, Any]:
+    """Цикл войны фракций (read-only; сдача ресурсов — через бота, команда «сдать»)."""
+    from app import war as war_mod
+
+    status = await war_mod.war_status(session, character)
+    return {
+        "active": status["active"],
+        "goal": status.get("goal"),
+        "my_donation": status.get("my_donation"),
+        "my_operations": status.get("my_operations"),
+        "war": status.get("war"),
+        "summary": await war_mod.war_summary_text(session, character),
+    }

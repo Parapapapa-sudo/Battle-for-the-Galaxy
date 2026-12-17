@@ -1144,6 +1144,42 @@ async def cmd_patch(session: AsyncSession, ctx: CommandContext, args: dict[str, 
     )
 
 
+async def cmd_war(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
+    """Сводка цикла войны фракций."""
+    from app import war as war_app
+
+    character = await _load(session, ctx)
+    return CommandResult(message=await war_app.war_summary_text(session, character))
+
+
+async def cmd_donate(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
+    """Сдача ресурсов фракции на стадии подготовки к войне: сдать <код> [N|all]."""
+    from app import war as war_app
+
+    character = await _load(session, ctx)
+    code = str(args.get("code", "")).strip()
+    if not code:
+        return CommandResult(message="Укажите предмет: сдать <код> [количество|all].")
+    qty_raw = str(args.get("qty", "1"))
+    if qty_raw == "all":
+        _, rows = await characters.list_inventory(session, character.id)
+        qty = sum(int(r.qty) for r in rows if r.code == code)
+        if qty <= 0:
+            return CommandResult(
+                message=f"У вас нет «{await characters.item_name(session, code)}»."
+            )
+    else:
+        qty = int(qty_raw)
+    result = await war_app.donate(session, character, code, qty)
+    name = await characters.item_name(session, code)
+    return CommandResult(
+        message=(
+            f"⚔️ Сдано {result['qty']}× {name}: +{result['points']} очков снабжения.\n"
+            f"Прогресс вашей фракции: {result['progress']}/{result['goal']}."
+        )
+    )
+
+
 async def cmd_sync(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
     from app.timer_handlers import sync_character_timers
 
@@ -1334,6 +1370,11 @@ def parse_command(text: str) -> tuple[str, dict[str, Any]]:
         if tokens and tokens[0] in ("ship", "warehouse", "waiting"):
             return cmd, {"kind": tokens[0]}
         return cmd, {}
+    if cmd in ("сдать", "donate"):
+        tokens = rest.split()
+        if len(tokens) >= 2:
+            return cmd, {"code": tokens[0], "qty": tokens[1]}
+        return cmd, {"code": tokens[0]} if tokens else {}
     return cmd, {"rest": rest} if rest else {}
 
 
@@ -1425,4 +1466,9 @@ CHARACTER_COMMANDS: dict[str, Any] = {
     # ремонт в экспедиции
     "patch": cmd_patch,
     "залатать": cmd_patch,
+    # цикл войны фракций
+    "war": cmd_war,
+    "война": cmd_war,
+    "сдать": cmd_donate,
+    "donate": cmd_donate,
 }

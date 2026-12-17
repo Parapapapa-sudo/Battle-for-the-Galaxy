@@ -298,6 +298,12 @@ async def _finish_win(
     await adaptive.on_enemy_killed(session, character)
     loot_mult = await adaptive.loot_multiplier(session, character)
 
+    from app import war as war_app
+
+    buff_pct = 0.0
+    if character.faction_id is not None:
+        buff_pct = await war_app.active_buff_pct(session, character.faction_id)
+
     template = await session.get(EnemyTemplate, battle.enemy_template_id)
     faction_code: str | None = None
     if template is not None and template.faction_id is not None:
@@ -347,6 +353,8 @@ async def _finish_win(
         loadout.hull, loadout.damage, loadout.crit_chance_pct, loadout.crit_damage_pct
     )
     core_qty = rng.randint(1, 3) + sum(rng.randint(1, 2) for _ in range(bp // 50))
+    if buff_pct > 0:
+        core_qty = max(1, int(round(core_qty * (1 + buff_pct / 100))))
     add_drop("🔧", "Модульное ядро", core_qty)
     await characters.grant_items(
         session, character, code="module_core", qty=core_qty, allow_loss=True
@@ -392,6 +400,8 @@ async def _finish_win(
         q_min = int(await stores.get_param(session, "combat.victory_quant_min", 15))
         q_max = int(await stores.get_param(session, "combat.victory_quant_max", 25))
         quant_reward = rng.randint(min(q_min, q_max), max(q_min, q_max))
+        if buff_pct > 0:
+            quant_reward = max(1, int(round(quant_reward * (1 + buff_pct / 100))))
         await economy.credit(
             session, character, economy.QUANT, quant_reward, reason="battle_victory"
         )
@@ -457,6 +467,15 @@ async def _finish_win(
     battle.state["outcome_message"] = final_message
     loot = t("sum_victory_loot", lang, list=", ".join(gained)) if gained else ""
     summary = t("sum_victory", lang, xp=loadout.xp, loot=loot)
+    # цикл войны фракций: очки за победу над силами противника (PvE)
+    if not pvp_battle:
+        await war_app.on_battle_won(
+            session,
+            character,
+            enemy_faction=faction_code,
+            enemy_code=loadout.code,
+            category=loadout.category,
+        )
     await _write_turn(
         session, battle, actor="player", action={"kind": "victory"},
         summary=summary, log=["награды начислены атомарно с победой"],

@@ -170,6 +170,7 @@ const SECTIONS = [
   ["ship", "🚀", "Корабль"],
   ["craft", "🧪", "Крафт"],
   ["shop", "🛒", "Магазин"],
+  ["war", "⚔️", "Война"],
   ["journal", "📜", "Журнал"],
   ["stats", "📊", "Статистика"],
 ];
@@ -749,6 +750,33 @@ async function viewJournal() {
     + card("🤝 Отношения «" + (j.own_faction || "?") + "» с фракциями", rel);
 }
 
+// --- Война ------------------------------------------------------------------------
+async function viewWar() {
+  const w = await api("/api/war");
+  if (!w.active) {
+    return card("⚔️ Война фракций", `<div class="note">${w.summary}</div>`);
+  }
+  const war = w.war;
+  const stageNames = { tension: "напряжение", prep: "подготовка", war: "война", finished: "завершена" };
+  let body = row("Цикл", "№" + war.cycle_no)
+    + row("Стадия", stageNames[war.stage] || war.stage);
+  if (war.stage === "prep") {
+    body += row(war.faction_a, war.prep_a + " / " + w.goal)
+      + row(war.faction_b, war.prep_b + " / " + w.goal)
+      + `<div class="note">Сдача ресурсов — командой «сдать» в чате бота.</div>`;
+  } else if (war.stage === "war") {
+    body += row("Счёт", war.faction_a + " " + war.score_a + " : " + war.score_b + " " + war.faction_b)
+      + row("Усиление", "+" + Math.round(war.buff_a) + "% / +" + Math.round(war.buff_b) + "%");
+  } else if (war.stage === "tension") {
+    body += `<div class="note">Отношения фракций катятся к войне. Провокации на границах приближают её начало.</div>`;
+  }
+  if (w.my_donation || w.my_operations) {
+    body += row("Мой вклад (снабжение)", w.my_donation || 0)
+      + row("Мой вклад (операции)", w.my_operations || 0);
+  }
+  return card("⚔️ Война фракций", body);
+}
+
 // --- Статистика -------------------------------------------------------------------
 async function viewStats() {
   const s = await api("/api/stats");
@@ -773,6 +801,7 @@ async function render() {
         : SHIP_TAB === "inv" ? await viewInventory() : await viewEquipment();
     } else if (SECTION === "craft") html += await viewCraft();
     else if (SECTION === "shop") html += await viewShop();
+    else if (SECTION === "war") html += await viewWar();
     else if (SECTION === "journal") html += await viewJournal();
     else if (SECTION === "exchange") html += await viewExchange();
     else html += await viewStats();

@@ -3,7 +3,7 @@
 Модель данных: docs/02-data-model.md (разделы 2–5).
 """
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 import sqlalchemy as sa
@@ -897,6 +897,61 @@ class PvpBattle(Base, TimestampMixin):
     finished_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+
+
+class FactionWar(Base, TimestampMixin):
+    """Цикл войны фракций (ТЗ: docs/04-faction-war.md): напряжение → подготовка →
+    война → завершение. Одна активная (не finished) запись за раз."""
+
+    __tablename__ = "faction_wars"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=new_uuid)
+    cycle_no: Mapped[int] = mapped_column(nullable=False, unique=True)
+    faction_a_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("factions.id", ondelete="CASCADE"), nullable=False
+    )
+    faction_b_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("factions.id", ondelete="CASCADE"), nullable=False
+    )
+    stage: Mapped[str] = mapped_column(String(16), default="tension")
+    prep_a: Mapped[int] = mapped_column(nullable=False, default=0)
+    prep_b: Mapped[int] = mapped_column(nullable=False, default=0)
+    score_a: Mapped[int] = mapped_column(nullable=False, default=0)
+    score_b: Mapped[int] = mapped_column(nullable=False, default=0)
+    buff_a: Mapped[float] = mapped_column(nullable=False, default=0)
+    buff_b: Mapped[float] = mapped_column(nullable=False, default=0)
+    winner_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("factions.id", ondelete="SET NULL"), nullable=True
+    )
+    flagship_a_done: Mapped[bool] = mapped_column(nullable=False, default=False)
+    flagship_b_done: Mapped[bool] = mapped_column(nullable=False, default=False)
+    starts_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC)
+    )
+    phase_ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+
+class FactionWarParticipant(Base):
+    """Вклад игрока в цикл войны; награды выдаются атомарно по флагу."""
+
+    __tablename__ = "faction_war_participants"
+
+    war_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("faction_wars.id", ondelete="CASCADE"), primary_key=True
+    )
+    character_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("characters.id", ondelete="CASCADE"), primary_key=True
+    )
+    faction_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("factions.id", ondelete="CASCADE"), nullable=False
+    )
+    donation_points: Mapped[int] = mapped_column(nullable=False, default=0)
+    operation_points: Mapped[int] = mapped_column(nullable=False, default=0)
+    pvp_points: Mapped[int] = mapped_column(nullable=False, default=0)
+    rewards_granted: Mapped[bool] = mapped_column(nullable=False, default=False)
 
 
 class FactionEvent(Base, TimestampMixin):

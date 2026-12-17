@@ -420,13 +420,18 @@ async def _finish(
         and winner.faction_id is not None
         and loser.faction_id is not None
     ):
-        hit = int(await stores.get_param(session, "pvp.intercept_relation_hit", 25))
-        from app import reputation as reputation_app
+        from app import war as war_app
 
-        await reputation_app.adjust_relation(
-            session, winner.faction_id, loser.faction_id, -hit
-        )
-        relation_line = f" Отношения ваших фракций ухудшились на {hit}."
+        if not await war_app.relations_frozen(
+            session, winner.faction_id, loser.faction_id
+        ):
+            hit = int(await stores.get_param(session, "pvp.intercept_relation_hit", 25))
+            from app import reputation as reputation_app
+
+            await reputation_app.adjust_relation(
+                session, winner.faction_id, loser.faction_id, -hit
+            )
+            relation_line = f" Отношения ваших фракций ухудшились на {hit}."
 
     # корабли: остаток прочности из боя, статус — по месту (порт/экспедиция)
     for side, player in ((winner_side, winner), (loser_side, loser)):

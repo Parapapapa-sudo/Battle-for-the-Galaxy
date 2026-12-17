@@ -261,6 +261,10 @@ async def _end_search(
             await reputation_app.apply_deltas(session, character, rep_deltas, character.lang)
         )
     await _finish(session, event, result_key=f"search_{reason}", effects=[summary])
+    if found > 0:
+        from app import war as war_app
+
+        await war_app.on_operation_done(session, character, kind="search")
     from app.expeditions import _queue_status
 
     await _queue_status(session, character)
@@ -508,6 +512,10 @@ async def _finish_dodge(session: AsyncSession, event: ExpeditionEvent, state: di
     else:
         summary = f"☄️ Астероидное поле позади. Попаданий: {hits}."
     await _finish(session, event, result_key="dodge_done", effects=[summary])
+    if hits == 0:
+        from app import war as war_app
+
+        await war_app.on_operation_done(session, character, kind="dodge")
     from app.expeditions import _queue_status
 
     await _queue_status(session, character)

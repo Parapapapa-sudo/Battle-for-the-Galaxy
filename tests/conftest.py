@@ -35,6 +35,23 @@ def _migrated():
         env={**os.environ, "DATABASE_URL": TEST_DATABASE_URL},
         capture_output=True,
     )
+    # глобальные стартовые таймеры из миграций (war_phase — старт цикла войны)
+    # не должны светиться в изоляции тестов: удаляем из тестовой БД
+    dsn = TEST_DATABASE_URL.replace("postgresql+asyncpg://", "postgresql://", 1)
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import asyncio, asyncpg\n"
+            "async def _main():\n"
+            f"    conn = await asyncpg.connect({dsn!r})\n"
+            "    await conn.execute(\"DELETE FROM timers WHERE type = 'war_phase'\")\n"
+            "    await conn.close()\n"
+            "asyncio.run(_main())",
+        ],
+        check=True,
+        capture_output=True,
+    )
     yield
 
 

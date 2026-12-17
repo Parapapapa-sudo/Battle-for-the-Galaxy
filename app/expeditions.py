@@ -435,6 +435,31 @@ async def arrive_event(
         if offered is not None:
             return
 
+    # цикл войны фракций: провокации (напряжение) / флагман противника (война)
+    from app import war as war_app
+    from app import war_events
+
+    war = await war_app.active_war(session)
+    if war is not None and war_app.side_of(war, character.faction_id) is not None:
+        if war.stage == war_app.STAGE_TENSION:
+            prov_chance = float(
+                await stores.get_param(session, "war.provocation_chance_pct", 3)
+            )
+            if prov_chance and rng.random() * 100 < prov_chance:
+                offered = await war_events.offer_provocation(
+                    session, character, expedition, rng, war
+                )
+                if offered is not None:
+                    return
+        elif war.stage == war_app.STAGE_WAR and await war_app.flagship_pending(
+            session, character
+        ):
+            offered = await war_events.offer_flagship(session, character, expedition, rng, war)
+            if offered is not None:
+                side = war_app.side_of(war, character.faction_id) or war_app._SIDE_A
+                await war_app.mark_flagship_done(session, war, side)
+                return
+
     # жилы ресурсов (ТЗ): заменяют только автоматические события; шанс =
     # drop_weight предмета; интерактивные события и тайник не трогаем
     if code != "fuel_cache" and template.kind == "automatic":
@@ -817,6 +842,11 @@ async def _apply_outcome(
                 session, character, {str(relic_sale["faction"]): rep}, character.lang
             )
         )
+    if outcome.get("war_provocation"):
+        from app import war as war_app
+
+        await war_app.on_provocation(session, character)
+        effects.append("⚔️ Провокация обострила напряжение между фракциями.")
     wait_spec = outcome.get("wait")
     if isinstance(wait_spec, dict):
         # «Ожидание» (ТЗ): событие остаётся открытым до таймера; прерывание без награды
