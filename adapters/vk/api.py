@@ -101,6 +101,8 @@ class VkApi:
 
         Возвращает attachment-строку «photo<owner>_<id>» — её можно переиспользовать
         в любых сообщениях сообщества (кэшируется в app.images).
+        Фолбэк: VK отдаёт 200/2222 на сохранение фото у части токенов —
+        тогда грузим как документ (превью в сообщении сохраняется).
         """
         server = await self.call("photos.getMessagesUploadServer", peer_id=peer_id)
         content = await asyncio.to_thread(path.read_bytes)
@@ -113,14 +115,39 @@ class VkApi:
                 -1,
                 f"upload server returned no photo: {resp.text[:200]}",
             )
-        saved = await self.call(
-            "photos.saveMessagesPhoto",
-            server=uploaded["server"],
-            photo=uploaded["photo"],
-            hash=uploaded["hash"],
-        )
+        try:
+            saved = await self.call(
+                "photos.saveMessagesPhoto",
+                server=uploaded["server"],
+                photo=uploaded["photo"],
+                hash=uploaded["hash"],
+            )
+        except VkApiError as exc:
+            if exc.code not in (200, 2222):
+                raise
+            return await self._upload_as_doc(peer_id, path, content)
         photo = saved[0]
         return f"photo{photo['owner_id']}_{photo['id']}"
+
+    async def _upload_as_doc(
+        self, peer_id: int, path: Path, content: bytes
+    ) -> str:
+        """Фолбэк-загрузка картинки как документа (работает с ключами сообщества)."""
+        server = await self.call(
+            "docs.getMessagesUploadServer", type="doc", peer_id=peer_id
+        )
+        resp = await self._http.post(
+            server["upload_url"],
+            files={"file": (path.name, content, "image/png")},
+        )
+        uploaded = resp.json()
+        if not uploaded.get("file"):
+            raise VkApiError(
+                -1, f"docs upload server returned no file: {resp.text[:200]}"
+            )
+        saved = await self.call("docs.save", file=uploaded["file"], title=path.stem)
+        doc = saved["doc"]
+        return f"doc{doc['owner_id']}_{doc['id']}"
 
 
 class VkSender:
