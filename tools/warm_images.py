@@ -38,7 +38,7 @@ async def main() -> None:
         print("нет VK-привязок — прогрев пропущен")
         return
     peer_id = int(peer)
-    token = get_settings().vk_bot_token
+    token = get_settings().vk_upload_token or get_settings().vk_bot_token
     if not token:
         print("VK-токен не настроен — прогрев пропущен")
         return

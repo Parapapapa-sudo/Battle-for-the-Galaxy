@@ -231,7 +231,7 @@ async def _handle_update(bus: CommandBus, api: VkApi, update: dict[str, Any]) ->
             from adapters.vk.images import attachment_for
 
             attachment = await attachment_for(
-                api, db.session_factory, result.image_pack, int(user_id)
+                db.session_factory, result.image_pack, int(user_id)
             )
         await _send_with_retry(
             api, int(user_id), result.message[:4000], keyboard, attachment=attachment

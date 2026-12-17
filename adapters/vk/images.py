@@ -11,6 +11,27 @@ from app.db import transactional
 
 log = structlog.get_logger(__name__)
 
+_upload_api: Any = None
+
+
+def _uploader() -> Any:
+    """API загрузки картинок: пользовательский VK_UPLOAD_TOKEN, иначе токен бота.
+
+    photos.saveMessagesPhoto VK отдаёт ошибку 200 с токенами сообщества —
+    загружаем от лица пользователя (attachment-строка универсальна для отправки).
+    """
+    global _upload_api
+    if _upload_api is None:
+        from adapters.vk.api import VkApi
+        from app.config import get_settings
+
+        s = get_settings()
+        _upload_api = VkApi(
+            s.vk_upload_token or s.vk_bot_token or "",
+            api_version=s.vk_api_version,
+        )
+    return _upload_api
+
 
 async def _upload_and_cache(
     api: Any, sessions: async_sessionmaker[AsyncSession], path: Path, peer_id: int
@@ -48,10 +69,10 @@ async def _upload_and_cache(
 
 
 async def attachment_for(
-    api: Any, sessions: async_sessionmaker[AsyncSession], pack: str, peer_id: int
+    sessions: async_sessionmaker[AsyncSession], pack: str, peer_id: int
 ) -> str | None:
     """Случайное фото пака как VK-attachment. None — пак пуст или сбой (не роняем ответ)."""
     path = images.pick_random(pack)
     if path is None:
         return None
-    return await _upload_and_cache(api, sessions, path, peer_id)
+    return await _upload_and_cache(_uploader(), sessions, path, peer_id)

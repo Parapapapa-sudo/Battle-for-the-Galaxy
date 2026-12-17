@@ -166,7 +166,7 @@ class VkSender:
             attachment = None
             if image_pack:
                 attachment = await attachment_for(
-                    self._api, self._sessions, str(image_pack), int(user_id)
+                    self._sessions, str(image_pack), int(user_id)
                 )
             await self._api.send_message(
                 int(user_id), text, keyboard=keyboard, attachment=attachment

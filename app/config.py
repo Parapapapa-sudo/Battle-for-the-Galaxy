@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     vk_group_id: int | None = None
     vk_api_version: str = "5.199"
     vk_app_id: int | None = None  # id мини-приложения (кнопки open_app в чате)
+    # пользовательский токен ТОЛЬКО для загрузки картинок (photos.saveMessagesPhoto
+    # VK отдаёт ошибку 200 с ключами сообщества — загружаем от лица пользователя)
+    vk_upload_token: str | None = None
 
     # Telegram (адаптер в планах; токен используется проверкой работоспособности)
     tg_bot_token: str | None = None
