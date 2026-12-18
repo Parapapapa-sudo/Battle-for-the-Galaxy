@@ -177,7 +177,7 @@ async def test_port_halls_navigation(session, seeded):
     assert ["✅ Принять «Среди звёзд»"] in rows  # ряд кнопок заданий (после «Подработать»)
     # покупки — в мини-аппе: кнопок «Купить» в чате нет, «Магазин» открывает мини-апп
     assert not any(label.startswith("Купить: ") for row in rows for label in row)
-    shop_action = kb["buttons"][0][1]["action"]
+    shop_action = kb["buttons"][0][2]["action"]
     assert shop_action.get("type") == "open_app" and shop_action.get("hash") == "shop"
     assert rows[-1] == ["🏢 В основной зал"]
 
