@@ -112,6 +112,8 @@ async def start_battle(
     *,
     enemy_code: str,
     expedition: Expedition | None = None,
+    scale_to_player: bool = True,
+    boss: bool = False,
 ) -> Battle:
     if await get_active_battle(session, character.id) is not None:
         raise DomainError("battle_active", "Бой уже идёт.")
@@ -123,7 +125,8 @@ async def start_battle(
     from app.modules import character_combat_potential
 
     potential_scale = 1.0
-    if int(await stores.get_param(session, "enemy.scale_enabled", 1)):
+    # scale_to_player=False — боссы фракций: HP глобальный, считается от фракции.
+    if scale_to_player and int(await stores.get_param(session, "enemy.scale_enabled", 1)):
         tier_defaults = {"normal": 80, "dangerous": 100, "elite": 125, "boss": 150}
         tier_pct = int(
             await stores.get_param(
@@ -179,6 +182,7 @@ async def start_battle(
             "evasion": loadout.evasion,
             "crit_chance_pct": loadout.crit_chance_pct,
             "crit_damage_pct": loadout.crit_damage_pct,
+            "boss": boss,
         },
         player_snapshot={
             "attack": combat_stats["might"],  # мощь — базовый урон (ТЗ)
@@ -197,6 +201,10 @@ async def start_battle(
     )
     session.add(battle)
     ship.status = "battle"
+    if boss:
+        battle.state["boss_max_rounds"] = int(
+            await stores.get_param(session, "boss.max_rounds", 10)
+        )
     await session.flush()
     return battle
 
@@ -280,6 +288,52 @@ async def _enemy_round(
     return summary
 
 
+async def _finish_boss(
+    session: AsyncSession,
+    character: Character,
+    battle: Battle,
+    rng: random.Random,
+    *,
+    killed: bool = False,
+    defeated: bool = False,
+) -> str:
+    """Завершение боя с боссом фракции: вклад = нанесённый урон, без штрафов
+    (без поломок, потерь и адаптивных сдвигов — босс это гонка урона)."""
+    snap = battle.enemy_snapshot
+    damage = max(0, int(snap.get("max_hull", 0)) - int(battle.state.get("enemy_hull", 0)))
+    battle.status = "won" if killed else ("lost" if defeated else "timeout")
+    ship = await expeditions.get_ship(session, character.id)
+    ship.status = "expedition" if battle.expedition_id else "dock"
+    if defeated:
+        ship.current_hull = max(1, ship.current_hull)  # без поломок и потерь добычи
+
+    from app import faction_boss
+
+    result = await faction_boss.record_damage(session, character, damage, killed=killed)
+    killed = killed or bool(result.get("killed"))
+    battle.status = "won" if killed else battle.status
+    if killed:
+        head = "💀 БОСС ПОВЕРЖЕН! Фракция празднует победу!"
+    elif defeated:
+        head = "💀 Корабль выведен из боя — ремонт не требуется, вклад засчитан."
+    else:
+        head = "⏱ Лимит раундов исчерпан — время вышло, вклад зафиксирован."
+    summary = (
+        f"{head}\nВаш урон за бой: {damage:,} · боссу осталось "
+        f"{result['hp_left']:,} / {result['hp_total']:,} HP."
+    )
+    if result.get("reward_lines"):
+        summary += "\n" + "\n".join(result["reward_lines"])
+    battle.state["outcome_message"] = summary
+    await _write_turn(
+        session, battle, actor="player",
+        action={"kind": "boss_end", "killed": killed, "damage": damage},
+        summary=summary, log=["вклад в босса фракции зафиксирован"],
+    )
+    await session.flush()
+    return summary
+
+
 async def _finish_win(
     session: AsyncSession,
     character: Character,
@@ -288,6 +342,8 @@ async def _finish_win(
     rng: random.Random,
 ) -> str:
     """Победа (ТЗ): награды атомарно, опыт только за победу."""
+    if battle.enemy_snapshot.get("boss"):
+        return await _finish_boss(session, character, battle, rng, killed=True)
     lang = character.lang
     battle.status = "won"
     ship = await expeditions.get_ship(session, character.id)
@@ -497,6 +553,8 @@ async def _finish_loss(
     rng: random.Random,
 ) -> str:
     """Поражение (ТЗ): автовозврат, поломки, потеря доли добычи экспедиции."""
+    if battle.enemy_snapshot.get("boss"):
+        return await _finish_boss(session, character, battle, rng, defeated=True)
     lang = character.lang
     battle.status = "lost"
     from app import adaptive
@@ -603,6 +661,10 @@ async def _player_attack_round(
 async def _next_turn(state: dict[str, Any]) -> None:
     state["turn_no"] = int(state.get("turn_no", 1)) + 1
     state["consumables_used_turn"] = 0
+    # босс фракции: лимит раундов — бой обрывается, вклад фиксируется
+    max_rounds = int(state.get("boss_max_rounds") or 0)
+    if max_rounds and int(state["turn_no"]) > max_rounds:
+        state["boss_timeout"] = True
 
 
 async def player_attack(
@@ -622,6 +684,10 @@ async def player_attack(
             parts.append(await _finish_loss(session, character, battle, rng))
         else:
             await _next_turn(battle.state)
+            if battle.state.get("boss_timeout"):
+                parts.append(await _finish_boss(session, character, battle, rng))
+                await session.flush()
+                return battle
     await session.flush()
     return battle
 
@@ -707,6 +773,10 @@ async def player_use_item(
         await _finish_loss(session, character, battle, rng)
     else:
         await _next_turn(state)
+        if battle.state.get("boss_timeout"):
+            await _finish_boss(session, character, battle, rng)
+            await session.flush()
+            return battle
     battle.state["last_enemy_summary"] = parts_enemy
     await session.flush()
     return battle
@@ -719,6 +789,8 @@ async def player_retreat(
     rng = rng or random.Random()
     lang = character.lang
     battle = await _require_active_battle(session, character)
+    if battle.enemy_snapshot.get("boss"):
+        raise DomainError("boss_no_retreat", "От босса не отступают — только урон или капитуляция корпуса.")
     if battle.retreat_used:
         raise DomainError("retreat_spent", "Попытка отступления уже израсходована.")
     loadout = await _battle_loadout(session, battle)
@@ -748,6 +820,10 @@ async def player_retreat(
             await _finish_loss(session, character, battle, rng)
         else:
             await _next_turn(battle.state)
+            if battle.state.get("boss_timeout"):
+                await _finish_boss(session, character, battle, rng)
+                await session.flush()
+                return battle
         battle.state["last_enemy_summary"] = enemy_summary
         await session.flush()
         return battle
@@ -850,6 +926,10 @@ async def player_ability(
             await _finish_loss(session, character, battle, rng)
         else:
             await _next_turn(state)
+            if battle.state.get("boss_timeout"):
+                await _finish_boss(session, character, battle, rng)
+                await session.flush()
+                return battle
     await session.flush()
     return battle
 

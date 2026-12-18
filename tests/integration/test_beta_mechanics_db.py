@@ -42,35 +42,52 @@ async def test_mutators_deterministic_per_week(session, seeded):
 
 
 @requires_db
-async def test_boss_attack_milestones_and_daily_limit(session, seeded):
-    character = await _character(session, seeded)
-    boss = await faction_boss.current_boss(session, character.faction_id)
-    assert boss.hp_left == boss.hp_total and boss.hp_total >= 100000
+async def test_boss_real_battle_rounds_damage_and_cooldown(session, seeded):
+    """Босс: реальный бой с лимитом раундов; вклад = урон; кулдаун между попытками."""
+    from app import battles
 
-    # пороги майлстоунов делаем достижимыми для теста
+    character = await _character(session, seeded)
     await session.execute(
         sa.text("UPDATE config_params SET value='[1, 2, 3]'::jsonb WHERE key='boss.milestones'")
     )
     await session.execute(
         sa.text("UPDATE config_params SET value='[300, 600, 1200]'::jsonb WHERE key='boss.milestone_rewards'")
     )
-    r1 = await faction_boss.attack(session, character, random.Random(1))
-    assert r1["damage"] > 0 and r1["hp_left"] < r1["hp_total"]
-    wallet = await economy.get_wallet(session, character.id, economy.QUANT)
-    assert wallet.balance >= 300  # первый майлстоун выдан
+    await session.execute(
+        sa.text("UPDATE config_params SET value='3600'::jsonb WHERE key='boss.cooldown_sec'")
+    )
+    await session.execute(
+        sa.text("UPDATE config_params SET value='100'::jsonb WHERE key='boss.damage_divisor'")
+    )
+    boss = await faction_boss.current_boss(session, character.faction_id)
+    assert boss.hp_left == boss.hp_total and boss.hp_total >= 100000
 
-    # лимит аток в день (config 3)
-    await faction_boss.attack(session, character, random.Random(2))
-    await faction_boss.attack(session, character, random.Random(3))
-    from core.errors import DomainError
+    result = await faction_boss.attack(session, character)
+    assert result["rounds"] == 10
+    fight = await battles.get_active_battle(session, character.id)
+    assert fight is not None and fight.enemy_snapshot.get("boss") is True
 
-    with pytest.raises(DomainError):
-        await faction_boss.attack(session, character, random.Random(4))
+    # доводим бой до конца (лимит раундов)
+    while fight.status == "active":
+        await battles.player_attack(session, character, rng=random.Random(1))
+    assert fight.status in ("won", "timeout", "lost")
+    damage = int(fight.enemy_snapshot["max_hull"]) - int(fight.state["enemy_hull"])
+    assert damage > 0
 
     status = await faction_boss.boss_status(session, character)
-    assert status["my_hits"] == 3 and status["my_damage"] > 0
-    text = faction_boss.format_status(status, 3)
-    assert "Босс фракции" in text
+    assert status["my_damage"] == damage and status["my_hits"] == 1
+    assert status["hp_left"] == status["hp_total"] - damage
+    wallet = await economy.get_wallet(session, character.id, economy.QUANT)
+    assert wallet.balance >= 300  # первый майлстоун (порог 1 урона)
+    text = faction_boss.format_status(status)
+    assert "Босс фракции" in text and "раундов" in text
+
+    # кулдаун: повторная попытка сразу — отказ
+    from core.errors import DomainError
+
+    with pytest.raises(DomainError) as exc_info:
+        await faction_boss.attack(session, character)
+    assert "попытка" in exc_info.value.message.lower() or "через" in exc_info.value.message
 
 
 @requires_db

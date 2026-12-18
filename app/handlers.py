@@ -1163,28 +1163,22 @@ async def cmd_top(session: AsyncSession, ctx: CommandContext, args: dict[str, An
 
 
 async def cmd_boss(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
-    """Босс фракции недели: «босс» — статус, «босс атака» — удар."""
-    import random as _random
-
+    """Босс фракции недели: «босс» — статус, «босс атака» — реальный бой."""
     from app import faction_boss
 
     character = await _load(session, ctx)
     sub = str(args.get("rest", "")).strip().lower()
     if sub in ("атака", "attack", "удар"):
-        result = await faction_boss.attack(session, character, _random.Random())
+        result = await faction_boss.attack(session, character)
         return CommandResult(
             message=(
-                f"{'💀 Босс повержен!\n' if result['hp_left'] == 0 else ''}"
-                f"⚔️ Атака: {result['damage']} урона.\n"
-                f"Босс: {result['hp_left']:,} / {result['hp_total']:,} HP\n"
-                f"Ваш урон за неделю: {result['damage_total']:,}"
+                f"👹 Босс встречает вас залпом всех батарей!\n"
+                f"Лимит: {result['rounds']} раундов — вливайте урон "
+                "(стимы и способности работают). Штрафов за поражение нет."
             )
         )
-    from app import stores as _stores
-
     status = await faction_boss.boss_status(session, character)
-    limit = int(await _stores.get_param(session, "boss.attacks_per_day", 3))
-    return CommandResult(message=faction_boss.format_status(status, limit))
+    return CommandResult(message=faction_boss.format_status(status))
 
 
 async def cmd_ref(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:

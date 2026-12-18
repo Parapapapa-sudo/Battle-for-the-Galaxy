@@ -1025,6 +1025,10 @@ class FactionBossHit(Base):
     hits: Mapped[int] = mapped_column(nullable=False, default=0)
     damage: Mapped[int] = mapped_column(nullable=False, default=0)
     claimed: Mapped[list[Any]] = mapped_column(MutList, default=list)
+    # кулдаун между попытками (daily_state не подходит — его перезаписывают ежедневки)
+    last_attempt_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
 
 class AdminUser(Base, TimestampMixin):
