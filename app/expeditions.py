@@ -263,15 +263,17 @@ def event_has_battle(snapshot: dict[str, Any]) -> bool:
 
 
 def event_image_pack(snapshot: dict[str, Any]) -> str:
-    """Пак картинок события: боевые — battle_events; остальные — своя папка
-    assets/images/events/<код>/, если в ней есть файлы, иначе общий events."""
+    """Пак картинок события: своя папка assets/images/events/<код>/ в приоритете;
+    боевые/засады — общий battle_events; иначе — общий events."""
     from app.images import list_pack_files
 
-    if event_has_battle(snapshot) or is_ambush_event(snapshot):
-        return "battle_events"
     code = str(snapshot.get("code", ""))
     specific = f"events/{code}"
-    return specific if list_pack_files(specific) else "events"
+    if list_pack_files(specific):
+        return specific
+    if event_has_battle(snapshot) or is_ambush_event(snapshot):
+        return "battle_events"
+    return "events"
 
 
 def is_ambush_event(snapshot: dict[str, Any]) -> bool:
@@ -1146,11 +1148,13 @@ async def _apply_outcome(
         await session.flush()
         return effects
 
-    # награды — только за положительный (или без полярности) исход (ТЗ):
-    # нейтральный и негативный исходы не дают ни грантов, ни бонусного дропа
+    # Явные grants выдаются ВСЕГДА: полярность — это цена исхода (урон/бой/
+    # шанс поломки), а не отмена заявленного лута. Пример: глубокая разведка
+    # жилы и трюм корабля-призрака дают ресурсы ПРИ негативной полярности.
+    # Полярность по-прежнему глушит только бонусный дроп и влияет на удачу.
     polarity = str(outcome.get("polarity") or "")
     grants_allowed = polarity not in ("neutral", "negative")
-    grants = outcome.get("grants", []) if grants_allowed else []
+    grants = outcome.get("grants", [])
     grant_names: dict[str, str] = {}
     if grants:
         grant_names = {

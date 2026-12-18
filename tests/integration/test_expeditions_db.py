@@ -654,7 +654,8 @@ async def test_patrol_evade_chance_and_forced_battle(session, seeded):
 
 @requires_db
 async def test_neutral_and_negative_outcomes_give_no_rewards(session, seeded):
-    """Нейтральный/негативный исход — без наград: ни грантов, ни бонусного дропа (ТЗ)."""
+    """Нейтральный/негативный исход глушит БОНУСНЫЙ дроп; явные grants выдаются
+    всегда — полярность это цена (урон/бой), а не отмена заявленного лута."""
     from app.models_game import ItemTemplate
 
     character = await _character(session, seeded, fuel=100)
@@ -698,7 +699,8 @@ async def test_neutral_and_negative_outcomes_give_no_rewards(session, seeded):
             random.Random(1),
         )
     after = await _items()
-    assert after.get("repair_kit", 0) == before.get("repair_kit", 0)  # грант не выдан
+    # явные grants выданы (глубокая разведка жилы, трюм призрака); дроп — нет
+    assert after.get("repair_kit", 0) == before.get("repair_kit", 0) + 2
     assert after.get("ion_gas", 0) == before.get("ion_gas", 0)  # дроп не сработал
 
     # положительный исход — и грант, и бонусный дроп
@@ -708,7 +710,7 @@ async def test_neutral_and_negative_outcomes_give_no_rewards(session, seeded):
         random.Random(1),
     )
     after = await _items()
-    assert after.get("repair_kit", 0) == before.get("repair_kit", 0) + 1
+    assert after.get("repair_kit", 0) == before.get("repair_kit", 0) + 3
     assert after.get("ion_gas", 0) > before.get("ion_gas", 0)
 
     ion_gas.drop_weight = 0  # откат, чтобы не влиять на другие тесты

@@ -134,6 +134,22 @@ async def test_ghost_ship_variants_apply_effects(session, seeded):
 
 
 @requires_db
+async def test_deep_vein_negative_grants_loot(session, seeded):
+    """Регресс: лут grants выдаётся даже при негативной полярности (цена — урон)."""
+    character = await _character(session, seeded)
+    expedition = await expeditions.launch_expedition(session, character)
+    event = await events_extra.offer_deep_vein(session, character, expedition, random.Random(1))
+    assert event is not None
+    await expeditions.resolve_choice(session, character, "2", rng=random.Random(1))  # глубокая
+    assert event.status == "resolved"
+    from app import characters as characters_app
+
+    _, rows = await characters_app.list_inventory(session, character.id)
+    loot = sum(int(r.qty) for r in rows if r.code == "scrap_metal")
+    assert loot > 0, "лут глубокой разведки не выдан (полярность глушила grants)"
+
+
+@requires_db
 async def test_convoy_war_points_on_wait_completion(session, seeded):
     from app import war as war_app
     from app.eventgames import complete_wait
