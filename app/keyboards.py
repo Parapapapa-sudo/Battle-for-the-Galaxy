@@ -277,12 +277,18 @@ async def keyboard_for_character(
         ws_rows.append([("hall main", t("kb_hall_main", lang))])
         return vk_keyboard(ws_rows, lang)
     if hall == "ops":
-        # 🎯 Операции: арена, босс фракции, ежедневные вылазки. Сюда же — новые
-        # регулярные активности (зал не перегружен, место для роста).
+        # 🎯 Операции: арена, босс фракции, стройка станции — ежедневные вылазки.
+        # Сюда же — новые регулярные активности (зал не перегружен, место для роста).
+        from app import station as station_app
+
         ops_rows: list[list[Any]] = [
             ["arena"],
             [("boss attack", t("kb_boss_attack", lang))],
         ]
+        if station_app.is_working(character):
+            ops_rows.append([("build cancel", t("kb_build_abort", lang))])
+        else:
+            ops_rows.append([("build go", t("kb_build", lang))])
         ops_rows += transfer_rows
         ops_rows.append([("hall main", t("kb_hall_main", lang))])
         return vk_keyboard(ops_rows, lang)
@@ -331,8 +337,7 @@ async def keyboard_for_character(
 
     main_rows: list[list[Any]] = [
         ["launch"],
-        [("hall workshop", t("kb_workshop", lang)), ("hall hq", t("kb_hq", lang)),
-         ("hall ops", t("kb_ops", lang))],
+        [("hall workshop", t("kb_workshop", lang)), ("hall hq", t("kb_hq", lang))],
     ]
     # Следующее обучающее задание уже доступно — кнопка «Принять» прямо в
     # основном зале, чтобы после возвращения из экспедиции не искать Штаб.
@@ -341,13 +346,14 @@ async def keyboard_for_character(
 
         for _state, quest in (await quests_mod.available_quests(session, character))[:2]:
             main_rows.append([(f"accept {quest.code}", t("kb_accept_quest", lang, name=quest.name))])
-    # «Осмотреть корабль» — нижняя строка по центру (одна кнопка на всю ширину)
+    # «Осмотреть корабль» — нижняя строка по центру; рядом — «Операции»
+    # (не больше 2 кнопок в ряду с open_app — лимит VK)
     inspect_btn: Any = (
         ("app:ship", t("kb_inspect_ship", lang))
         if get_settings().vk_app_id
         else ("ship", t("kb_inspect_ship", lang))
     )
-    main_rows.append([inspect_btn])
+    main_rows.append([("hall ops", t("kb_ops", lang)), inspect_btn])
     main_rows += transfer_rows
     return vk_keyboard(main_rows, lang)
 

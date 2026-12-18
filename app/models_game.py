@@ -138,6 +138,8 @@ class Character(Base, TimestampMixin):
     last_seen_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # строительство станции (0083): {"started_at": iso, "ends_at": iso, "shift_sec": n}
+    construction: Mapped[dict[str, Any]] = mapped_column(MutDict, default=dict)
     # сезоны PvP (0080): номер сезона после последнего сжатия рейтинга
     pvp_season: Mapped[int] = mapped_column(nullable=False, default=0)
     # рейтинг на момент смены сезона — для наград по итогам
@@ -1029,6 +1031,41 @@ class FactionBossHit(Base):
     last_attempt_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+
+
+class FactionStation(Base):
+    """Еженедельная станция фракции (0083): цель в человеко-часах от числа игроков."""
+
+    __tablename__ = "faction_stations"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=new_uuid)
+    faction_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("factions.id", ondelete="CASCADE"), nullable=False
+    )
+    week: Mapped[str] = mapped_column(String(10), nullable=False)
+    hours_total: Mapped[float] = mapped_column(nullable=False)
+    hours_done: Mapped[float] = mapped_column(nullable=False, default=0.0)
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC)
+    )
+
+
+class FactionStationWork(Base):
+    """Личный вклад часами в станцию фракции."""
+
+    __tablename__ = "faction_station_work"
+
+    station_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("faction_stations.id", ondelete="CASCADE"), primary_key=True
+    )
+    character_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("characters.id", ondelete="CASCADE"), primary_key=True
+    )
+    hours: Mapped[float] = mapped_column(nullable=False, default=0.0)
+    rewards_granted: Mapped[bool] = mapped_column(nullable=False, default=False)
 
 
 class AdminUser(Base, TimestampMixin):

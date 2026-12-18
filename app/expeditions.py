@@ -177,6 +177,13 @@ async def launch_expedition(session: AsyncSession, character: Character) -> Expe
         raise DomainError(
             "sidejob_active", "Вы на подработке — дождитесь конца смены или прервите её."
         )
+    from app import station as station_app
+
+    if station_app.is_working(character):
+        raise DomainError(
+            "station_working",
+            "Вы на стройке станции — дождитесь конца смены или прервите её («стройка отмена»).",
+        )
     ship = await get_ship(session, character.id)
     if ship.status != "dock":
         raise DomainError(

@@ -12,7 +12,7 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import economy, stores
+from app import characters, economy, stores
 from app.models_game import (
     Character,
     EnemyTemplate,
@@ -221,6 +221,7 @@ async def record_damage(
     milestones = [int(v) for v in (await stores.get_param(session, "boss.milestones", [10000, 50000, 150000]))]
     rewards = [int(v) for v in (await stores.get_param(session, "boss.milestone_rewards", [300, 600, 1200]))]
     claimed = list(row.claimed or [])
+    items_cfg = (await stores.get_param(session, "boss.milestone_items", [])) or []
     for idx, threshold in enumerate(milestones):
         if int(row.damage) >= threshold and idx not in claimed and idx < len(rewards):
             claimed.append(idx)
@@ -228,6 +229,16 @@ async def record_damage(
                 session, character, economy.QUANT, rewards[idx], reason="boss_milestone"
             )
             reward_lines.append(f"🏆 Личный урон {threshold:,}+: +{rewards[idx]} квантов!")
+            # реагенты из конфига (boss.milestone_items) — параллельный список
+            if idx < len(items_cfg):
+                for spec in items_cfg[idx]:
+                    given = await characters.grant_items(
+                        session, character, code=str(spec["code"]),
+                        qty=int(spec.get("qty", 1)), allow_loss=True,
+                    )
+                    if given:
+                        name = await characters.item_name(session, str(spec["code"]))
+                        reward_lines.append(f"— 📦 {given}× {name}")
     row.claimed = claimed
     await session.flush()
     return {

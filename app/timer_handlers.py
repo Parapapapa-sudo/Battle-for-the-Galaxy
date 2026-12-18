@@ -124,6 +124,11 @@ async def build_timer_handlers() -> TimerHandlers:
 
         await weekly_announce(session, payload)
 
+    async def station_shift(session: AsyncSession, payload: stores.Params) -> None:
+        from app.station import complete_shift
+
+        await complete_shift(session, payload)
+
     return {
         "ping": ping,
         "exp_return_arrival": exp_return_arrival,
@@ -147,6 +152,7 @@ async def build_timer_handlers() -> TimerHandlers:
         "pvp_rt_challenge": pvp_rt_challenge,
         "war_phase": war_phase,
         "mutators_week": mutators_week,
+        "station_shift": station_shift,
     }
 
 

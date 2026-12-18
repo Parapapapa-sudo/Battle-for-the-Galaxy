@@ -1203,6 +1203,32 @@ async def cmd_ref(session: AsyncSession, ctx: CommandContext, args: dict[str, An
     return CommandResult(message="\n".join(lines))
 
 
+async def cmd_build(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
+    """Стройка станции фракции: «стройка» — статус, «стройка в путь» — смена,
+    «стройка отмена» — прервать (часы пропорционально)."""
+    from app import station as station_app
+
+    character = await _load(session, ctx)
+    sub = str(args.get("rest", "")).strip().lower()
+    if sub in ("в путь", "go", "start", "начать"):
+        result = await station_app.start_shift(session, character)
+        return CommandResult(
+            message=(
+                f"🏗 Вы улетаете на стройку станции: смена {result['hours']:.0f} ч. "
+                "По окончании — автоматический возврат в космопорт. Отмена: «стройка отмена»."
+            )
+        )
+    if sub in ("отмена", "cancel", "прервать"):
+        result = await station_app.cancel_shift(session, character)
+        return CommandResult(
+            message=(
+                f"🏗 Стройка прервана: зачтено {result['hours']:.2f} ч "
+                f"(всего ваш вклад: {result['my_hours']:.1f} ч). Вы в космопорту."
+            )
+        )
+    return CommandResult(message=station_app.format_status(await station_app.station_status(session, character)))
+
+
 async def cmd_donate(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
     """Сдача ресурсов фракции на стадии подготовки к войне: сдать <код> [N|all]."""
     from app import war as war_app
@@ -1408,6 +1434,8 @@ def parse_command(text: str) -> tuple[str, dict[str, Any]]:
         return cmd, {"rest": tokens[0]} if tokens else {}
     if cmd in ("реф", "ref"):
         return cmd, {"rest": rest.strip()}
+    if cmd in ("стройка", "build"):
+        return cmd, {"rest": rest.strip()}
     if cmd == "bid":
         tokens = rest.split()
         if len(tokens) >= 2:
@@ -1537,4 +1565,7 @@ CHARACTER_COMMANDS: dict[str, Any] = {
     # реферальная программа
     "ref": cmd_ref,
     "реф": cmd_ref,
+    # строительство станции фракции
+    "build": cmd_build,
+    "стройка": cmd_build,
 }
