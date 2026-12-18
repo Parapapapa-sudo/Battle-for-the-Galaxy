@@ -453,7 +453,8 @@ async def test_event_offer_carries_battle_pack_payload(session, seeded):
         .order_by(Outbox.id.desc())
     )
     assert row is not None
-    assert (row.payload or {}).get("image_pack") == "battle_events"
+    # у засад со своей папкой — она; у прочих боевых — общий боевой пак
+    assert (row.payload or {}).get("image_pack") in ("battle_events", "events/patrol_cinder")
 
 
 @requires_db
