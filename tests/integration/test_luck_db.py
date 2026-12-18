@@ -59,6 +59,29 @@ async def test_effective_luck_sums_base_modules_and_buffs(session, seeded):
 
 
 @requires_db
+async def test_negative_luck_malfunction_and_loot_factor(session, seeded):
+    """Удача ниже нуля: растущий шанс поломок и штраф к дропу; при удаче ≥ 0 — нейтрально."""
+    import random as _random
+
+    character = await _character(session, seeded)
+    assert await luck.negative_malfunction_roll(session, character, _random.Random(1)) is False
+    assert await luck.loot_factor(session, character) == 1.0
+    # проклятие бездны: −5 удачи на час → шанс поломок гарантирован (base 15+25=40)
+    await luck.apply_luck_delta(session, character, -6, 3600)
+    assert await luck.effective_luck(session, character) == 1 - 6  # база 1 минус 6
+    assert await luck.negative_malfunction_roll(session, character, _random.Random(1)) is True
+    factor = await luck.loot_factor(session, character)
+    assert 0.5 <= factor < 1.0  # штраф дропа ~10-12%
+    # после истечения эффекта всё возвращается
+    await session.execute(
+        sa.text("UPDATE character_effects SET expires_at = now() - interval '1 minute'")
+    )
+    await session.flush()
+    assert await luck.effective_luck(session, character) == 1
+    assert await luck.loot_factor(session, character) == 1.0
+
+
+@requires_db
 async def test_expired_buff_gives_no_luck(session, seeded):
     character = await _character(session, seeded)
     await _grant_buff(

@@ -294,9 +294,13 @@ async def _finish_win(
     ship.status = "expedition" if battle.expedition_id else "dock"
 
     from app import adaptive
+    from app import luck as luck_app
 
     await adaptive.on_enemy_killed(session, character)
-    loot_mult = await adaptive.loot_multiplier(session, character)
+    loot_mult = (
+        await adaptive.loot_multiplier(session, character)
+        * await luck_app.loot_factor(session, character)
+    )
 
     from app import war as war_app
 

@@ -1229,6 +1229,12 @@ async def _apply_outcome(
             await reputation_app.apply_deltas(session, character, rep_deltas, character.lang)
         )
 
+    # негативная удача: внеплановая поломка в любом событии (чем ниже удача, тем чаще)
+    if await luck_app.negative_malfunction_roll(session, character, rng):
+        ship_unlucky = await get_ship(session, character.id)
+        ship_unlucky.malfunctions += 1
+        effects.append("🛠️ Невезение: непредвиденная поломка на корабле.")
+
     event.status = "resolved"
     event.resolution = {"outcome": outcome, "effects": effects}
     event.resolved_at = datetime.now(UTC)
@@ -1268,7 +1274,10 @@ async def _roll_expedition_drop(
     ).all()
     from app import adaptive
 
-    loot_mult = await adaptive.loot_multiplier(session, character)
+    loot_mult = (
+        await adaptive.loot_multiplier(session, character)
+        * await luck_app.loot_factor(session, character)
+    )
     lines: list[str] = []
     for template in templates:
         if rng.random() * 100 >= template.drop_weight * loot_mult:
@@ -1551,12 +1560,16 @@ async def describe_ship_status(session: AsyncSession, character: Character) -> s
 
 
 async def _queue_status(session: AsyncSession, character: Character) -> None:
-    """Отдельное сообщение о состоянии корабля — после КАЖДОГО завершения события."""
+    """Отдельное сообщение о состоянии корабля — после КАЖДОГО завершения события.
+
+    Небольшая задержка: игрок успевает прочитать итоги события (ТЗ заказчика)."""
+    delay = float(await stores.get_param(session, "messages.event_status_delay_sec", 10))
     await stores.add_outbox(
         session,
         character_id=character.id,
         text=await describe_ship_status(session, character),
         payload={"image_pack": "between_events"},
+        delay_sec=delay,
     )
 
 

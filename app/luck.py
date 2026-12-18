@@ -45,6 +45,36 @@ async def effective_luck(session: AsyncSession, character: Character) -> int:
     )
 
 
+async def loot_factor(session: AsyncSession, character: Character) -> float:
+    """Множитель шансов дропа: удача < 0 снижает выпадение предметов.
+
+    Каждое очко ниже нуля штрафует дроп на luck.loot_penalty_per_pct %
+    (потолок — luck.loot_penalty_cap_pct). Положительная удача не усиливает дроп.
+    """
+    luck = await effective_luck(session, character)
+    if luck >= 0:
+        return 1.0
+    per = float(await stores.get_param(session, "luck.loot_penalty_per_pct", 2)) / 100
+    cap = float(await stores.get_param(session, "luck.loot_penalty_cap_pct", 50)) / 100
+    return max(1.0 - cap, 1.0 + luck * per)
+
+
+async def negative_malfunction_roll(
+    session: AsyncSession, character: Character, rng: random.Random
+) -> bool:
+    """Внеплановая поломка по итогам события при удаче < 0.
+
+    Шанс = base + (−удача) × per, не выше cap. Удача 0 и выше — без влияния.
+    """
+    luck = await effective_luck(session, character)
+    if luck >= 0:
+        return False
+    base = float(await stores.get_param(session, "luck.malfunction_base_pct", 15))
+    per = float(await stores.get_param(session, "luck.malfunction_per_pct", 5))
+    cap = float(await stores.get_param(session, "luck.malfunction_cap_pct", 40))
+    return rng.uniform(0, 100) < min(cap, base + (-luck) * per)
+
+
 def event_gain_chance(base_pct: float, gains: int) -> float:
     """Вероятность (%) повышения удачи: каждое следующее в 3 раза реже (ТЗ)."""
     return base_pct / (3.0**gains)  # float: int**int в typeshed — Any (отриц. степень)
