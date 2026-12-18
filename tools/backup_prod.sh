@@ -12,6 +12,9 @@ cd /opt/bfg
 
 source <(grep -E '^(DATABASE_URL|POSTGRES)' .env 2>/dev/null || true)
 DB_URL="${DATABASE_URL:-postgresql://postgres:postgres@localhost:5432/postgres}"
+# pg_dump не понимает SQLAlchemy-схему: убираем драйвер (+asyncpg)
+DB_URL="${DB_URL/postgresql+asyncpg/postgresql}"
+DB_URL="${DB_URL/postgresql+psycopg/postgresql}"
 
 # pg_dump системного postgresql-client (формат custom — компактно и надёжно)
 DUMP_BIN="$(command -v pg_dump || echo /usr/bin/pg_dump)"
