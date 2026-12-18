@@ -25,6 +25,9 @@ async def _character(session, seeded, name: str | None = None, faction: str = "a
 
 @requires_db
 async def test_mutators_deterministic_per_week(session, seeded):
+    await session.execute(
+        sa.text("UPDATE config_params SET value='true'::jsonb WHERE key='mutators.enabled'")
+    )
     m1 = await mutators.active(session)
     m2 = await mutators.active(session)
     assert m1 is not None
