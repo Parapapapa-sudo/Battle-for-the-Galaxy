@@ -64,7 +64,7 @@ async def test_expired_buff_gives_no_luck(session, seeded):
     await _grant_buff(
         session, character, 7, expires_at=datetime.now(UTC) - timedelta(minutes=1)
     )
-    assert await luck.effective_luck(session, character) == 0
+    assert await luck.effective_luck(session, character) == 1  # базовая удача 1
 
 
 @requires_db
@@ -76,11 +76,11 @@ async def test_event_gain_rolls_and_counts(session, seeded):
     # 100% на первом повышении — гарантированный рост
     gained = await luck.roll_event_luck_gain(session, character, random.Random(1))
     assert gained == 1
-    assert character.luck == 1 and character.luck_gains == 1
+    assert character.luck == 2 and character.luck_gains == 1
     # затухание: при gains=1 шанс 33.(3)% — seed подобран под проигрышный бросок
     losing_seed = next(
         s for s in range(100) if random.Random(s).uniform(0, 100) >= 100 / 3
     )
     gained = await luck.roll_event_luck_gain(session, character, random.Random(losing_seed))
     assert gained == 0
-    assert character.luck == 1 and character.luck_gains == 1
+    assert character.luck == 2 and character.luck_gains == 1

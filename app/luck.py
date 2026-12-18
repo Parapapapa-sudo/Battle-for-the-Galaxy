@@ -50,6 +50,31 @@ def event_gain_chance(base_pct: float, gains: int) -> float:
     return base_pct / (3.0**gains)  # float: int**int в typeshed — Any (отриц. степень)
 
 
+async def apply_luck_delta(
+    session: AsyncSession, character: Character, delta: int, duration_sec: int
+) -> None:
+    """Временный бонус/проклятие удачи (character_effects, шаблон luck_boost)."""
+    from datetime import timedelta
+
+    template = await session.scalar(
+        sa.select(EffectTemplate).where(EffectTemplate.code == EFFECT_CODE)
+    )
+    if template is None:  # самозащита: шаблон обязан создать alembic, но не мешаем событию
+        template = EffectTemplate(code=EFFECT_CODE, scope="character")
+        session.add(template)
+        await session.flush()
+    session.add(
+        CharacterEffect(
+            character_id=character.id,
+            effect_template_id=template.id,
+            source_type="event",
+            params={"luck": int(delta)},
+            expires_at=datetime.now(UTC) + timedelta(seconds=int(duration_sec)),
+        )
+    )
+    await session.flush()
+
+
 async def roll_event_luck_gain(
     session: AsyncSession, character: Character, rng: random.Random
 ) -> int:

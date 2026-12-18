@@ -50,7 +50,11 @@ async def _forced_event(
             "('pvp.chance_pct','neutral.dispute_chance_pct','neutral.help_chance_pct',"
             "'neutral.relic_chance_pct','expedition.faction_quest_chance_pct',"
             "'expedition.trader_chance_pct','expedition.fuel_cache_low_pct',"
-            "'expedition.fuel_cache_critical_pct')"
+            "'expedition.fuel_cache_critical_pct','extra.container_chance_pct',"
+            "'extra.black_market_chance_pct','extra.deep_vein_chance_pct',"
+            "'extra.refugee_chance_pct','extra.ghost_ship_chance_pct',"
+            "'extra.casino_chance_pct','war.convoy_chance_pct',"
+            "'war.provocation_chance_pct')"
         )
     )
     # жилы подменяют автоматические события — для детерминизма убираем их шанс

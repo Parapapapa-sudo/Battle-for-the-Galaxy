@@ -110,7 +110,7 @@ class Character(Base, TimestampMixin):
     # отслеживаемое задание (код): прогресс приходит в чат при каждом изменении
     tracked_quest: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # удача: сдвигает исходы событий к позитивным и даёт шанс крит-крафта (ТЗ)
-    luck: Mapped[int] = mapped_column(default=0)
+    luck: Mapped[int] = mapped_column(default=1)  # базовая удача (старт = 1, ТЗ)
     # сколько раз удача уже повышалась из событий — вероятность следующего роста /3 (ТЗ)
     luck_gains: Mapped[int] = mapped_column(default=0)
     # адаптивная сложность (ТЗ): смещение % [-cap, +cap]; <0 — помощь после гибелей,
@@ -404,6 +404,8 @@ class Expedition(Base, TimestampMixin):
     arrived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # кулдаун между событиями: go раньше next_event_at отклоняется (ТЗ: 10с +1с за каждые 2 топлива)
     next_event_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # служебные флаги экспедиции (беженец в трюме и т.п.) — читаются/пишутся событиями
+    state: Mapped[dict[str, Any]] = mapped_column(MutDict, default=dict)
     # «Залатать корабль»: до patch_eta идёт ремонт (таймер, реальное время)
     patch_eta: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 

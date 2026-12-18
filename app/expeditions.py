@@ -451,13 +451,49 @@ async def arrive_event(
                 )
                 if offered is not None:
                     return
-        elif war.stage == war_app.STAGE_WAR and await war_app.flagship_pending(
-            session, character
-        ):
-            offered = await war_events.offer_flagship(session, character, expedition, rng, war)
+        elif war.stage == war_app.STAGE_WAR:
+            from app import events_extra
+
+            convoy_chance = float(
+                await stores.get_param(session, "war.convoy_chance_pct", 3)
+            )
+            if convoy_chance and rng.random() * 100 < convoy_chance:
+                offered = await events_extra.offer_convoy(
+                    session, character, expedition, rng, war
+                )
+                if offered is not None:
+                    return
+            if await war_app.flagship_pending(session, character):
+                offered = await war_events.offer_flagship(
+                    session, character, expedition, rng, war
+                )
+                if offered is not None:
+                    side = war_app.side_of(war, character.faction_id) or war_app._SIDE_A
+                    await war_app.mark_flagship_done(session, war, side)
+                    return
+
+    # разнообразные PvE-события (app/events_extra)
+    from app import events_extra
+
+    if await events_extra.refugee_due(expedition):
+        offered = await events_extra.offer_refugee_resolve(
+            session, character, expedition, rng
+        )
+        if offered is not None:
+            return
+    extra_offers = (
+        ("extra.container_chance_pct", events_extra.offer_container),
+        ("extra.black_market_chance_pct", events_extra.offer_black_market),
+        ("extra.deep_vein_chance_pct", events_extra.offer_deep_vein),
+        ("extra.refugee_chance_pct", events_extra.offer_refugee),
+        ("extra.ghost_ship_chance_pct", events_extra.offer_ghost_ship),
+        ("extra.casino_chance_pct", events_extra.offer_casino),
+    )
+    for param, offer in extra_offers:
+        chance = float(await stores.get_param(session, param, 0))
+        if chance and rng.random() * 100 < chance:
+            offered = await offer(session, character, expedition, rng)
             if offered is not None:
-                side = war_app.side_of(war, character.faction_id) or war_app._SIDE_A
-                await war_app.mark_flagship_done(session, war, side)
                 return
 
     # жилы ресурсов (ТЗ): заменяют только автоматические события; шанс =
@@ -649,6 +685,61 @@ async def _trader_purchase(
     item = await session.scalar(sa.select(ItemTemplate).where(ItemTemplate.code == code))
     name = item.name if item else code
     return f"Куплено: {given}× {name} за {price} 🪙."
+
+
+async def _casino_roll(
+    session: AsyncSession, character: Character, spec: dict[str, Any], rng: random.Random
+) -> str:
+    """Станция «Удача»: ставка, шанс выигрыша растёт с удачей персонажа."""
+    from app import economy
+
+    stake = int(spec.get("stake", 100))
+    wallet = await economy.get_wallet(session, character.id, economy.QUANT)
+    if wallet.balance < stake:
+        return f"Не хватает квантов на ставку: нужно {stake}, есть {wallet.balance}."
+    await economy.debit(session, character, economy.QUANT, stake, reason="casino_stake")
+    base = float(await stores.get_param(session, "casino.win_base_pct", 45))
+    per_luck = float(await stores.get_param(session, "casino.win_luck_pct", 3))
+    cap = float(await stores.get_param(session, "casino.win_cap_pct", 65))
+    from app import luck as luck_app
+
+    chance = min(cap, base + await luck_app.effective_luck(session, character) * per_luck)
+    if rng.uniform(0, 100) < chance:
+        await economy.credit(session, character, economy.QUANT, stake * 2, reason="casino_win")
+        return f"🎰 Барабаны совпали! +{stake * 2} квантов (ставка возвращена в двойном размере)."
+    return f"🎰 Не совпало. Ставка {stake} квантов ушла станции."
+
+
+async def _black_market_deal(
+    session: AsyncSession, character: Character, spec: dict[str, Any], rng: random.Random
+) -> str:
+    """Чёрный рынок: оплата, шанс обмана, товар и удар по репутации при успехе."""
+    from app import characters, economy
+    from app import reputation as reputation_app
+
+    price = int(spec.get("price", 0))
+    wallet = await economy.get_wallet(session, character.id, economy.QUANT)
+    if wallet.balance < price:
+        return f"Не хватает квантов: нужно {price}, есть {wallet.balance}."
+    await economy.debit(session, character, economy.QUANT, price, reason="black_market")
+    if rng.uniform(0, 100) < float(spec.get("scam_chance_pct", 25)):
+        return (
+            f"🕳️ Обман: шлюпка гасит огни и уходит на форсаже. "
+            f"{price} квантов потеряны."
+        )
+    code, qty = str(spec.get("item", "")), int(spec.get("qty", 1))
+    given = await characters.grant_items(session, character, code=code, qty=qty, allow_loss=True)
+    item = await session.scalar(sa.select(ItemTemplate).where(ItemTemplate.code == code))
+    name = item.name if item else code
+    lines = [f"🤝 Сделка состоялась: {given}× {name} за {price} 🪙."]
+    faction_code, rep_delta = str(spec.get("rep_faction", "")), int(spec.get("rep_delta", 0))
+    if faction_code and rep_delta:
+        lines.extend(
+            await reputation_app.apply_deltas(
+                session, character, {faction_code: rep_delta}, character.lang
+            )
+        )
+    return "\n".join(lines)
 
 
 async def _offer_faction_quest(
@@ -847,6 +938,37 @@ async def _apply_outcome(
 
         await war_app.on_provocation(session, character)
         effects.append("⚔️ Провокация обострила напряжение между фракциями.")
+    # --- разнообразные PvE-события (app/events_extra) -------------------------
+    casino = outcome.get("casino")
+    if isinstance(casino, dict):
+        effects.append(await _casino_roll(session, character, casino, rng))
+    black_market = outcome.get("black_market")
+    if isinstance(black_market, dict):
+        effects.append(await _black_market_deal(session, character, black_market, rng))
+    refugee_pickup = outcome.get("refugee_pickup")
+    if isinstance(refugee_pickup, dict):
+        expedition.state["refugee"] = {
+            "kind": str(refugee_pickup.get("kind", "thanks")),
+            "due_pos": expedition.queue_pos + int(refugee_pickup.get("in_events", 2)),
+        }
+        effects.append("🧍 Пассажир устроился в трюме.")
+    malfunction_n = int(outcome.get("malfunction", 0) or 0)
+    if malfunction_n > 0:
+        ship_now = await get_ship(session, character.id)
+        ship_now.malfunctions += malfunction_n
+        effects.append(t("effect_malfunction", character.lang))
+    luck_curse = outcome.get("luck_curse")
+    if isinstance(luck_curse, dict):
+        await luck_app.apply_luck_delta(
+            session,
+            character,
+            int(luck_curse.get("delta", -5)),
+            int(luck_curse.get("duration_sec", 3600)),
+        )
+        effects.append(
+            f"🌫️ Метка бездны: удача {int(luck_curse.get('delta', -5))} "
+            f"на {int(luck_curse.get('duration_sec', 3600)) // 60} мин."
+        )
     wait_spec = outcome.get("wait")
     if isinstance(wait_spec, dict):
         # «Ожидание» (ТЗ): событие остаётся открытым до таймера; прерывание без награды

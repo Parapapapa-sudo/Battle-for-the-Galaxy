@@ -150,6 +150,13 @@ async def complete_wait(session: AsyncSession, payload: dict[str, Any]) -> None:
         from app.expeditions import _roll_expedition_drop
 
         lines.extend(f"— {line}" for line in await _roll_expedition_drop(session, character, rng))
+    if spec.get("war_convoy"):
+        from app import war as war_app
+
+        war = await war_app.active_war(session)
+        if war is not None and war.stage == war_app.STAGE_WAR:
+            await war_app.on_operation_done(session, character, kind="convoy")
+            lines.append("— ⚔️ Эскорт засчитан как вклад в войну.")
     await _finish(
         session, event, result_key="wait_done",
         effects=["⏳ Ожидание завершено."] + lines,
