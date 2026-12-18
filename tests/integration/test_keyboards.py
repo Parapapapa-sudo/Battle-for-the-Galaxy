@@ -143,7 +143,7 @@ async def test_port_halls_navigation(session, seeded):
     kb = await keyboard_for_character(session, character.id)
     assert kb is not None
     rows = [[b["action"]["label"] for b in row] for row in kb["buttons"]]
-    assert rows[0] == ["📜 Задания", "🛒 Магазин"]
+    assert rows[0] == ["📜 Задания", "👹 Босс", "🛒 Магазин"]
     assert rows[1] == ["💼 Подработать", "⚔️ Арена"]  # анти-тупик + PvP-арена (ТЗ)
     # первое задание уже активно и отслеживается — «Принять» показывать нечего
     assert not any("Принять" in label for row in rows for label in row)

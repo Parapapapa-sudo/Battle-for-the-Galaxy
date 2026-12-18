@@ -38,6 +38,7 @@ LABEL_KEY = {
     "pvppeace": "kb_pvppeace",
     "pvpfight": "kb_pvpfight",
     "arena": "kb_arena",
+    "boss": "kb_boss",
     "chaccept": "kb_chaccept",
     "chdecline": "kb_chdecline",
     "return": "kb_return",
