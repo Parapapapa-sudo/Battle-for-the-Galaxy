@@ -1162,6 +1162,31 @@ async def cmd_top(session: AsyncSession, ctx: CommandContext, args: dict[str, An
     return CommandResult(message=rating_app.format_top(data))
 
 
+async def cmd_boss(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
+    """Босс фракции недели: «босс» — статус, «босс атака» — удар."""
+    import random as _random
+
+    from app import faction_boss
+
+    character = await _load(session, ctx)
+    sub = str(args.get("rest", "")).strip().lower()
+    if sub in ("атака", "attack", "удар"):
+        result = await faction_boss.attack(session, character, _random.Random())
+        return CommandResult(
+            message=(
+                f"{'💀 Босс повержен!\n' if result['hp_left'] == 0 else ''}"
+                f"⚔️ Атака: {result['damage']} урона.\n"
+                f"Босс: {result['hp_left']:,} / {result['hp_total']:,} HP\n"
+                f"Ваш урон за неделю: {result['damage_total']:,}"
+            )
+        )
+    from app import stores as _stores
+
+    status = await faction_boss.boss_status(session, character)
+    limit = int(await _stores.get_param(session, "boss.attacks_per_day", 3))
+    return CommandResult(message=faction_boss.format_status(status, limit))
+
+
 async def cmd_donate(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
     """Сдача ресурсов фракции на стадии подготовки к войне: сдать <код> [N|all]."""
     from app import war as war_app
@@ -1362,6 +1387,9 @@ def parse_command(text: str) -> tuple[str, dict[str, Any]]:
         return cmd, {"lot_id": tokens[0]} if tokens else {}
     if cmd == "sidejob":
         return cmd, {"rest": rest.strip()}
+    if cmd in ("босс", "boss"):
+        tokens = rest.split()
+        return cmd, {"rest": tokens[0]} if tokens else {}
     if cmd == "bid":
         tokens = rest.split()
         if len(tokens) >= 2:
@@ -1485,4 +1513,7 @@ CHARACTER_COMMANDS: dict[str, Any] = {
     "top": cmd_top,
     "топ": cmd_top,
     "рейтинг": cmd_top,
+    # еженедельный босс фракции
+    "boss": cmd_boss,
+    "босс": cmd_boss,
 }

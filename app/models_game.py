@@ -136,6 +136,10 @@ class Character(Base, TimestampMixin):
     last_seen_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # сезоны PvP (0080): номер сезона после последнего сжатия рейтинга
+    pvp_season: Mapped[int] = mapped_column(nullable=False, default=0)
+    # рейтинг на момент смены сезона — для наград по итогам
+    pvp_prev_rating: Mapped[int | None] = mapped_column(nullable=True)
     arena_queued_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
@@ -986,6 +990,39 @@ class FactionEventParticipant(Base):
 
 
 # --- админ-панель (этап 9) -----------------------------------------------------------
+
+
+class FactionBoss(Base):
+    """Еженедельный босс фракции (0080): общий пул HP, урон всей фракцией."""
+
+    __tablename__ = "faction_bosses"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=new_uuid)
+    faction_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("factions.id", ondelete="CASCADE"), nullable=False
+    )
+    week: Mapped[str] = mapped_column(String(10), nullable=False)  # ГГГГ-Www
+    hp_total: Mapped[int] = mapped_column(nullable=False)
+    hp_left: Mapped[int] = mapped_column(nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC)
+    )
+
+
+class FactionBossHit(Base):
+    """Личный вклад капитана в босса недели + выданные майлстоуны."""
+
+    __tablename__ = "faction_boss_hits"
+
+    boss_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("faction_bosses.id", ondelete="CASCADE"), primary_key=True
+    )
+    character_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("characters.id", ondelete="CASCADE"), primary_key=True
+    )
+    hits: Mapped[int] = mapped_column(nullable=False, default=0)
+    damage: Mapped[int] = mapped_column(nullable=False, default=0)
+    claimed: Mapped[list[Any]] = mapped_column(MutList, default=list)
 
 
 class AdminUser(Base, TimestampMixin):

@@ -221,6 +221,15 @@ textarea.mono, input.mono { font-family: ui-monospace, Consolas, monospace; font
       <button class="ghost" onclick="loadHealth()">Обновить статус</button>
     </div>
     <div class="note">Плановые проверки выполняет worker. Результат последней проверки (дата и время МСК + статусы) — в блоке выше.</div>
+  </div>
+  <div class="card"><h2>Пульс системы (бета-мониторинг)</h2>
+    <div class="formrow">
+      <button onclick="loadPulse()">Обновить пульс</button>
+    </div>
+    <div id="system-pulse" class="result">Нажмите «Обновить пульс».</div>
+    <div class="note">Очередь сообщений (лаг = возраст самого старого pending), таймеры,
+      онлайн за 15 минут, фаза войны, мутатор недели, размер БД. Лаг > 60 сек или
+      failed > 0 — повод разбираться до того, как игроки заметят.</div>
   </div></section>
 
   <section data-tab="analytics">
@@ -1227,6 +1236,22 @@ function renderHealth(d) {
 }
 async function loadHealth() {
   try { renderHealth(await api("GET", "/admin/health", undefined, true)); } catch (e) {}
+}
+async function loadPulse() {
+  const box = $("system-pulse");
+  box.textContent = "Загрузка…";
+  try {
+    const p = await api("GET", "/admin/system-pulse", undefined, true);
+    const warn = p.outbox.failed > 0 || p.outbox.lag_sec > 60 || p.timers.overdue > 50;
+    box.innerHTML =
+      "<div><b>" + esc(p.now_msk) + " МСК</b>" + (warn ? ' · <span style="color:#ff6b6b">ВНИМАНИЕ</span>' : " · ок") + "</div>" +
+      "<div>Outbox: pending " + p.outbox.pending + ", failed " + p.outbox.failed + ", лаг " + p.outbox.lag_sec + "с</div>" +
+      "<div>Таймеры: pending " + p.timers.pending + ", просрочено " + p.timers.overdue + "</div>" +
+      "<div>Игроки: всего " + p.players.total + ", онлайн 15м " + p.players.online_15m + "</div>" +
+      "<div>Война: " + (p.war ? "цикл " + p.war.cycle + ", стадия " + esc(p.war.stage) : "нет активного цикла") + "</div>" +
+      "<div>Мутатор недели: " + esc(p.mutator || "выключены") + "</div>" +
+      "<div>База: " + p.db_size_mb + " МБ</div>";
+  } catch (e) { box.textContent = "Ошибка: " + e.message; }
 }
 async function healthCheck(target) {
   $("health-status").textContent = "Проверка…";

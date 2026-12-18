@@ -1208,6 +1208,11 @@ async def _apply_outcome(
         from app import economy as economy_app
 
         if quant_delta > 0:
+            from app import mutators
+
+            quant_delta = max(1, int(round(quant_delta * mutators.mult(
+                await mutators.active(session), "event_quant_mult"
+            ))))
             await economy_app.credit(
                 session, character, economy_app.QUANT, quant_delta, reason="event_quant"
             )

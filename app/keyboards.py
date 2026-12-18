@@ -287,11 +287,11 @@ async def keyboard_for_character(
 
         if sidejob_app.is_active(_char):
             hq_rows: list[list[Any]] = [
-                ["quests", shop_btn],
+                ["quests", "boss", shop_btn],
                 [("sidejob abort", t("kb_sidejob_abort", lang)), "arena"],
             ]
         else:
-            hq_rows = [["quests", shop_btn], [("sidejob", t("kb_sidejob", lang)), "arena"]]
+            hq_rows = [["quests", "boss", shop_btn], [("sidejob", t("kb_sidejob", lang)), "arena"]]
         pool = []
         # принятие доступных заданий и переключение отслеживания — прямо кнопками;
         # покупки переехали в мини-апп (раздел «Магазин»)

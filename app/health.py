@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import stores
 from app.config import Settings
-from app.models import ConfigParam
+from app.models import ConfigParam, Outbox, Timer
 from core.errors import DomainError
 
 INTERVAL_KEY = "tools.health_interval_sec"
@@ -248,3 +248,68 @@ async def scheduled_tick(
             return False
     await _execute(session, settings, TARGETS, checkers)
     return True
+
+
+async def system_pulse(session: AsyncSession, admin: Any) -> dict[str, Any]:
+    """Дашборд «здоровье системы» для бета-запуска: очереди, онлайн, фазы."""
+    from datetime import UTC as _UTC
+
+    from app import admin as admin_svc
+
+    admin_svc.require_role(admin, "admin")
+    now = datetime.now(_UTC)
+
+    outbox_pending = int(await session.scalar(
+        sa.select(sa.func.count()).select_from(Outbox).where(Outbox.status == "pending")
+    ) or 0)
+    outbox_failed = int(await session.scalar(
+        sa.select(sa.func.count()).select_from(Outbox).where(Outbox.status == "failed")
+    ) or 0)
+    oldest = await session.scalar(
+        sa.select(sa.func.min(Outbox.next_attempt_at)).where(Outbox.status == "pending")
+    )
+    lag_sec = int((now - oldest).total_seconds()) if oldest else 0
+
+
+    timers_pending = int(await session.scalar(
+        sa.select(sa.func.count()).select_from(Timer).where(Timer.status == "pending")
+    ) or 0)
+    timers_overdue = int(await session.scalar(
+        sa.select(sa.func.count()).select_from(Timer).where(
+            Timer.status == "pending", Timer.fires_at <= now
+        )
+    ) or 0)
+
+    from app.models_game import Character
+
+    online = int(await session.scalar(
+        sa.select(sa.func.count()).select_from(Character).where(
+            Character.status == "active",
+            Character.last_seen_at >= now - timedelta(seconds=900),
+        )
+    ) or 0)
+    players = int(await session.scalar(
+        sa.select(sa.func.count()).select_from(Character).where(Character.status == "active")
+    ) or 0)
+
+    from app import war as war_app
+
+    active_war = await war_app.active_war(session)
+    war_info = None
+    if active_war is not None:
+        war_info = {"cycle": active_war.cycle_no, "stage": active_war.stage}
+
+    from app import mutators
+
+    mut = await mutators.active(session)
+    db_size = await session.scalar(sa.text("SELECT pg_database_size(current_database())"))
+
+    return {
+        "now_msk": (now + _MSK).strftime("%d.%m.%Y %H:%M:%S"),
+        "outbox": {"pending": outbox_pending, "failed": outbox_failed, "lag_sec": lag_sec},
+        "timers": {"pending": timers_pending, "overdue": timers_overdue},
+        "players": {"total": players, "online_15m": online},
+        "war": war_info,
+        "mutator": mut["name"] if mut else None,
+        "db_size_mb": round(int(db_size or 0) / 1048576, 1),
+    }

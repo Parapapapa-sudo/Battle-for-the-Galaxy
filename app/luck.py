@@ -72,7 +72,10 @@ async def negative_malfunction_roll(
     base = float(await stores.get_param(session, "luck.malfunction_base_pct", 15))
     per = float(await stores.get_param(session, "luck.malfunction_per_pct", 5))
     cap = float(await stores.get_param(session, "luck.malfunction_cap_pct", 40))
-    return rng.uniform(0, 100) < min(cap, base + (-luck) * per)
+    from app import mutators
+
+    add = float(mutators.mult(await mutators.active(session), "mal_add_pct", 0.0))
+    return rng.uniform(0, 100) < min(90.0, min(cap, base + (-luck) * per) + add)
 
 
 def event_gain_chance(base_pct: float, gains: int) -> float:
@@ -110,6 +113,9 @@ async def roll_event_luck_gain(
 ) -> int:
     """Бросок на +1 удачу после положительного исхода события. Возвращает дельту."""
     base = float(await stores.get_param(session, "luck.event_gain_base_pct", 15))
+    from app import mutators
+
+    base *= mutators.mult(await mutators.active(session), "luck_gain_mult")
     if rng.uniform(0, 100) >= event_gain_chance(base, character.luck_gains):
         return 0
     character.luck += 1

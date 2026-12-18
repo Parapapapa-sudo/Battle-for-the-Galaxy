@@ -82,7 +82,13 @@ async def complete(session: AsyncSession, payload: dict[str, Any]) -> None:
     )
     quant_min = int(await stores.get_param(session, "sidejob.quant_min", 150))
     quant_max = int(await stores.get_param(session, "sidejob.quant_max", 250))
-    quants = rng.randint(min(quant_min, quant_max), max(quant_min, quant_max))
+    from app import mutators
+
+    _mut = await mutators.active(session)
+    quants = int(round(
+        rng.randint(min(quant_min, quant_max), max(quant_min, quant_max))
+        * mutators.mult(_mut, "sidejob_quant_mult")
+    ))
     await economy.credit(session, character, economy.QUANT, quants, reason="side_job")
 
     # случайные ресурсы — те же шансы drop_weight, что в событиях (ТЗ)

@@ -255,6 +255,17 @@ async def server_load(adm: AdminUser = Depends(current_admin)) -> dict[str, Any]
             _guard(exc)
 
 
+@router.get("/system-pulse")
+async def system_pulse(adm: AdminUser = Depends(current_admin)) -> dict[str, Any]:
+    from app import health
+
+    async with session_factory() as session, transactional(session):
+        try:
+            return await health.system_pulse(session, adm)
+        except DomainError as exc:
+            _guard(exc)
+
+
 @router.get("/audit-log")
 async def audit_log(adm: AdminUser = Depends(current_admin)) -> dict[str, Any]:
     async with session_factory() as session, transactional(session):

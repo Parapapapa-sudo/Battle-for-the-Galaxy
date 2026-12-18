@@ -14,7 +14,7 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import characters, stores
+from app import characters, economy, stores
 from app.models import Timer
 from app.models_game import Character, PvpBattle
 from core.battle import crit_multiplier, roll_crit, roll_damage, roll_hit
@@ -105,7 +105,11 @@ async def create_battle(
     source: str = "arena",
 ) -> PvpBattle:
     """Создать бой между двумя игроками: прочность = текущая, первый ход — атакующему."""
+    from app import seasons as seasons_app
     from app.expeditions import get_ongoing_expedition, get_ship
+
+    await seasons_app.ensure_season(session, attacker)
+    await seasons_app.ensure_season(session, defender)
 
     if attacker.id == defender.id:
         raise DomainError("bad_pvp", "Нельзя сразиться с самим собой.")
@@ -383,7 +387,6 @@ async def _finish(
     note: str,
 ) -> str:
     """Завершение: ставки квантами, рейтинг, корабли, уведомления."""
-    from app import economy
     from app.expeditions import get_ongoing_expedition, get_ship
 
     battle.status = "finished"
@@ -447,11 +450,34 @@ async def _finish(
     _append_log(battle, f"🏆 Победитель: {winner.name} (ставка {stake} квантов)")
 
     stake_line = f" Выигрыш: +{stake} квантов." if stake else ""
+    # охота за меткой: победа над капитаном из топ-N рейтинга — награда
+    bounty_line = ""
+    top_n = int(await stores.get_param(session, "bounty.top_n", 10))
+    better = int(await session.scalar(
+        sa.select(sa.func.count())
+        .select_from(Character)
+        .where(
+            Character.status == "active",
+            sa.or_(
+                Character.pvp_rating > loser.pvp_rating,
+                sa.and_(
+                    Character.pvp_rating == loser.pvp_rating,
+                    Character.pvp_wins > loser.pvp_wins,
+                ),
+            ),
+        )
+    ) or 0)
+    if better + 1 <= top_n:
+        bonus = int(await stores.get_param(session, "bounty.bonus_quant", 150))
+        await economy.credit(
+            session, winner, economy.QUANT, bonus, reason="pvp_bounty"
+        )
+        bounty_line = f" 🎯 Метка снята: +{bonus} квантов за победу над топ-{better + 1}!"
     await stores.add_outbox(
         session,
         character_id=winner.id,
         text=(note + "\n\n" if note else "")
-        + f"🏆 Победа над {loser.name}!{stake_line} Рейтинг: {winner.pvp_rating}.{relation_line}",
+        + f"🏆 Победа над {loser.name}!{stake_line}{bounty_line} Рейтинг: {winner.pvp_rating}.{relation_line}",
     )
     await stores.add_outbox(
         session,

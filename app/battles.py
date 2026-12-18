@@ -293,10 +293,11 @@ async def _finish_win(
     ship = await expeditions.get_ship(session, character.id)
     ship.status = "expedition" if battle.expedition_id else "dock"
 
-    from app import adaptive
+    from app import adaptive, mutators
     from app import luck as luck_app
 
     await adaptive.on_enemy_killed(session, character)
+    _mut = await mutators.active(session)
     loot_mult = (
         await adaptive.loot_multiplier(session, character)
         * await luck_app.loot_factor(session, character)
@@ -406,6 +407,7 @@ async def _finish_win(
         quant_reward = rng.randint(min(q_min, q_max), max(q_min, q_max))
         if buff_pct > 0:
             quant_reward = max(1, int(round(quant_reward * (1 + buff_pct / 100))))
+        quant_reward = max(1, int(round(quant_reward * mutators.mult(_mut, "battle_quant_mult"))))
         await economy.credit(
             session, character, economy.QUANT, quant_reward, reason="battle_victory"
         )

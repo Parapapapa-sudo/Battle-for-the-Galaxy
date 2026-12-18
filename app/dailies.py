@@ -73,7 +73,10 @@ async def ensure_today(session: AsyncSession, character: Character) -> dict[str,
     }
     character.daily_state = state
     await session.flush()
-    return state
+    from app import mutators
+
+    await mutators.notify_if_new_week(session, character)
+    return dict(character.daily_state or state)
 
 
 async def track_event(

@@ -1494,6 +1494,18 @@ CONFIG_SECTIONS: dict[str, tuple[str, list[tuple[str, str, str, float | None, fl
         ("pvp_rt.online_sec", "Онлайн: активность за, сек", "int", 30, 3600),
         ("pvp_rt.challenge_timeout_sec", "Время ответа на вызов, сек", "int", 10, 3600),
         ("pvp_rt.arena_bp_spread_pct", "Арена: разброс боевого потенциала, ±%", "int", 1, 100),
+        ("bounty.top_n", "Охота за меткой: топ-N рейтинга носит метку", "int", 3, 50),
+        ("bounty.bonus_quant", "Охота за меткой: бонус за победу, квантов", "int", 0, 10000),
+        ("season.length_weeks", "Сезон PvP: длительность, недель", "int", 1, 12),
+    ]),
+    "weekly": ("Недельный цикл (босс и мутаторы)", [
+        ("boss.attacks_per_day", "Босс фракции: атак в день", "int", 1, 50),
+        ("boss.hp_min", "Босс фракции: минимальный HP", "int", 10000, 100000000),
+        ("boss.hp_per_player", "Босс фракции: HP за игрока фракции", "int", 1000, 10000000),
+        ("boss.milestones", "Босс: пороги личного урона (JSON-список)", "json", None, None),
+        ("boss.milestone_rewards", "Босс: награды порогов, квантов (JSON)", "json", None, None),
+        ("boss.top_eons", "Босс: Эоны топ-3 недели (JSON)", "json", None, None),
+        ("mutators.enabled", "Мутаторы недели: включены (true/false)", "str", None, None),
     ]),
     "war": ("Война фракций", [
         ("war.relation_threshold", "Порог отношений для перехода к войне", "int", -1000000, 0),
