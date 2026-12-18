@@ -287,19 +287,27 @@ async def keyboard_for_character(
         from app import sidejob as sidejob_app
 
         # VK: ряд с open_app-кнопкой («Магазин») — максимум 2 кнопки, поэтому
-        # магазин отдельной строкой (ошибка 911 при трёх кнопках в ряду)
+        # магазин отдельной строкой (ошибка 911 при трёх кнопках в ряду).
+        # «Удар по боссу» бьёт сразу (статус — командой «босс»), иначе игроки
+        # не находили механику атаки.
         if sidejob_app.is_active(_char):
             hq_rows: list[list[Any]] = [
-                ["quests", "boss"],
+                ["quests", ("boss attack", t("kb_boss_attack", lang))],
                 [("sidejob abort", t("kb_sidejob_abort", lang)), "arena"],
                 [shop_btn],
             ]
         else:
             hq_rows = [
-                ["quests", "boss"],
+                ["quests", ("boss attack", t("kb_boss_attack", lang))],
                 [("sidejob", t("kb_sidejob", lang)), "arena"],
                 [shop_btn],
             ]
+        # доступное задание цепочки — кнопка «Принять» прямо в Штабе
+        if (character.tutorial_state or {}).get("quest_accept_next"):
+            from app import quests as quests_mod
+
+            for _state, quest in (await quests_mod.available_quests(session, character))[:2]:
+                hq_rows.append([(f"accept {quest.code}", t("kb_accept_quest", lang, name=quest.name))])
         pool = []
         # принятие доступных заданий и переключение отслеживания — прямо кнопками;
         # покупки переехали в мини-апп (раздел «Магазин»)
