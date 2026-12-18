@@ -174,9 +174,8 @@ async def test_port_halls_navigation(session, seeded):
     kb = await keyboard_for_character(session, character.id)
     assert kb is not None
     rows = [[b["action"]["label"] for b in row] for row in kb["buttons"]]
-    assert rows[0] == ["⚔️ Арена"]
-    assert rows[1] == ["👹 Удар по боссу"]
-    assert rows[2] == ["🏗 На стройку"]
+    assert rows[0] == ["👹 Удар по боссу", "🏗 На стройку"]
+    assert rows[1] == ["⚔️ Арена", "🏆 Рейтинг"]
     assert rows[-1] == ["🏢 В основной зал"]
 
     # после просмотра списка поведение прежнее

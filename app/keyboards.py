@@ -277,18 +277,18 @@ async def keyboard_for_character(
         ws_rows.append([("hall main", t("kb_hall_main", lang))])
         return vk_keyboard(ws_rows, lang)
     if hall == "ops":
-        # 🎯 Операции: арена, босс фракции, стройка станции — ежедневные вылазки.
-        # Сюда же — новые регулярные активности (зал не перегружен, место для роста).
+        # 🎯 Операции: порядок кнопок — босс/стройка, арена (+рейтинг), основной зал.
         from app import station as station_app
 
-        ops_rows: list[list[Any]] = [
-            ["arena"],
-            [("boss attack", t("kb_boss_attack", lang))],
+        build_btn: Any = (
+            ("build cancel", t("kb_build_abort", lang))
+            if station_app.is_working(character)
+            else ("build go", t("kb_build", lang))
+        )
+        ops_rows = [
+            [("boss attack", t("kb_boss_attack", lang)), build_btn],
+            ["arena", ("top", t("kb_rating", lang))],
         ]
-        if station_app.is_working(character):
-            ops_rows.append([("build cancel", t("kb_build_abort", lang))])
-        else:
-            ops_rows.append([("build go", t("kb_build", lang))])
         ops_rows += transfer_rows
         ops_rows.append([("hall main", t("kb_hall_main", lang))])
         return vk_keyboard(ops_rows, lang)

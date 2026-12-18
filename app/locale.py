@@ -264,7 +264,12 @@ RU: dict[str, str] = {
     "hall_main": "🏢 Основной зал космопорта.",
     "hall_workshop": "🔧 Мастерская: модули, крафт, инвентарь и корабль.",
     "hall_hq": "🎖 Штаб: задания фракции и подработка.",
-    "hall_ops": "🎯 Операции: арена, босс фракции и ежедневные вылазки. Заходи раз в день — вноси вклад.",
+    "hall_ops": "🎯 Операции — ежедневные вылазки:\n"
+                "👹 Босс фракции: реальный бой, лимит раундов. Вливай максимум урона — "
+                "кулдаун сутки, ядра не нужны, стимы решают.\n"
+                "🏗 Стройка станции: улети на смену (до 12 ч), фракция достраивает — "
+                "все получают ядра и кванты по вкладу.\n"
+                "⚔️ Арена: PvP против равных. Рейтинг — сезонный, топ-10 носит метку 🎯.",
     "bad_hall": "Неизвестный зал.",
     "hall_in_expedition": "Залы космопорта доступны только в порту.",
     "kb_go": "🧭 Исследовать", "kb_exp": "ℹ️ Инфо", "kb_return": "🛬 В космопорт", "kb_sync": "🔄 Обновить",
@@ -276,6 +281,7 @@ RU: dict[str, str] = {
     "kb_boss_attack": "👹 Удар по боссу",
     "kb_build": "🏗 На стройку",
     "kb_build_abort": "✖ Прервать стройку",
+    "kb_rating": "🏆 Рейтинг",
     "kb_chaccept": "⚔ Принять вызов",
     "kb_chdecline": "🚫 Отклонить",
     "wait_pending_default": "Вы заняты работой. Всё запланировано до {time}",
@@ -626,7 +632,12 @@ EN: dict[str, str] = {
     "hall_main": "🏢 Spaceport main hall.",
     "hall_workshop": "🔧 Workshop: modules, crafting, inventory and ship.",
     "hall_hq": "🎖 HQ: faction quests and side jobs.",
-    "hall_ops": "🎯 Operations: arena, faction boss and daily outings. Visit once a day — contribute.",
+    "hall_ops": "🎯 Operations — daily outings:\n"
+                "👹 Faction boss: real battle, round limit. Deal max damage — "
+                "cooldown is a day, no cores needed, stims matter.\n"
+                "🏗 Station construction: fly a shift (up to 12 h); when done, "
+                "everyone gets cores and quants by contribution.\n"
+                "⚔️ Arena: PvP vs equals. Seasonal rating, top-10 carry the 🎯 mark.",
     "bad_hall": "Unknown hall.",
     "hall_in_expedition": "Spaceport halls are only available in port.",
     "kb_go": "🧭 Explore", "kb_exp": "ℹ️ Info", "kb_return": "🛬 To spaceport", "kb_sync": "🔄 Refresh",
@@ -638,6 +649,7 @@ EN: dict[str, str] = {
     "kb_boss_attack": "👹 Hit the boss",
     "kb_build": "🏗 To construction",
     "kb_build_abort": "✖ Abort construction",
+    "kb_rating": "🏆 Rating",
     "kb_chaccept": "⚔ Accept challenge",
     "kb_chdecline": "🚫 Decline",
     "wait_pending_default": "You're busy with work. Everything is scheduled until {time}",
