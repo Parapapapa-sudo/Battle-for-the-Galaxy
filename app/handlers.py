@@ -1121,16 +1121,17 @@ async def cmd_repair(session: AsyncSession, ctx: CommandContext, args: dict[str,
     character = await _load(session, ctx)
     lang = character.lang
     result = await repair_app.repair_ship(session, character, "kit")
-    return CommandResult(
-        message=t(
-            "repair_ok_kit",
-            lang,
-            hull=result["hull"],
-            cap=result["max_hull"],
-            mal=result["malfunctions"],
-            price=result["price"],
-        )
+    message = t(
+        "repair_ok_kit",
+        lang,
+        hull=result["hull"],
+        cap=result["max_hull"],
+        mal=result["malfunctions"],
+        price=result["price"],
     )
+    if int(result.get("fixed", 0)) > 0:
+        message += f"\nУстранено поломок: {result['fixed']}."
+    return CommandResult(message=message)
 
 
 async def cmd_patch(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:

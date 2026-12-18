@@ -74,8 +74,8 @@ async def complete(session: AsyncSession, payload: dict[str, Any]) -> None:
     character.side_job_ends_at = None
     rng = random.Random()
 
-    kit_min = int(await stores.get_param(session, "sidejob.kit_min", 2))
-    kit_max = int(await stores.get_param(session, "sidejob.kit_max", 4))
+    kit_min = int(await stores.get_param(session, "sidejob.kit_min", 1))
+    kit_max = int(await stores.get_param(session, "sidejob.kit_max", 2))
     kits = rng.randint(min(kit_min, kit_max), max(kit_min, kit_max))
     await characters.grant_items(
         session, character, code="repair_kit", qty=kits, allow_loss=True

@@ -8,7 +8,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import characters
+from app import characters, stores
 from app.models_game import Character, Ship
 from core.errors import DomainError
 
@@ -63,7 +63,11 @@ async def repair_ship(
             "В инвентаре нет ремкомплекта. Его можно создать в Мастерской, купить "
             "в магазине или получить за подработку в Штабе.",
         )
-    ship.malfunctions = max(0, ship.malfunctions - 1)
+    # один комплект чинит НЕСКОЛЬКО поломок (repair.kit_fix_count): поломки —
+    # осознанная дилемма игрока, а не рутина «починил-после-каждого-боя».
+    fixes = int(await stores.get_param(session, "repair.kit_fix_count", 3))
+    before = int(ship.malfunctions)
+    ship.malfunctions = max(0, before - fixes)
     cap = await _cap(session, character)
     ship.current_hull = cap
     await session.flush()
@@ -72,6 +76,7 @@ async def repair_ship(
         "hull": ship.current_hull,
         "max_hull": cap,
         "malfunctions": ship.malfunctions,
+        "fixed": before - int(ship.malfunctions),
         "price": 0,
     }
 

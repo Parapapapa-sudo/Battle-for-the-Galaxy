@@ -46,6 +46,25 @@ async def test_repair_kit_removes_malfunction_and_restores_max(session, seeded):
 
 
 @requires_db
+async def test_repair_kit_fixes_multiple_malfunctions(session, seeded):
+    """Один ремкомплект чинит несколько поломок (repair.kit_fix_count, ТЗ дизайна)."""
+    character = await _character(session, seeded)
+    ship = await session.get(Ship, character.id)
+    assert ship is not None
+    ship.malfunctions = 4
+    ship.current_hull = 40
+    await session.flush()
+    kits_before = await _kit_qty(session, character)
+
+    result = await repair.repair_ship(session, character, "kit")
+    assert result["fixed"] == 3 and result["malfunctions"] == 1
+    assert await _kit_qty(session, character) == kits_before - 1
+    # второй комплект добирает остаток
+    result = await repair.repair_ship(session, character, "kit")
+    assert result["fixed"] == 1 and result["malfunctions"] == 0
+
+
+@requires_db
 async def test_repair_errors_are_clear(session, seeded):
     character = await _character(session, seeded)
     ship = await session.get(Ship, character.id)

@@ -23,12 +23,12 @@ PROFILES = {
                "battles_per_exp": 3, "win_rate": 0.70, "online_days": 5,
                "crafts": 0, "sidejobs": 0, "arenas": 0,
                "daily_complete": 0.40, "upgrades": False,
-               "kit_crafts_per_week": 1},  # крафт: 5 металлолома + 1 дюрасталь
+               "kit_crafts_per_week": 0.7},  # лимит — дюрасталь (редкий), не лом
     "active": {"count": 15, "expeditions": 3, "events_per_exp": 8,
                "battles_per_exp": 3, "win_rate": 0.80, "online_days": 7,
                "crafts": 2, "sidejobs": 1, "arenas": 4,
                "daily_complete": 0.80, "upgrades": True,
-               "kit_crafts_per_week": 3},
+               "kit_crafts_per_week": 1.5},
 }
 
 # --- источники (кванты/день) --------------------------------------------------
@@ -66,7 +66,6 @@ def simulate_player(profile: dict, rng: random.Random) -> dict:
         # доход: подработка
         for _ in range(profile["sidejobs"]):
             quant += rng.randint(*SIDEJOB_QUANT)
-            kits += rng.randint(1, 3)
         quant += FACTION_QUEST_AVG
         # стоки: заправка
         events = profile["events_per_exp"] * profile["expeditions"]
@@ -76,18 +75,16 @@ def simulate_player(profile: dict, rng: random.Random) -> dict:
         mal = negatives * 0.33 + (profile["battles_per_exp"] * profile["expeditions"] * (1 - profile["win_rate"])) * 0.5
         mal += profile["expeditions"] * 1.0  # усреднённый эффект проклятий удачи
         malfunctions += mal
-        # supply: старт 5 + крафт (дешевле после 0078) + дроп 8% с побед + подработка 2-4
-        wins = sum(
-            1 for _ in range(profile["battles_per_exp"] * profile["expeditions"])
-            if rng.random() < profile["win_rate"]
-        )
+        # supply: комплекты НЕ падают (дизайн заказчика): крафт (10 лома+2 дюрастали)
+        # и подработка 2-4. Один комплект чинит KIT_FIXES поломок.
+        KIT_FIXES = 3
         kits += profile["kit_crafts_per_week"] / 7
-        kits += wins * 0.08
         for _ in range(profile["sidejobs"]):
-            kits += rng.randint(2, 4) / 1  # весь выход смены
-        repairable = min(mal, kits)
-        kits -= repairable
-        quant += (mal - repairable) * 0  # без комплекта чиниться нельзя — накапливается
+            kits += rng.randint(1, 2) / 1  # весь выход смены (дизайн 0079: 1-2)
+        repairable_kits = min(mal / KIT_FIXES, kits)
+        kits -= repairable_kits
+        unrepairable = mal - repairable_kits * KIT_FIXES
+        quant += unrepairable * 0  # без комплекта чиниться нельзя — накапливается
         # стоки: прокачка корабля (×2 рост)
         if profile["upgrades"]:
             n = day // 4  # раз в 4 дня очко
