@@ -113,7 +113,7 @@ async def test_port_halls_navigation(session, seeded):
     rows = [[b["action"]["label"] for b in row] for row in kb["buttons"]]
     assert rows == [
         ["🚀 Экспедиция"],
-        ["🔧 Мастерская", "🎖 Штаб"],
+        ["🔧 Мастерская", "🎖 Штаб", "🎯 Операции"],
         ["🚀 Осмотреть корабль"],  # нижняя строка по центру
     ]
     inspect = kb["buttons"][-1][0]["action"]
@@ -143,8 +143,8 @@ async def test_port_halls_navigation(session, seeded):
     kb = await keyboard_for_character(session, character.id)
     assert kb is not None
     rows = [[b["action"]["label"] for b in row] for row in kb["buttons"]]
-    assert rows[0] == ["📜 Задания", "👹 Удар по боссу"]
-    assert rows[1] == ["💼 Подработать", "⚔️ Арена"]  # анти-тупик + PvP-арена (ТЗ)
+    assert rows[0] == ["📜 Задания"]
+    assert rows[1] == ["💼 Подработать"]
     # первое задание уже активно и отслеживается — «Принять» показывать нечего
     assert not any("Принять" in label for row in rows for label in row)
     # но цепочка может сама предложить следующее задание: кнопка видна сразу,
@@ -168,17 +168,26 @@ async def test_port_halls_navigation(session, seeded):
     rows = [[b["action"]["label"] for b in row] for row in kb["buttons"]]
     assert ["✅ Принять «Среди звёзд»"] in rows  # ряд кнопок заданий (после «Подработать»)
 
+    # операции: арена и босс — отдельный зал (магазин убран из Штаба в мини-апп)
+    character.hall = "ops"
+    await session.flush()
+    kb = await keyboard_for_character(session, character.id)
+    assert kb is not None
+    rows = [[b["action"]["label"] for b in row] for row in kb["buttons"]]
+    assert rows[0] == ["⚔️ Арена"]
+    assert rows[1] == ["👹 Удар по боссу"]
+    assert rows[-1] == ["🏢 В основной зал"]
+
     # после просмотра списка поведение прежнее
+    character.hall = "hq"
     character.tutorial_state = {**(character.tutorial_state or {}), "quests_viewed": True}
     await session.flush()
     kb = await keyboard_for_character(session, character.id)
     assert kb is not None
     rows = [[b["action"]["label"] for b in row] for row in kb["buttons"]]
     assert ["✅ Принять «Среди звёзд»"] in rows  # ряд кнопок заданий (после «Подработать»)
-    # покупки — в мини-аппе: кнопок «Купить» в чате нет, «Магазин» открывает мини-апп
+    # покупки — в мини-аппе: кнопок «Купить» в чате нет
     assert not any(label.startswith("Купить: ") for row in rows for label in row)
-    shop_action = kb["buttons"][2][0]["action"]
-    assert shop_action.get("type") == "open_app" and shop_action.get("hash") == "shop"
     assert rows[-1] == ["🏢 В основной зал"]
 
 
@@ -203,7 +212,7 @@ async def test_next_quest_accept_button_in_main_hall(session, seeded):
     rows = [[b["action"]["label"] for b in row] for row in kb["buttons"]]
     assert rows == [
         ["🚀 Экспедиция"],
-        ["🔧 Мастерская", "🎖 Штаб"],
+        ["🔧 Мастерская", "🎖 Штаб", "🎯 Операции"],
         ["✅ Принять «Среди звёзд»"],
         ["🚀 Осмотреть корабль"],
     ]

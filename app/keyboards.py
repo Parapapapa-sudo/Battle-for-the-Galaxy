@@ -276,31 +276,30 @@ async def keyboard_for_character(
         ws_rows += transfer_rows
         ws_rows.append([("hall main", t("kb_hall_main", lang))])
         return vk_keyboard(ws_rows, lang)
+    if hall == "ops":
+        # 🎯 Операции: арена, босс фракции, ежедневные вылазки. Сюда же — новые
+        # регулярные активности (зал не перегружен, место для роста).
+        ops_rows: list[list[Any]] = [
+            ["arena"],
+            [("boss attack", t("kb_boss_attack", lang))],
+        ]
+        ops_rows += transfer_rows
+        ops_rows.append([("hall main", t("kb_hall_main", lang))])
+        return vk_keyboard(ops_rows, lang)
     if hall == "hq":
-        from app.config import get_settings
-
-        shop_btn: Any = (
-            ("app:shop", t("kb_shop", lang))
-            if get_settings().vk_app_id
-            else "shop"  # без мини-аппа — текстовая витрина
-        )
         from app import sidejob as sidejob_app
 
-        # VK: ряд с open_app-кнопкой («Магазин») — максимум 2 кнопки, поэтому
-        # магазин отдельной строкой (ошибка 911 при трёх кнопках в ряду).
-        # «Удар по боссу» бьёт сразу (статус — командой «босс»), иначе игроки
-        # не находили механику атаки.
+        # Штаб: задания и подработка. Арена и босс переехали в «Операции»,
+        # магазин — в мини-апп (кнопки open_app нельзя ставить в ряд из 3 — VK 911).
         if sidejob_app.is_active(_char):
             hq_rows: list[list[Any]] = [
-                ["quests", ("boss attack", t("kb_boss_attack", lang))],
-                [("sidejob abort", t("kb_sidejob_abort", lang)), "arena"],
-                [shop_btn],
+                ["quests"],
+                [("sidejob abort", t("kb_sidejob_abort", lang))],
             ]
         else:
             hq_rows = [
-                ["quests", ("boss attack", t("kb_boss_attack", lang))],
-                [("sidejob", t("kb_sidejob", lang)), "arena"],
-                [shop_btn],
+                ["quests"],
+                [("sidejob", t("kb_sidejob", lang))],
             ]
         # доступное задание цепочки — кнопка «Принять» прямо в Штабе
         if (character.tutorial_state or {}).get("quest_accept_next"):
@@ -332,7 +331,8 @@ async def keyboard_for_character(
 
     main_rows: list[list[Any]] = [
         ["launch"],
-        [("hall workshop", t("kb_workshop", lang)), ("hall hq", t("kb_hq", lang))],
+        [("hall workshop", t("kb_workshop", lang)), ("hall hq", t("kb_hq", lang)),
+         ("hall ops", t("kb_ops", lang))],
     ]
     # Следующее обучающее задание уже доступно — кнопка «Принять» прямо в
     # основном зале, чтобы после возвращения из экспедиции не искать Штаб.

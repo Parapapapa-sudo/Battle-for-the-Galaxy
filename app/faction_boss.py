@@ -211,6 +211,13 @@ async def record_damage(
     row.damage = int(row.damage) + int(damage)
 
     reward_lines: list[str] = []
+    # гарантированная награда за попытку: даже без майлстоунов бой окупается
+    attempt_reward = int(await stores.get_param(session, "boss.attempt_reward_quant", 75))
+    if attempt_reward:
+        await economy.credit(
+            session, character, economy.QUANT, attempt_reward, reason="boss_attempt"
+        )
+        reward_lines.append(f"— 🪙 +{attempt_reward} квантов за попытку")
     milestones = [int(v) for v in (await stores.get_param(session, "boss.milestones", [10000, 50000, 150000]))]
     rewards = [int(v) for v in (await stores.get_param(session, "boss.milestone_rewards", [300, 600, 1200]))]
     claimed = list(row.claimed or [])

@@ -1069,7 +1069,7 @@ async def cmd_buy(session: AsyncSession, ctx: CommandContext, args: dict[str, An
     )
 
 
-HALL_TITLES = {"main": "hall_main", "workshop": "hall_workshop", "hq": "hall_hq"}
+HALL_TITLES = {"main": "hall_main", "workshop": "hall_workshop", "hq": "hall_hq", "ops": "hall_ops"}
 
 
 async def cmd_hall(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
