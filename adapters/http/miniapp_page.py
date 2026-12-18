@@ -182,7 +182,7 @@ const SHIP_TABS = [["info", "Общая информация"], ["inv", "Инв�
 const ICONS = { resource: "⛏️", consumable: "💊", module: "🔩", repair_kit: "🧰", special: "💎", component: "🧩" };
 const RAR = { common: "обычный", rare: "редкий", epic: "эпический", legendary: "легендарный", unique: "уникальный" };
 const VK_HASH = (location.hash || "").replace(/^#/, "") || new URLSearchParams(LP).get("vk_hash") || "";
-let SECTION = "ship", SHIP_TAB = "info", HELP_TAB = "help", TOAST = "", ME = null;
+let SECTION = "ship", SHIP_TAB = "info", HELP_TAB = "help", CRAFT_TAB = 0, TOAST = "", ME = null;
 if (["craft", "shop", "journal", "stats"].includes(VK_HASH)) SECTION = VK_HASH;
 else if (["inv", "equip", "info"].includes(VK_HASH)) { SECTION = "ship"; SHIP_TAB = VK_HASH; }
 
@@ -237,6 +237,7 @@ function renderNav() {
 function go(section) { SECTION = section; SHIP_TAB = "info"; HELP_TAB = "help"; TOAST = ""; render(); }
 function goShipTab(tab) { SHIP_TAB = tab; TOAST = ""; render(); }
 function goHelpTab(tab) { HELP_TAB = tab; TOAST = ""; render(); }
+function goCraftTab(idx) { CRAFT_TAB = idx; TOAST = ""; render(); }
 function toast() { return TOAST ? `<div class="toast">${TOAST}</div>` : ""; }
 async function walletBar() {
   const me = await loadMe();
@@ -581,11 +582,16 @@ async function viewCraft() {
       ${buttons}
     </div>`;
   };
-  for (const g of GROUPS) {
-    const list = d.recipes.filter(r => g.cats.includes(r.result.category || "special"));
-    if (!list.length) continue;
-    html += `<div class="catch">${g.title}</div><div class="craftgrid">${list.map(craftCard).join("")}</div>`;
-  }
+  // разделы рецептов — вкладками (CRAFT_TAB)
+  const tabs = GROUPS
+    .map(g => ({ short: (g.title.split(" ")[1] || g.title).replace(/,$/, ""),
+                 list: d.recipes.filter(r => g.cats.includes(r.result.category || "special")) }))
+    .filter(g => g.list.length);
+  const activeIdx = Math.min(CRAFT_TAB, Math.max(0, tabs.length - 1));
+  const active = tabs[activeIdx] || { short: "", list: [] };
+  html += `<div class="subtabs">` + tabs.map((g, i) =>
+    `<button class="${i === activeIdx ? "active" : ""}" onclick="goCraftTab(${i})">${g.short}</button>`).join("") + `</div>`;
+  html += `<div class="craftgrid">${active.list.map(craftCard).join("")}</div>`;
   return html;
 }
 
