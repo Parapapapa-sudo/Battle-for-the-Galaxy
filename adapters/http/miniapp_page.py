@@ -174,15 +174,15 @@ const SECTIONS = [
   ["shop", "🛒", "Магазин"],
   ["war", "⚔️", "Война"],
   ["journal", "📜", "Журнал"],
-  ["lore", "🌌", "Лор"],
   ["help", "❓", "Справка"],
   ["stats", "📊", "Статистика"],
 ];
+const HELP_TABS = [["help", "Справка"], ["lore", "История"]];
 const SHIP_TABS = [["info", "Общая информация"], ["inv", "Инвентарь"], ["equip", "Оснащение"]];
 const ICONS = { resource: "⛏️", consumable: "💊", module: "🔩", repair_kit: "🧰", special: "💎", component: "🧩" };
 const RAR = { common: "обычный", rare: "редкий", epic: "эпический", legendary: "легендарный", unique: "уникальный" };
 const VK_HASH = (location.hash || "").replace(/^#/, "") || new URLSearchParams(LP).get("vk_hash") || "";
-let SECTION = "ship", SHIP_TAB = "info", TOAST = "", ME = null;
+let SECTION = "ship", SHIP_TAB = "info", HELP_TAB = "help", TOAST = "", ME = null;
 if (["craft", "shop", "journal", "stats"].includes(VK_HASH)) SECTION = VK_HASH;
 else if (["inv", "equip", "info"].includes(VK_HASH)) { SECTION = "ship"; SHIP_TAB = VK_HASH; }
 
@@ -234,8 +234,9 @@ function renderNav() {
     `<button class="${SECTION === id ? "active" : ""}" onclick="go('${id}')">
        <span class="ico">${ico}</span>${label}</button>`).join("");
 }
-function go(section) { SECTION = section; SHIP_TAB = "info"; TOAST = ""; render(); }
+function go(section) { SECTION = section; SHIP_TAB = "info"; HELP_TAB = "help"; TOAST = ""; render(); }
 function goShipTab(tab) { SHIP_TAB = tab; TOAST = ""; render(); }
+function goHelpTab(tab) { HELP_TAB = tab; TOAST = ""; render(); }
 function toast() { return TOAST ? `<div class="toast">${TOAST}</div>` : ""; }
 async function walletBar() {
   const me = await loadMe();
@@ -325,9 +326,6 @@ async function viewShipInfo() {
       row("Мощь", c.might) + row("Крит", c.crit_chance_pct + "% (+" + c.crit_damage_pct + "%)") +
       row("Точность", c.accuracy) + row("Уклонение", c.evasion) +
       row("🏅 Боевой потенциал", c.potential) + buffsHtml);
-  }
-  if (me.expedition) {
-    html += card("🛰 Экспедиция", row("Глубина", me.expedition.depth) + row("Статус", me.expedition.status));
   }
   html += card("✨ Прогресс", row("🍀 Удача", me.luck) + row("Инвентарь (слотов)", me.inventory_size));
   return html;
@@ -901,8 +899,11 @@ async function render() {
     } else if (SECTION === "craft") html += await viewCraft();
     else if (SECTION === "shop") html += await viewShop();
     else if (SECTION === "war") html += await viewWar();
-    else if (SECTION === "lore") html += viewLore();
-    else if (SECTION === "help") html += viewHelp();
+    else if (SECTION === "help") {
+      html += `<div class="subtabs">` + HELP_TABS.map(([id, label]) =>
+        `<button class="${HELP_TAB === id ? "active" : ""}" onclick="goHelpTab('${id}')">${label}</button>`).join("") + `</div>`;
+      html += HELP_TAB === "lore" ? viewLore() : viewHelp();
+    }
     else if (SECTION === "journal") html += await viewJournal();
     else if (SECTION === "exchange") html += await viewExchange();
     else html += await viewStats();
