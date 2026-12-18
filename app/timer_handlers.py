@@ -119,6 +119,11 @@ async def build_timer_handlers() -> TimerHandlers:
 
         await phase_tick(session, payload)
 
+    async def mutators_week(session: AsyncSession, payload: stores.Params) -> None:
+        from app.mutators import weekly_announce
+
+        await weekly_announce(session, payload)
+
     return {
         "ping": ping,
         "exp_return_arrival": exp_return_arrival,
@@ -141,6 +146,7 @@ async def build_timer_handlers() -> TimerHandlers:
         "pvp_rt_turn": pvp_rt_turn,
         "pvp_rt_challenge": pvp_rt_challenge,
         "war_phase": war_phase,
+        "mutators_week": mutators_week,
     }
 
 

@@ -3,14 +3,19 @@
 Принцип анти-рутины: правила недели детерминированы от ISO-недели —
 ни заучивать, ни угадать заранее нельзя; каждая неделя играется иначе.
 Эффекты — множители на существующие механики (награды, поломки, удача).
+
+Анонс — таймером mutators_week (worker), а не из read-путей: чтение журнала
+не должно иметь побочных эффектов.
 """
 import random
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import stores
+from app.models import Timer
 from app.models_game import Character
 
 MUTATORS: list[dict[str, Any]] = [
@@ -76,14 +81,23 @@ async def describe_line(session: AsyncSession) -> str | None:
     return f"🌀 Мутатор недели «{mut['name']}»: {mut['description']}"
 
 
-async def notify_if_new_week(session: AsyncSession, character: Character) -> None:
-    """Раз в неделю (при активации дня) — уведомление об активном мутаторе."""
-    state = dict(character.daily_state or {})
-    week = current_week()
-    if state.get("mut_week") == week:
-        return
+def next_monday() -> datetime:
+    now = datetime.now(UTC)
+    days = (7 - now.weekday()) % 7 or 7
+    nxt = now + timedelta(days=days)
+    return nxt.replace(hour=0, minute=5, second=0, microsecond=0)
+
+
+async def weekly_announce(session: AsyncSession, payload: dict[str, Any]) -> None:
+    """Таймер mutators_week: анонс всем активным игрокам + перепланировка."""
     line = await describe_line(session)
-    character.daily_state = {**state, "mut_week": week}
-    await session.flush()
+    characters = (
+        await session.scalars(
+            sa.select(Character.id).where(Character.status == "active")
+        )
+    ).all()
     if line:
-        await stores.add_outbox(session, character_id=character.id, text=line)
+        for cid in characters:
+            await stores.add_outbox(session, character_id=cid, text=line)
+    session.add(Timer(type="mutators_week", payload={}, fires_at=next_monday()))
+    await session.flush()

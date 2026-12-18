@@ -45,7 +45,7 @@ def _migrated():
             "import asyncio, asyncpg\n"
             "async def _main():\n"
             f"    conn = await asyncpg.connect({dsn!r})\n"
-            "    await conn.execute(\"DELETE FROM timers WHERE type = 'war_phase'\")\n"
+            "    await conn.execute(\"DELETE FROM timers WHERE type IN ('war_phase', 'mutators_week')\")\n"
             "    await conn.close()\n"
             "asyncio.run(_main())",
         ],

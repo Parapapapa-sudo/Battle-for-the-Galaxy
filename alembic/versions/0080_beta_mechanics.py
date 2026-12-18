@@ -72,6 +72,14 @@ def upgrade() -> None:
         sa.text(f"INSERT INTO config_params (key, value) VALUES {values} "
                 "ON CONFLICT (key) DO NOTHING")
     )
+    # стартовый анонс мутаторов: сработает сразу после деплоя, дальше — по понедельникам
+    op.execute(
+        sa.text(
+            "INSERT INTO timers (id, type, character_id, payload, fires_at, status) "
+            "SELECT gen_random_uuid(), 'mutators_week', NULL, '{}'::jsonb, now(), 'pending' "
+            "WHERE NOT EXISTS (SELECT 1 FROM timers WHERE type = 'mutators_week' AND status = 'pending')"
+        )
+    )
 
 
 def downgrade() -> None:

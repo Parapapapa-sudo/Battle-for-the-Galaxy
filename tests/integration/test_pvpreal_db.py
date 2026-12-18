@@ -101,6 +101,9 @@ async def test_turn_timeout_is_forfeit(session, seeded, bus):
 @requires_db
 async def test_stake_transfer_on_finish(session, seeded):
     """Ставка: проигравший теряет долю квантов, победитель получает (ТЗ)."""
+    await session.execute(
+        sa.text("UPDATE config_params SET value='0'::jsonb WHERE key='bounty.top_n'")
+    )
     a = await _character(session, seeded)
     b = await _character(session, seeded)
     await economy.credit(session, a, economy.QUANT, 1000, reason="setup")  # проиграет a
