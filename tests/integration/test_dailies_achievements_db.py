@@ -28,7 +28,7 @@ async def _character(session, seeded) -> Character:
 async def test_daily_state_deterministic_and_resets(session, seeded):
     character = await _character(session, seeded)
     state1 = await dailies.ensure_today(session, character)
-    assert len(state1["quests"]) == 3
+    assert len(state1["quests"]) == 4
     state2 = await dailies.ensure_today(session, character)
     assert state1 == state2  # в течение дня набор не меняется
 
@@ -36,7 +36,7 @@ async def test_daily_state_deterministic_and_resets(session, seeded):
     character.daily_state = {"date": "2000-01-01", "quests": [{"code": "d_patch1", "progress": 1, "done": False}]}
     await session.flush()
     state3 = await dailies.ensure_today(session, character)
-    assert state3["date"] != "2000-01-01" and len(state3["quests"]) == 3
+    assert state3["date"] != "2000-01-01" and len(state3["quests"]) == 4
 
 
 @requires_db
@@ -61,6 +61,28 @@ async def test_daily_progress_and_auto_reward(session, seeded):
     # повторное событие — награды больше нет
     await dailies.track_event(session, character, "market_sale")
     assert (await economy.get_wallet(session, character.id, economy.QUANT)).balance == wallet_after
+
+
+@requires_db
+async def test_daily_elite_match_filters_battles(session, seeded):
+    """Ежедневка «элитный враг или босс» засчитывается только нужной категории."""
+    character = await _character(session, seeded)
+    character.daily_state = {
+        "date": dailies._today(),
+        "quests": [{"code": "d_elite1", "progress": 0, "done": False}],
+    }
+    await session.flush()
+    wallet_before = (await economy.get_wallet(session, character.id, economy.QUANT)).balance
+
+    await dailies.track_event(session, character, "battle_won", {"category": "normal"})
+    state = await dailies.ensure_today(session, character)
+    assert state["quests"][0]["done"] is False  # обычный враг не считается
+
+    await dailies.track_event(session, character, "battle_won", {"category": "elite"})
+    state = await dailies.ensure_today(session, character)
+    assert state["quests"][0]["done"] is True
+    wallet_after = (await economy.get_wallet(session, character.id, economy.QUANT)).balance
+    assert wallet_after == wallet_before + 200
 
 
 @requires_db
@@ -101,5 +123,5 @@ async def test_journal_api_shows_achievements_and_dailies(session, seeded):
     info = achievements.describe("first_blood")
     assert info["name"] == "Первая кровь" and info["description"]
     dailies_list = await dailies.describe_dailies(session, character)
-    assert len(dailies_list) == 3
+    assert len(dailies_list) == 4
     assert all({"name", "progress", "count", "done", "reward_quant"} <= set(d) for d in dailies_list)

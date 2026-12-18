@@ -311,6 +311,9 @@ async def upgrade_module(session: AsyncSession, character: Character, module_cod
     for mat in res_cost:
         await remove_items(session, character, code=str(mat["code"]), qty=int(mat["qty"]))
     instance.cores_invested = int(instance.cores_invested) + core_cost
+    from app.quests import track
+
+    await track(session, character, "module_upgraded")
     await session.flush()
     return {
         "level": module_level(int(instance.cores_invested), base),

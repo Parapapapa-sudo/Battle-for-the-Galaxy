@@ -415,6 +415,9 @@ async def donate(
     else:
         war.prep_b += points
     goal = int(await stores.get_param(session, "war.prep_goal_points", 100000))
+    from app.quests import track
+
+    await track(session, character, "war_donate")
     await session.flush()
     return {
         "points": points,

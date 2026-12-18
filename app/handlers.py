@@ -1152,6 +1152,15 @@ async def cmd_war(session: AsyncSession, ctx: CommandContext, args: dict[str, An
     return CommandResult(message=await war_app.war_summary_text(session, character))
 
 
+async def cmd_top(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
+    """Публичный топ капитанов по PvP-рейтингу + позиция игрока."""
+    from app import rating as rating_app
+
+    character = await _load(session, ctx)
+    data = await rating_app.top_captains(session, character)
+    return CommandResult(message=rating_app.format_top(data))
+
+
 async def cmd_donate(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
     """Сдача ресурсов фракции на стадии подготовки к войне: сдать <код> [N|all]."""
     from app import war as war_app
@@ -1471,4 +1480,8 @@ CHARACTER_COMMANDS: dict[str, Any] = {
     "война": cmd_war,
     "сдать": cmd_donate,
     "donate": cmd_donate,
+    # публичный рейтинг
+    "top": cmd_top,
+    "топ": cmd_top,
+    "рейтинг": cmd_top,
 }

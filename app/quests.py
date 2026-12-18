@@ -235,7 +235,7 @@ async def track(session: AsyncSession, character: Character, event_type: str, da
     # ежедневные задания и достижения (ТЗ) — на тех же событиях
     from app import achievements, dailies
 
-    await dailies.track_event(session, character, event_type)
+    await dailies.track_event(session, character, event_type, data)
     await achievements.check(session, character, event_type)
 
 

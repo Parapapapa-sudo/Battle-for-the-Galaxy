@@ -216,15 +216,16 @@ async def test_event_image_pack_per_event_code(session, seeded):
 
     created = await asyncio.to_thread(_setup_probe)
     try:
-        snap_specific = {"code": "captains_bet", "script": {"choices": [
+        snap_missing = {"code": "totally_missing_event", "script": {"choices": [
             {"key": "1", "text": "x", "outcome": {"message": "y"}},
         ]}}
-        snap_generic = {"code": "solar_storm", "script": {"variants": [{"message": "z"}]}}
-        snap_battle = {"code": "pirate_ambush", "script": {"choices": [
+        snap_battle = {"code": "missing_battle_event", "script": {"choices": [
             {"key": "1", "text": "x", "outcome": {"battle": {"enemy": "pirate_scout"}}},
         ]}}
-        assert event_image_pack(snap_specific) == "events"
-        assert event_image_pack(snap_generic) == "events"
+        assert event_image_pack(snap_missing) == "events"
+        # у заполненных событий своя папка в приоритете (картинки заказчика)
+        assert event_image_pack({"code": "captains_bet", "script": {}}) == "events/captains_bet"
+        assert event_image_pack({"code": "solar_storm", "script": {}}) == "events/solar_storm"
         assert event_image_pack(snap_battle) == "battle_events"
     finally:
         if created:

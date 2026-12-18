@@ -62,6 +62,10 @@ ITEMS: list[dict[str, Any]] = [
         sellable=True,
         tradable=True,
         losable_on_defeat=False,
+        # стабильный источник вне крафта/подработки: ~каждая 12-я победа (бета-аудит экономики)
+        battle_drop_weight=8,
+        drop_qty_min=1,
+        drop_qty_max=1,
     ),
     dict(
         code="nano_patch",
@@ -469,8 +473,9 @@ RECIPES: list[dict[str, Any]] = [
         name="Ремкомплект",
         result_item_code="repair_kit",
         result_qty=1,
-        # дюрасталь (редкий) — ремкомплект не крафтится из одного лома (ТЗ)
-        materials=[{"code": "scrap_metal", "qty": 5}, {"code": "durastal", "qty": 1}],
+        # дюрасталь (редкий) — ремкомплект не крафтится из одного лома (ТЗ);
+        # лома 3 (было 5): расход ремкомплектов превышает добычу лома (симуляция беты)
+        materials=[{"code": "scrap_metal", "qty": 3}, {"code": "durastal", "qty": 1}],
         duration_sec=90,
         cancel_return_pct=50,
     ),

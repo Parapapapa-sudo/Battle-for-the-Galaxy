@@ -26,10 +26,33 @@ POOL: list[dict[str, Any]] = [
      "count": 1, "reward_quant": 100},
     {"code": "d_patch1", "name": "Использовать «Залатать» в экспедиции", "event": "patch_used",
      "count": 1, "reward_quant": 75},
+    # --- боевой и фракционный блок (бета: разнообразие ежедневных целей) ---
+    {"code": "d_pvp2", "name": "Победить в 2 PvP-боях", "event": "pvp_won",
+     "count": 2, "reward_quant": 200},
+    {"code": "d_elite1", "name": "Победить элитного врага или босса", "event": "battle_won",
+     "match": {"category": ["elite", "boss"]}, "count": 1, "reward_quant": 200},
+    {"code": "d_modules1", "name": "Вложить ядра в прокачку модуля", "event": "module_upgraded",
+     "count": 1, "reward_quant": 150},
+    {"code": "d_wardonate1", "name": "Сдать ресурсы фракции (война)", "event": "war_donate",
+     "count": 1, "reward_quant": 150},
+    {"code": "d_sidejob1", "name": "Отработать смену в Штабе", "event": "sidejob_done",
+     "count": 1, "reward_quant": 100},
 ]
 
 BY_CODE = {q["code"]: q for q in POOL}
-DAILY_COUNT = 3
+DAILY_COUNT = 4
+
+
+def _matches(template: dict[str, Any], data: dict[str, Any]) -> bool:
+    """Фильтр pool.match: значение payload должно совпадать или входить в список."""
+    for key, expected in (template.get("match") or {}).items():
+        actual = data.get(key)
+        if isinstance(expected, list):
+            if actual not in expected:
+                return False
+        elif actual != expected:
+            return False
+    return True
 
 
 def _today() -> str:
@@ -53,12 +76,17 @@ async def ensure_today(session: AsyncSession, character: Character) -> dict[str,
     return state
 
 
-async def track_event(session: AsyncSession, character: Character, event_type: str) -> None:
+async def track_event(
+    session: AsyncSession, character: Character, event_type: str,
+    data: dict[str, Any] | None = None,
+) -> None:
     """Прогресс ежедневок по событию; выполнение — авто-награда + уведомление.
 
     День активируется просмотром журнала/команды quests (describe_dailies):
-    без активации прогресс не пишется.
+    без активации прогресс не пишется. Шаблоны с match фильтруют payload
+    (например, элитные враги: {"category": ["elite", "boss"]}).
     """
+    data = data or {}
     state = dict(character.daily_state or {})
     if state.get("date") != _today() or not state.get("quests"):
         return
@@ -69,6 +97,8 @@ async def track_event(session: AsyncSession, character: Character, event_type: s
             continue
         template = BY_CODE.get(str(entry["code"]))
         if template is None or template["event"] != event_type:
+            continue
+        if not _matches(template, data):
             continue
         entry["progress"] = int(entry["progress"]) + 1
         changed = True

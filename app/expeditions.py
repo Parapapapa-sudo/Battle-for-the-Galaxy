@@ -1233,8 +1233,14 @@ async def _apply_outcome(
             await reputation_app.apply_deltas(session, character, rep_deltas, character.lang)
         )
 
-    # негативная удача: внеплановая поломка в любом событии (чем ниже удача, тем чаще)
-    if await luck_app.negative_malfunction_roll(session, character, rng):
+    # негативная удача: внеплановая поломка (чем ниже удача, тем чаще);
+    # не более 2 таких поломок за экспедицию — иначе проклятие съедает весь запас
+    _state = expedition.state or {}
+    if int(_state.get("luck_mal", 0)) < 2 and await luck_app.negative_malfunction_roll(
+        session, character, rng
+    ):
+        _state["luck_mal"] = int(_state.get("luck_mal", 0)) + 1
+        expedition.state = _state
         ship_unlucky = await get_ship(session, character.id)
         ship_unlucky.malfunctions += 1
         effects.append("🛠️ Невезение: непредвиденная поломка на корабле.")

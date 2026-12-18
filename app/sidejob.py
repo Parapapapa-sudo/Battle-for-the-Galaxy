@@ -74,8 +74,8 @@ async def complete(session: AsyncSession, payload: dict[str, Any]) -> None:
     character.side_job_ends_at = None
     rng = random.Random()
 
-    kit_min = int(await stores.get_param(session, "sidejob.kit_min", 1))
-    kit_max = int(await stores.get_param(session, "sidejob.kit_max", 3))
+    kit_min = int(await stores.get_param(session, "sidejob.kit_min", 2))
+    kit_max = int(await stores.get_param(session, "sidejob.kit_max", 4))
     kits = rng.randint(min(kit_min, kit_max), max(kit_min, kit_max))
     await characters.grant_items(
         session, character, code="repair_kit", qty=kits, allow_loss=True
@@ -98,4 +98,7 @@ async def complete(session: AsyncSession, payload: dict[str, Any]) -> None:
     if drop_lines:
         text += "\n" + "\n".join(f"— {line}" for line in drop_lines)
     await stores.add_outbox(session, character_id=character.id, text=text)
+    from app.quests import track
+
+    await track(session, character, "sidejob_done")
     await session.flush()

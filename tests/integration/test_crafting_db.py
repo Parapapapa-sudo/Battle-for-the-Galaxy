@@ -63,7 +63,7 @@ async def test_start_craft_consumes_materials_and_schedules_timer(session, seede
     assert job.finishes_at > datetime.now(UTC)
     _, items = await characters.list_inventory(session, character.id)
     scrap = sum(r.qty for r in items if r.code == "scrap_metal")
-    assert scrap == 20 - 5  # стартовые 10 + выданные 10, списано 5
+    assert scrap == 20 - 3  # стартовые 10 + выданные 10, списано 3 (рецепт 0078)
 
     timer = await session.scalar(
         sa.select(Timer).where(Timer.type == "craft_done", Timer.status == "pending")
@@ -265,12 +265,12 @@ async def test_instant_craft_consumable_and_qty(session, seeded):
     assert sum(r.qty for r in items if r.code == "nano_patch") == 4 + 3
     assert sum(r.qty for r in items if r.code == "scrap_metal") == 20 - 3 - 9
 
-    # max_craftable: лома осталось 8, рецепт ремкомплекта — 5 → максимум 1
+    # max_craftable: лома 8 (3 на шт → 2), дюрастали 2 (1 на шт → 2) → максимум 2
     _, items = await characters.list_inventory(session, character.id)
     owned = {r.code: r.qty for r in items}
     recipes = await crafting.list_recipes(session, character)
     kit = next(r for r in recipes if r["code"] == "craft_repair_kit")
-    assert crafting.max_craftable(kit["materials"], owned) == 1
+    assert crafting.max_craftable(kit["materials"], owned) == 2
 
     # таймерный крафт: заказ с qty=1 (ремкомплект — «запчасти», за время)
     job = await crafting.start_craft(session, character, "craft_repair_kit", qty=1)
@@ -356,15 +356,15 @@ async def test_waiting_auto_flushes_when_space_freed(session, seeded):
 @requires_db
 async def test_cancel_craft_partial_return_and_timer_cancelled(session, seeded, bus):
     character = await _character(session, seeded, scrap=10)
-    job = await crafting.start_craft(session, character, "craft_repair_kit")  # 5 лома
+    job = await crafting.start_craft(session, character, "craft_repair_kit")  # 3 лома
     assert job is not None
     text = await crafting.cancel_craft(session, character, 1)
     await session.refresh(job)
     assert job.status == "cancelled"
-    assert "2× Металлолом" in text  # 50% от 5; игроку — названия, не коды (ТЗ)
+    assert "1× Металлолом" in text  # 50% от 3; игроку — названия, не коды (ТЗ)
 
     _, items = await characters.list_inventory(session, character.id)
-    assert sum(r.qty for r in items if r.code == "scrap_metal") == 20 - 5 + 2
+    assert sum(r.qty for r in items if r.code == "scrap_metal") == 20 - 3 + 1
 
     # таймер отменён — даже если бы сработал, эффекта нет
     assert await _run_due(session, bus) == 0

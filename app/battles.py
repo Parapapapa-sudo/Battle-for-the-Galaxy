@@ -316,7 +316,7 @@ async def _finish_win(
 
     from app.quests import track
 
-    await track(session, character, "battle_won", {"enemy": loadout.code, "faction": faction_code})
+    await track(session, character, "battle_won", {"enemy": loadout.code, "faction": faction_code, "category": loadout.category})
 
     gained_map: dict[str, tuple[str, int]] = {}  # имя -> (иконка, суммарное количество)
 
