@@ -286,13 +286,20 @@ async def keyboard_for_character(
         )
         from app import sidejob as sidejob_app
 
+        # VK: ряд с open_app-кнопкой («Магазин») — максимум 2 кнопки, поэтому
+        # магазин отдельной строкой (ошибка 911 при трёх кнопках в ряду)
         if sidejob_app.is_active(_char):
             hq_rows: list[list[Any]] = [
-                ["quests", "boss", shop_btn],
+                ["quests", "boss"],
                 [("sidejob abort", t("kb_sidejob_abort", lang)), "arena"],
+                [shop_btn],
             ]
         else:
-            hq_rows = [["quests", "boss", shop_btn], [("sidejob", t("kb_sidejob", lang)), "arena"]]
+            hq_rows = [
+                ["quests", "boss"],
+                [("sidejob", t("kb_sidejob", lang)), "arena"],
+                [shop_btn],
+            ]
         pool = []
         # принятие доступных заданий и переключение отслеживания — прямо кнопками;
         # покупки переехали в мини-апп (раздел «Магазин»)

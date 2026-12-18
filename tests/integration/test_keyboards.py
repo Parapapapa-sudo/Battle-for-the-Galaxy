@@ -143,7 +143,7 @@ async def test_port_halls_navigation(session, seeded):
     kb = await keyboard_for_character(session, character.id)
     assert kb is not None
     rows = [[b["action"]["label"] for b in row] for row in kb["buttons"]]
-    assert rows[0] == ["📜 Задания", "👹 Босс", "🛒 Магазин"]
+    assert rows[0] == ["📜 Задания", "👹 Босс"]
     assert rows[1] == ["💼 Подработать", "⚔️ Арена"]  # анти-тупик + PvP-арена (ТЗ)
     # первое задание уже активно и отслеживается — «Принять» показывать нечего
     assert not any("Принять" in label for row in rows for label in row)
@@ -177,7 +177,7 @@ async def test_port_halls_navigation(session, seeded):
     assert ["✅ Принять «Среди звёзд»"] in rows  # ряд кнопок заданий (после «Подработать»)
     # покупки — в мини-аппе: кнопок «Купить» в чате нет, «Магазин» открывает мини-апп
     assert not any(label.startswith("Купить: ") for row in rows for label in row)
-    shop_action = kb["buttons"][0][2]["action"]
+    shop_action = kb["buttons"][2][0]["action"]
     assert shop_action.get("type") == "open_app" and shop_action.get("hash") == "shop"
     assert rows[-1] == ["🏢 В основной зал"]
 
