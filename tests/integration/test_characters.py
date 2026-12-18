@@ -139,7 +139,7 @@ async def test_seeds_idempotent(session):
     from app.seeds import ensure_seeds
 
     first = await ensure_seeds(session)
-    assert first["factions"] == 9 and first["items"] == 24 and first["ships"] == 12  # +реликвия; 4 стартовых + 8 покупных
+    assert first["factions"] == 9 and first["items"] == 25 and first["ships"] == 12  # 0081: +ловушки  # +реликвия; 4 стартовых + 8 покупных
     # итог, а не счётчик созданных: fuel_cache могла вставить миграция 0037
     import sqlalchemy as sa
 
@@ -161,7 +161,7 @@ async def test_seeds_idempotent(session):
     # итог, а не счётчик: часть контента могла вставить миграция 0044
     total_modules = await session.scalar(sa.select(sa.func.count()).select_from(ModuleTemplate))
     total_recipes = await session.scalar(sa.select(sa.func.count()).select_from(RecipeTemplate))
-    assert total_modules == 14 and total_recipes == 24  # 14 модулей; 16 + 5 стимов
+    assert total_modules == 26 and total_recipes == 25  # 0081: +12 модулей, ловушки
     assert first["shop_offers"] == 7  # набор снабжения + улучшение (ТЗ)
     assert first["quests"] == 4
     second = await ensure_seeds(session)

@@ -1187,6 +1187,28 @@ async def cmd_boss(session: AsyncSession, ctx: CommandContext, args: dict[str, A
     return CommandResult(message=faction_boss.format_status(status, limit))
 
 
+async def cmd_ref(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
+    """Рефералка: «реф» — мой код и ссылка, «реф КОД» — принять приглашение."""
+    from app import referral as referral_app
+
+    character = await _load(session, ctx)
+    code = str(args.get("rest", "")).strip()
+    if code:
+        result = await referral_app.claim(session, character, code)
+        return CommandResult(
+            message=f"🎁 Приглашение принято! Капитан {result['inviter']} — ваша ссылка. Обе стороны получили 7 дней подписки."
+        )
+    data = await referral_app.status(session, character)
+    lines = [
+        "🎁 Реферальная программа: пригласите друга — оба получите 7 дней подписки.",
+        f"Ваш код: {data['code']}",
+    ]
+    if data.get("link"):
+        lines.append(f"Ссылка: {data['link']}")
+    lines.append(f"Приглашено: {data['invites']}/{data['max_invites']}. Принять чужой код: «реф КОД».")
+    return CommandResult(message="\n".join(lines))
+
+
 async def cmd_donate(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
     """Сдача ресурсов фракции на стадии подготовки к войне: сдать <код> [N|all]."""
     from app import war as war_app
@@ -1390,6 +1412,8 @@ def parse_command(text: str) -> tuple[str, dict[str, Any]]:
     if cmd in ("босс", "boss"):
         tokens = rest.split()
         return cmd, {"rest": tokens[0]} if tokens else {}
+    if cmd in ("реф", "ref"):
+        return cmd, {"rest": rest.strip()}
     if cmd == "bid":
         tokens = rest.split()
         if len(tokens) >= 2:
@@ -1516,4 +1540,7 @@ CHARACTER_COMMANDS: dict[str, Any] = {
     # еженедельный босс фракции
     "boss": cmd_boss,
     "босс": cmd_boss,
+    # реферальная программа
+    "ref": cmd_ref,
+    "реф": cmd_ref,
 }

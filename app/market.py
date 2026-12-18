@@ -834,7 +834,12 @@ async def buy_offer(session: AsyncSession, character: Character, offer_code: str
 
 
 async def grant_subscription(
-    session: AsyncSession, character: Character, kind: str, purchase: Purchase | None = None
+    session: AsyncSession,
+    character: Character,
+    kind: str,
+    purchase: Purchase | None = None,
+    *,
+    extend: bool = False,
 ) -> Subscription:
     if kind not in SUB_DURATION:
         raise DomainError("bad_subscription", "Подписка: sub_7 | sub_30.")
@@ -842,6 +847,10 @@ async def grant_subscription(
     days = SUB_DURATION[kind]
 
     active = await _active_subscription(session, character)
+    if active is not None and extend:
+        # продление: не сбрасываем бонусы, отодвигаем конец (рефералка)
+        active.expires_at = max(active.expires_at, now) + timedelta(days=days)
+        return active
     if active is not None:
         active.status = "expired"  # новая заменяет старую
         base_inv = int(await stores.get_param(session, "inventory.base_size", 30))

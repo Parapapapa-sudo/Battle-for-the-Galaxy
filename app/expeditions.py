@@ -940,6 +940,16 @@ async def _apply_outcome(
 
         await war_app.on_provocation(session, character)
         effects.append("⚔️ Провокация обострила напряжение между фракциями.")
+    # --- уход от PvP-перехвата: тепловые ловушки (0081) -----------------------
+    if outcome.get("intercept_escape"):
+        removed = await characters.remove_items(session, character, code="heat_decoys", qty=1)
+        if removed > 0:
+            effects.append(
+                "🌡️ Тепловые ловушки сброшены: ваш корабль уходит с курса, "
+                "перехватчик бьёт по ложной цели."
+            )
+        else:
+            effects.append("Ловушек не осталось — побег не удался, противник настроен решительно.")
     # --- разнообразные PvE-события (app/events_extra) -------------------------
     casino = outcome.get("casino")
     if isinstance(casino, dict):

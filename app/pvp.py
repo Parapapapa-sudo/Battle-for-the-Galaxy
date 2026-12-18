@@ -15,7 +15,7 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import stores
+from app import characters, stores
 from app.models import Timer
 from app.models_game import Battle, Character, Expedition, ExpeditionEvent, Faction, Ship
 from core.errors import DomainError
@@ -135,6 +135,19 @@ async def offer_intercept(
         return None
     faction = await session.get(Faction, opponent.faction_id)
     faction_name = faction.name if faction else "неизвестной фракции"
+    # уход от перехвата: тепловые ловушки дают кнопку побега (сложный крафт)
+    _, inv_rows = await characters.list_inventory(session, character.id)
+    has_decoys = any(r.code == "heat_decoys" and int(r.qty) > 0 for r in inv_rows)
+    choices: list[dict[str, Any]] = [
+        {"key": "1", "text": "Принять бой", "outcome": {"pvp_battle": {"enemy": enemy}}},
+        {"key": "2", "text": "Разойтись мирно", "outcome": {"pvp_peace": {"enemy": enemy}}},
+    ]
+    if has_decoys:
+        choices.insert(1, {
+            "key": "3",
+            "text": "Сбросить тепловые ловушки и уйти",
+            "outcome": {"intercept_escape": True},
+        })
     snapshot = {
         "code": "pvp_intercept",
         "name": f"Перехват: {opponent.name}",
@@ -147,12 +160,7 @@ async def offer_intercept(
         "danger_min": 5,
         "danger_max": 5,
         "can_refuse": False,
-        "script": {
-            "choices": [
-                {"key": "1", "text": "Принять бой", "outcome": {"pvp_battle": {"enemy": enemy}}},
-                {"key": "2", "text": "Разойтись мирно", "outcome": {"pvp_peace": {"enemy": enemy}}},
-            ]
-        },
+        "script": {"choices": choices},
     }
     event = ExpeditionEvent(
         expedition_id=expedition.id,

@@ -797,3 +797,27 @@ async def api_war(
         "war": status.get("war"),
         "summary": await war_mod.war_summary_text(session, character),
     }
+
+
+@router.get("/ref")
+async def api_ref_status(
+    session: AsyncSession = Depends(_session),
+    character: Character = Depends(current_character),
+) -> dict[str, Any]:
+    """Рефералка: мой код, ссылка-приглашение, счётчик."""
+    from app import referral as referral_mod
+
+    return await referral_mod.status(session, character)
+
+
+@router.post("/ref/claim")
+async def api_ref_claim(
+    body: dict[str, Any],
+    session: AsyncSession = Depends(_session),
+    character: Character = Depends(current_character),
+) -> dict[str, Any]:
+    """Принять код приглашения (открытие мини-аппа по ссылке с #ref=КОД)."""
+    from app import referral as referral_mod
+
+    result = await referral_mod.claim(session, character, str(body.get("code", "")))
+    return {"inviter": result["inviter"]}

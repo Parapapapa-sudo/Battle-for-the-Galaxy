@@ -41,6 +41,8 @@ class Account(Base, TimestampMixin):
     banned_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # онбординг до создания персонажа: {"step": intro|intro2|join, "faction": code}
     onboarding: Mapped[dict[str, Any]] = mapped_column(MutDict, default=dict)
+    # рефералка (0081): {"invited_by": код, "rewarded": true} — один реферал на аккаунт
+    referral: Mapped[dict[str, Any]] = mapped_column(MutDict, default=dict)
 
 
 class AccountIdentity(Base, TimestampMixin):

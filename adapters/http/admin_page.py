@@ -222,6 +222,15 @@ textarea.mono, input.mono { font-family: ui-monospace, Consolas, monospace; font
     </div>
     <div class="note">Плановые проверки выполняет worker. Результат последней проверки (дата и время МСК + статусы) — в блоке выше.</div>
   </div>
+  <div class="card"><h2>Рекламные сегменты (VK Реклама)</h2>
+    <div class="formrow">
+      <input id="ads-days" type="number" min="1" max="365" value="30" title="Дней неактивности">
+      <button onclick="downloadSegment()">Скачать .txt</button>
+    </div>
+    <div class="note">Файл со ссылками vk.com/id на игроков, которые не заходили
+      указанное число дней (по последней активности, только VK-привязки).
+      Загрузите список как аудиторию в кабинете VK Рекламы для возвратных кампаний.</div>
+  </div>
   <div class="card"><h2>Пульс системы (бета-мониторинг)</h2>
     <div class="formrow">
       <button onclick="loadPulse()">Обновить пульс</button>
@@ -1236,6 +1245,20 @@ function renderHealth(d) {
 }
 async function loadHealth() {
   try { renderHealth(await api("GET", "/admin/health", undefined, true)); } catch (e) {}
+}
+async function downloadSegment() {
+  const days = Number($("ads-days").value || 30);
+  try {
+    const r = await fetch("/admin/ads-segment?days=" + days, { headers: H() });
+    if (!r.ok) { out("Ошибка: " + r.status, false); return; }
+    const blob = await r.blob();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "segment_" + days + "d.txt";
+    a.click();
+    URL.revokeObjectURL(a.href);
+    out("Сегмент скачан: " + (blob.size ? Math.round(blob.size / 22) : 0) + " пользователей (оценка)", true);
+  } catch (e) { out("Ошибка: " + e.message, false); }
 }
 async function loadPulse() {
   const box = $("system-pulse");

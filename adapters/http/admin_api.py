@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator
 from typing import Any, NoReturn
 
 from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi.responses import PlainTextResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import admin, stores
@@ -253,6 +254,41 @@ async def server_load(adm: AdminUser = Depends(current_admin)) -> dict[str, Any]
             return await admin.server_load(session, adm)
         except DomainError as exc:
             _guard(exc)
+
+
+@router.get("/ads-segment")
+async def ads_segment(days: int = 30, adm: AdminUser = Depends(current_admin)) -> PlainTextResponse:
+    """Сегмент для VK Рекламы: ссылки vk.com/id неактивных N дней (VK-привязка)."""
+    from datetime import UTC, datetime, timedelta
+
+    import sqlalchemy as sa
+
+    from app.models_game import AccountIdentity, Character
+
+    if not 1 <= days <= 365:
+        raise HTTPException(status_code=400, detail="days: 1..365")
+    cutoff = datetime.now(UTC) - timedelta(days=days)
+    async with session_factory() as session, transactional(session):
+        rows = (
+            await session.scalars(
+                sa.select(AccountIdentity.platform_user_id)
+                .join(Character, Character.account_id == AccountIdentity.account_id)
+                .where(
+                    AccountIdentity.platform == "vk",
+                    sa.or_(
+                        Character.last_seen_at.is_(None),
+                        Character.last_seen_at < cutoff,
+                    ),
+                )
+                .distinct()
+            )
+        ).all()
+    links = "\n".join(f"https://vk.com/id{uid}" for uid in rows)
+    return PlainTextResponse(
+        links + ("\n" if links else ""),
+        media_type="text/plain; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="segment_{days}d.txt"'},
+    )
 
 
 @router.get("/system-pulse")
