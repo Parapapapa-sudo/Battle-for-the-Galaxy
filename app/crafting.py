@@ -150,6 +150,9 @@ async def refuel(session: AsyncSession, character: Character) -> tuple[int, int]
     cooldown = int(await stores.get_param(session, "workshop.refuel_cooldown_sec", 7200))
     if await market.has_active_subscription(session, character):
         cooldown //= 2  # подписка: заправка вдвое чаще (ТЗ)
+    from app import perks as perks_app
+
+    cooldown = max(300, int(round(cooldown * perks_app.refuel_cooldown_mult(character))))
     now = datetime.now(UTC)
     if not emergency and character.last_refuel_at is not None:
         elapsed = (now - character.last_refuel_at).total_seconds()
@@ -319,6 +322,11 @@ async def start_craft(
         await _stores.add_outbox(
             session, character_id=character.id, text=t_crit(character.lang)
         )
+    from app import perks as perks_app
+
+    duration = max(perks_app.craft_min_sec(), int(
+        round(recipe.duration_sec * perks_app.craft_duration_mult(character))
+    ))
     job = CraftJob(
         character_id=character.id,
         recipe_id=recipe.id,
@@ -326,7 +334,7 @@ async def start_craft(
         crit=crit,
         slot_no=len(jobs) + 1,
         started_at=now,
-        finishes_at=now + timedelta(seconds=recipe.duration_sec),
+        finishes_at=now + timedelta(seconds=duration),
     )
     session.add(job)
     await session.flush()
@@ -358,7 +366,9 @@ async def cancel_craft(session: AsyncSession, character: Character, job_index: i
     )
 
     returned: list[str] = []
-    pct = recipe.cancel_return_pct
+    from app import perks as perks_app
+
+    pct = min(95, recipe.cancel_return_pct + perks_app.cancel_return_add(character))
     for mat in recipe.materials:
         qty = int(mat["qty"]) * pct // 100
         if qty > 0:

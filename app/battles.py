@@ -351,12 +351,14 @@ async def _finish_win(
 
     from app import adaptive, mutators
     from app import luck as luck_app
+    from app import perks as perks_app
 
     await adaptive.on_enemy_killed(session, character)
     _mut = await mutators.active(session)
     loot_mult = (
         await adaptive.loot_multiplier(session, character)
         * await luck_app.loot_factor(session, character)
+        * perks_app.loot_mult_bonus(character)
     )
 
     from app import war as war_app

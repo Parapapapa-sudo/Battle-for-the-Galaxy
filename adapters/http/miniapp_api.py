@@ -821,3 +821,26 @@ async def api_ref_claim(
 
     result = await referral_mod.claim(session, character, str(body.get("code", "")))
     return {"inviter": result["inviter"]}
+
+
+@router.get("/perks")
+async def api_perks(
+    session: AsyncSession = Depends(_session),
+    character: Character = Depends(current_character),
+) -> dict[str, Any]:
+    """Постоянные перки: уровни и цены следующих (экран «Перки»)."""
+    from app import perks as perks_mod
+
+    out = []
+    for code, spec in perks_mod.PERKS.items():
+        lvl = perks_mod.level(character, code)
+        out.append({
+            "code": code,
+            "name": spec["name"],
+            "description": spec["description"],
+            "level": lvl,
+            "max_level": int(spec["max_level"]),
+            "price_eon": None if lvl >= int(spec["max_level"])
+            else await perks_mod.price(session, character, code),
+        })
+    return {"perks": out}

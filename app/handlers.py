@@ -1229,6 +1229,23 @@ async def cmd_build(session: AsyncSession, ctx: CommandContext, args: dict[str, 
     return CommandResult(message=station_app.format_status(await station_app.station_status(session, character)))
 
 
+async def cmd_perks(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
+    """Перки: «перки» — список с ценами, «перк код» — купить уровень за Эоны."""
+    from app import perks as perks_app
+
+    character = await _load(session, ctx)
+    code = str(args.get("rest", "")).strip().lower()
+    if code:
+        result = await perks_app.buy(session, character, code)
+        return CommandResult(
+            message=(
+                f"⚙️ «{result['perk']}» — уровень {result['level']} "
+                f"за {result['cost']} Эонов. Эффект действует навсегда."
+            )
+        )
+    return CommandResult(message=await perks_app.describe_all(session, character))
+
+
 async def cmd_donate(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
     """Сдача ресурсов фракции на стадии подготовки к войне: сдать <код> [N|all]."""
     from app import war as war_app
@@ -1436,6 +1453,10 @@ def parse_command(text: str) -> tuple[str, dict[str, Any]]:
         return cmd, {"rest": rest.strip()}
     if cmd in ("стройка", "build"):
         return cmd, {"rest": rest.strip()}
+    if cmd in ("перки", "perks"):
+        return cmd, {}
+    if cmd in ("перк", "perk"):
+        return cmd, {"rest": rest.strip()}
     if cmd == "bid":
         tokens = rest.split()
         if len(tokens) >= 2:
@@ -1568,4 +1589,9 @@ CHARACTER_COMMANDS: dict[str, Any] = {
     # строительство станции фракции
     "build": cmd_build,
     "стройка": cmd_build,
+    # постоянные перки за Эоны
+    "perks": cmd_perks,
+    "перки": cmd_perks,
+    "perk": cmd_perks,
+    "перк": cmd_perks,
 }

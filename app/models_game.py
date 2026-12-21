@@ -140,6 +140,8 @@ class Character(Base, TimestampMixin):
     )
     # строительство станции (0083): {"started_at": iso, "ends_at": iso, "shift_sec": n}
     construction: Mapped[dict[str, Any]] = mapped_column(MutDict, default=dict)
+    # постоянные перки за Эоны (0084): {"optimizer": 3, "scavenger": 1, ...}
+    perks: Mapped[dict[str, Any]] = mapped_column(MutDict, default=dict)
     # сезоны PvP (0080): номер сезона после последнего сжатия рейтинга
     pvp_season: Mapped[int] = mapped_column(nullable=False, default=0)
     # рейтинг на момент смены сезона — для наград по итогам
