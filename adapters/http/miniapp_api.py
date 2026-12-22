@@ -856,3 +856,34 @@ async def api_perks_buy(
 
     result = await perks_mod.buy(session, character, str(body.get("code", "")))
     return result
+
+
+@router.get("/titles")
+async def api_titles(
+    session: AsyncSession = Depends(_session),
+    character: Character = Depends(current_character),
+) -> dict[str, Any]:
+    """Титулы: список доступных + экипированный (экран «Титулы»)."""
+    from app import titles as titles_mod
+
+    owned = await titles_mod.owned_titles(session, character)
+    return {
+        "active": character.active_title,
+        "display": titles_mod.display_name(character),
+        "owned": [{"code": c, "name": n} for c, n in owned.items()],
+    }
+
+
+@router.post("/titles/equip")
+async def api_titles_equip(
+    body: dict[str, Any],
+    session: AsyncSession = Depends(_session),
+    character: Character = Depends(current_character),
+) -> dict[str, Any]:
+    """Экипировать титул (code=null — снять)."""
+    from app import titles as titles_mod
+
+    raw = body.get("code")
+    code = None if raw in (None, "", "none") else str(raw)
+    message = await titles_mod.equip(session, character, code)
+    return {"display": titles_mod.display_name(character), "message": message}

@@ -32,7 +32,7 @@ async def test_title_buy_grant_equip_and_display(session, seeded):
     purchase = await market.buy_offer(session, character, "title_patron_boss")
     assert purchase.status == "paid"
     owned = await titles.owned_titles(session, character)
-    assert "patron_boss" in owned
+    assert "patron_orbits" in owned
 
     # повторная покупка того же титула — не дублируется
     await market.buy_offer(session, character, "title_patron_boss")
@@ -45,15 +45,15 @@ async def test_title_buy_grant_equip_and_display(session, seeded):
     )
     assert int(count or 0) == 1
 
-    msg = await titles.equip(session, character, "patron_boss")
-    assert "Разрушитель Флагов Звезда" in msg
-    assert titles.display_name(character) == "Разрушитель Флагов Звезда"
+    msg = await titles.equip(session, character, "patron_orbits")
+    assert "Повелитель Орбит Звезда" in msg
+    assert titles.display_name(character) == "Повелитель Орбит Звезда"
     msg = await titles.equip(session, character, None)
     assert "просто Звезда" in msg
     from core.errors import DomainError
 
     with pytest.raises(DomainError):
-        await titles.equip(session, character, "patron_legend")  # не куплен
+        await titles.equip(session, character, "patron_waravatar")  # не куплен
 
 
 @requires_db
@@ -62,8 +62,8 @@ async def test_title_shown_in_pvp_messages(session, seeded):
 
     a = await _character(session, seeded, "Атакер")
     b = await _character(session, seeded, "Дефендер")
-    await titles.grant(session, b, "patron_luck")
-    await titles.equip(session, b, "patron_luck")
+    await titles.grant(session, b, "patron_shadow")
+    await titles.equip(session, b, "patron_shadow")
     battle = await pvpreal.create_battle(session, a, b)
     battle.attacker_hull = 1000
     battle.defender_hull = 1
@@ -74,7 +74,7 @@ async def test_title_shown_in_pvp_messages(session, seeded):
     texts = [m.text for m in (await session.scalars(
         sa.select(Outbox).where(Outbox.character_id == a.id)
     )).all()]
-    assert any("Победа над Дитя Удачи Дефендер" in t for t in texts)
+    assert any("Победа над Тень Галактики Дефендер" in t for t in texts)
 
 
 @requires_db

@@ -912,11 +912,37 @@ function viewHelp() {
 }
 
 // --- Статистика -------------------------------------------------------------------
+async function viewTitleManager() {
+  const t = await api("/api/titles");
+  if (!t.owned.length) {
+    return card("🎖 Титул", `<div class="note">Титулов нет. Эпические титулы — в магазине,
+      за достижения — в игре (война, первые победы).</div>`);
+  }
+  const rows = t.owned.map(o => {
+    const active = o.code === t.active;
+    return `<div class="quest"><div class="qn">${active ? "✅ " : ""}${o.name}
+      <button class="btn ${active ? "ghost" : ""}" style="margin-left:8px"
+        onclick="equipTitle('${o.code}')">${active ? "Снять" : "Надеть"}</button></div></div>`;
+  }).join("");
+  const none = t.active
+    ? `<button class="btn ghost" onclick="equipTitle('none')">Без титула</button>` : "";
+  return card("🎖 Титул (виден в PvP и событиях)",
+    row("Сейчас", esc(t.display)) + rows + none);
+}
+async function equipTitle(code) {
+  try {
+    const r = await api("/api/titles/equip", { method: "POST", body: JSON.stringify({ code: code === "none" ? null : code }) });
+    TOAST = r.message;
+  } catch (e) { TOAST = "Ошибка: " + e.message; }
+  render();
+}
+
 async function viewStats() {
   const s = await api("/api/stats");
   const winrate = s.battles_total ? Math.round(100 * s.battles_won / s.battles_total) + "%" : "—";
   return card("👤 Капитан",
       row("Имя", s.name) + row("Фракция", s.faction) + row("В игре с", s.created_at))
+    + await viewTitleManager()
     + card("📊 Показатели",
       row("Боёв", s.battles_total) + row("Побед", s.battles_won + " (" + winrate + ")") +
       row("Экспедиций", s.expeditions_total) + row("Заданий выполнено", s.quests_completed))

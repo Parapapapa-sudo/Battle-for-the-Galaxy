@@ -11,12 +11,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models_game import Character, CharacterTitle
 from core.errors import DomainError
 
-# патронские титулы (покупные, косметика — без бонусов)
+# патронские титулы (покупные, навсегда, по одному; косметика — без бонусов)
 PATRON_TITLES: dict[str, str] = {
-    "patron_boss": "Разрушитель Флагов",
-    "patron_luck": "Дитя Удачи",
-    "patron_void": "Странник Бездны",
-    "patron_legend": "Живая Легенда",
+    "patron_orbits": "Повелитель Орбит",
+    "patron_shadow": "Тень Галактики",
+    "patron_heir": "Наследник Эонов",
+    "patron_devourer": "Пожиратель Звёзд",
+    "patron_voidlord": "Владыка Пустоты",
+    "patron_waravatar": "Аватар Войны",
 }
 
 # игровые титулы (за войну и т.п.) — тоже можно экипировать

@@ -369,10 +369,12 @@ SHOP_OFFERS: list[dict[str, Any]] = [
     dict(code="pack_front", kind="items", price_eon=35,
          payload={"title": "Снабжение фронта",
                   "items": [{"code": "scrap_metal", "qty": 100}, {"code": "biogel", "qty": 20}]}),
-    dict(code="title_patron_boss", kind="title", price_eon=60, payload={"title_code": "patron_boss"}),
-    dict(code="title_patron_luck", kind="title", price_eon=60, payload={"title_code": "patron_luck"}),
-    dict(code="title_patron_void", kind="title", price_eon=80, payload={"title_code": "patron_void"}),
-    dict(code="title_patron_legend", kind="title", price_eon=120, payload={"title_code": "patron_legend"}),
+    dict(code="title_patron_boss", kind="title", price_eon=60, payload={"title_code": "patron_orbits"}),
+    dict(code="title_patron_luck", kind="title", price_eon=80, payload={"title_code": "patron_shadow"}),
+    dict(code="title_patron_void", kind="title", price_eon=80, payload={"title_code": "patron_heir"}),
+    dict(code="title_patron_legend", kind="title", price_eon=100, payload={"title_code": "patron_devourer"}),
+    dict(code="title_patron_voidlord", kind="title", price_eon=120, payload={"title_code": "patron_voidlord"}),
+    dict(code="title_patron_waravatar", kind="title", price_eon=150, payload={"title_code": "patron_waravatar"}),
 ]
 
 
