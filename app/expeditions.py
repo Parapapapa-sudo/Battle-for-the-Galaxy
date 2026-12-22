@@ -529,6 +529,7 @@ async def arrive_event(
         snapshot=await _snapshot_template(template),
     )
     expedition.queue_pos += 1
+    expedition.fuel_remaining = max(0, int(expedition.fuel_remaining) - 1)  # перелёт к событию
     session.add(event)
     await session.flush()
 
@@ -654,6 +655,7 @@ async def _offer_trader(
     )
     expedition.queue_pos += 1
     expedition.next_event_at = None
+    expedition.fuel_remaining = max(0, int(expedition.fuel_remaining) - 1)  # перелёт к событию
     session.add(event)
     await session.flush()
     await stores.add_outbox(
@@ -830,6 +832,7 @@ async def _offer_faction_quest(
     )
     expedition.queue_pos += 1
     expedition.next_event_at = None
+    expedition.fuel_remaining = max(0, int(expedition.fuel_remaining) - 1)  # перелёт к событию
     session.add(event)
     await session.flush()
     await stores.add_outbox(

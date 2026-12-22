@@ -170,6 +170,7 @@ async def offer_intercept(
     )
     expedition.queue_pos += 1
     expedition.next_event_at = None
+    expedition.fuel_remaining = max(0, int(expedition.fuel_remaining) - 1)  # перелёт к событию
     session.add(event)
     await session.flush()
     await stores.add_outbox(

@@ -66,6 +66,7 @@ async def _emit(
     )
     expedition.queue_pos += 1
     expedition.next_event_at = None
+    expedition.fuel_remaining = max(0, int(expedition.fuel_remaining) - 1)  # перелёт к событию
     session.add(event)
     await session.flush()
     # картинка: свой пак события (events/<код>) или боевой/общий по типу

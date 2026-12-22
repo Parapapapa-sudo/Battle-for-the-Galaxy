@@ -618,6 +618,14 @@ async def test_patrol_evade_chance_and_forced_battle(session, seeded):
     expedition.queue_pos = 0
     await session.flush()
 
+    await session.execute(
+        sa.text(
+            "UPDATE config_params SET value='0' WHERE key IN "
+            "('pvp.chance_pct','neutral.dispute_chance_pct','neutral.help_chance_pct',"
+            "'neutral.relic_chance_pct','expedition.faction_quest_chance_pct',"
+            "'expedition.trader_chance_pct','extra.container_chance_pct','extra.black_market_chance_pct','extra.deep_vein_chance_pct','extra.refugee_chance_pct','extra.ghost_ship_chance_pct','extra.casino_chance_pct','extra.jettison_chance_pct','extra.prism_chance_pct','war.convoy_chance_pct','war.provocation_chance_pct')"
+        )
+    )
     # уход гарантирован при 100%
     await session.execute(
         sa.text("UPDATE config_params SET value='100' WHERE key='combat.retreat_chance_pct'")
@@ -725,7 +733,7 @@ async def test_fuel_cache_appears_on_low_fuel_and_restores(session, seeded):
     await session.execute(
         sa.text(
             "UPDATE config_params SET value='0' WHERE key IN "
-            "('expedition.faction_quest_chance_pct','expedition.trader_chance_pct')"
+            "('expedition.faction_quest_chance_pct','expedition.trader_chance_pct','extra.container_chance_pct','extra.black_market_chance_pct','extra.deep_vein_chance_pct','extra.refugee_chance_pct','extra.ghost_ship_chance_pct','extra.casino_chance_pct','extra.jettison_chance_pct','extra.prism_chance_pct','war.convoy_chance_pct','war.provocation_chance_pct')"
         )
     )
     await session.execute(
@@ -740,7 +748,7 @@ async def test_fuel_cache_appears_on_low_fuel_and_restores(session, seeded):
     event = await _go(session, character, expedition, rng=random.Random(1))
     assert event is not None and event.snapshot["code"] == "fuel_cache"
     await session.refresh(expedition)
-    assert expedition.fuel_remaining == 30  # +10% от максимального запаса (100)
+    assert expedition.fuel_remaining == 29  # −1 перелёт; остальное вернул тайник (+10%)
 
 
 @requires_db
@@ -751,7 +759,7 @@ async def test_fuel_cache_not_offered_on_high_fuel(session, seeded):
     await session.execute(
         sa.text(
             "UPDATE config_params SET value='0' WHERE key IN "
-            "('expedition.faction_quest_chance_pct','expedition.trader_chance_pct')"
+            "('expedition.faction_quest_chance_pct','expedition.trader_chance_pct','extra.container_chance_pct','extra.black_market_chance_pct','extra.deep_vein_chance_pct','extra.refugee_chance_pct','extra.ghost_ship_chance_pct','extra.casino_chance_pct','extra.jettison_chance_pct','extra.prism_chance_pct','war.convoy_chance_pct','war.provocation_chance_pct')"
         )
     )
     await session.execute(
@@ -858,6 +866,14 @@ async def test_battle_start_flow_two_messages_no_status(session, seeded):
     from app.models import Outbox
 
     character = await _character(session, seeded, fuel=100)
+    await session.execute(
+        sa.text(
+            "UPDATE config_params SET value='0' WHERE key IN "
+            "('pvp.chance_pct','neutral.dispute_chance_pct','neutral.help_chance_pct',"
+            "'neutral.relic_chance_pct','expedition.faction_quest_chance_pct',"
+            "'expedition.trader_chance_pct','extra.container_chance_pct','extra.black_market_chance_pct','extra.deep_vein_chance_pct','extra.refugee_chance_pct','extra.ghost_ship_chance_pct','extra.casino_chance_pct','extra.jettison_chance_pct','extra.prism_chance_pct','war.convoy_chance_pct','war.provocation_chance_pct')"
+        )
+    )
     expedition = await expeditions.launch_expedition(session, character)
     expedition.event_queue = ["patrol_cinder"]
     expedition.queue_pos = 0
