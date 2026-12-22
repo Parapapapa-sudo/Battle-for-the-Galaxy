@@ -1062,6 +1062,22 @@ async def cmd_buy(session: AsyncSession, ctx: CommandContext, args: dict[str, An
         )
 
     purchase = await market.buy_offer(session, character, code)
+    if offer.kind == "title":
+        from app import titles as titles_app
+
+        name = titles_app.TITLES.get(str(offer.payload.get("title_code", "")), "титул")
+        return CommandResult(
+            message=(
+                f"🎖 Титул «{name}» куплен за {offer.price_eon} Эонов! "
+                "Экипировать: «титул код» (список — команда «титул»)."
+            ),
+            data={"purchase_id": str(purchase.id)},
+        )
+    if offer.kind == "items":
+        return CommandResult(
+            message=f"📦 Набор «{code}» куплен за {offer.price_eon} Эонов. Содержимое — в инвентаре.",
+            data={"purchase_id": str(purchase.id)},
+        )
     days = market.SUB_DURATION.get(str(offer.payload.get("kind", code)), "?")
     return CommandResult(
         message=t("buy_sub_ok", lang, days=days, price=offer.price_eon),
@@ -1102,9 +1118,15 @@ async def cmd_page(session: AsyncSession, ctx: CommandContext, args: dict[str, A
 
 
 async def cmd_refuel(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
-    """Заправка в Мастерской: полный бак за кванты, кулдаун 2ч (подписка — 1ч)."""
+    """Заправка в Мастерской: полный бак за кванты, кулдаун 2ч (подписка — 1ч).
+    «заправить сейчас» — пропуск очереди за Эоны (refuel_now.price_eon)."""
     character = await _load(session, ctx)
     lang = character.lang
+    if str(args.get("rest", "")).strip().lower() == "now":
+        fuel, capacity = await crafting.instant_refuel(session, character)
+        return CommandResult(
+            message=t("refuel_now_ok", lang, fuel=fuel, cap=capacity),
+        )
     price = int(await stores.get_param(session, "workshop.refuel_price_quant", 500))
     ship, _template = await characters.get_ship(session, character.id)
     wallet = await economy.get_wallet(session, character.id, economy.QUANT)
@@ -1244,6 +1266,18 @@ async def cmd_perks(session: AsyncSession, ctx: CommandContext, args: dict[str, 
             )
         )
     return CommandResult(message=await perks_app.describe_all(session, character))
+
+
+async def cmd_title(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
+    """Титулы: «титул» — список, «титул код» — экипировать, «титул нет» — снять."""
+    from app import titles as titles_app
+
+    character = await _load(session, ctx)
+    code = str(args.get("rest", "")).strip().lower()
+    if code:
+        target = None if code in ("нет", "none", "снять") else code
+        return CommandResult(message=await titles_app.equip(session, character, target))
+    return CommandResult(message=await titles_app.describe(session, character))
 
 
 async def cmd_donate(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
@@ -1457,6 +1491,11 @@ def parse_command(text: str) -> tuple[str, dict[str, Any]]:
         return cmd, {}
     if cmd in ("перк", "perk"):
         return cmd, {"rest": rest.strip()}
+    if cmd in ("титул", "title"):
+        return cmd, {"rest": rest.strip()}
+    if cmd in ("заправить", "refuel"):
+        tokens = rest.split()
+        return cmd, {"rest": tokens[0]} if tokens else {}
     if cmd == "bid":
         tokens = rest.split()
         if len(tokens) >= 2:
@@ -1508,6 +1547,7 @@ CHARACTER_COMMANDS: dict[str, Any] = {
     "page": cmd_page,
     "refuel": cmd_refuel,
     "заправиться": cmd_refuel,
+    "заправить": cmd_refuel,
     "repair": cmd_repair,
     "ремонт": cmd_repair,
     "go": cmd_go,
@@ -1589,6 +1629,9 @@ CHARACTER_COMMANDS: dict[str, Any] = {
     # строительство станции фракции
     "build": cmd_build,
     "стройка": cmd_build,
+    # титулы: «титул» — список, «титул код» — экипировать, «титул нет» — снять
+    "title": cmd_title,
+    "титул": cmd_title,
     # постоянные перки за Эоны
     "perks": cmd_perks,
     "перки": cmd_perks,

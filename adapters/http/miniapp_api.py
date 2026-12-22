@@ -283,9 +283,8 @@ async def shop(character: Character = Depends(current_character)) -> dict[str, A
         for o in offers:
             if o.kind == "pack":
                 continue  # фикс-паки заменены страницей произвольной суммы (ТЗ)
-            section = {"subscription": "subs", "items": "packs", "upgrade": "upgrades"}.get(
-                o.kind, "packs"
-            )
+            section = {"subscription": "subs", "items": "packs", "upgrade": "upgrades",
+                       "title": "titles"}.get(o.kind, "packs")
             # скидка месячной подписки против покупки 7-дневной (ТЗ)
             discount = None
             if o.code == "sub_30" and sub7 is not None and sub7.price_eon:

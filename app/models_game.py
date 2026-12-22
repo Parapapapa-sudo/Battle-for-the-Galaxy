@@ -142,6 +142,8 @@ class Character(Base, TimestampMixin):
     construction: Mapped[dict[str, Any]] = mapped_column(MutDict, default=dict)
     # постоянные перки за Эоны (0084): {"optimizer": 3, "scavenger": 1, ...}
     perks: Mapped[dict[str, Any]] = mapped_column(MutDict, default=dict)
+    # экипированный титул-патрон (0085): виден в PvP и событиях, не в рейтингах
+    active_title: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # сезоны PvP (0080): номер сезона после последнего сжатия рейтинга
     pvp_season: Mapped[int] = mapped_column(nullable=False, default=0)
     # рейтинг на момент смены сезона — для наград по итогам

@@ -273,6 +273,14 @@ async def keyboard_for_character(
         repair_rows = await _repair_rows(session, character, lang)
         if repair_rows:
             ws_rows[0] = ws_rows[0] + repair_rows[0]  # «Заправиться» и «Ремонт» — одна строка
+        # «Пропуск очереди» — показываем, когда заправка недавно была (кулдаун)
+        from datetime import UTC as _UTC
+        from datetime import datetime as _dt
+
+        if character.last_refuel_at is not None and (
+            _dt.now(_UTC) - character.last_refuel_at
+        ).total_seconds() < 3 * 3600:
+            ws_rows.insert(1, [("refuel now", t("kb_refuel_now", lang))])
         ws_rows += transfer_rows
         ws_rows.append([("hall main", t("kb_hall_main", lang))])
         return vk_keyboard(ws_rows, lang)

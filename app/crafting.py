@@ -534,3 +534,29 @@ async def take_item(
         )
         raise DomainError("inventory_full", "В инвентаре нет места.") from None
     await session.flush()
+
+
+async def instant_refuel(session: AsyncSession, character: Character) -> tuple[int, int]:
+    """«Пропуск очереди»: заправка вне кулдауна за Эоны (refuel_now.price_eon)."""
+    from app import economy
+    from app import market as market_app
+    from app import perks as perks_app
+
+    cooldown = int(await stores.get_param(session, "workshop.refuel_cooldown_sec", 7200))
+    if await market_app.has_active_subscription(session, character):
+        cooldown //= 2
+    cooldown = max(300, int(round(cooldown * perks_app.refuel_cooldown_mult(character))))
+    now = datetime.now(UTC)
+    if (
+        character.last_refuel_at is None
+        or (now - character.last_refuel_at).total_seconds() >= cooldown
+    ):
+        raise DomainError("refuel_free", "Заправка и так доступна без очереди — просто заправьтесь.")
+    price = int(await stores.get_param(session, "refuel_now.price_eon", 5))
+    wallet = await economy.get_wallet(session, character.id, economy.EON)
+    if wallet.balance < price:
+        raise DomainError("not_enough_eons", f"Нужно {price} Эонов, есть {wallet.balance}.")
+    await economy.debit(session, character, economy.EON, price, reason="refuel_now")
+    character.last_refuel_at = now - timedelta(seconds=cooldown)
+    await session.flush()
+    return await refuel(session, character)

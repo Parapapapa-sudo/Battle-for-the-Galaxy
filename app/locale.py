@@ -252,8 +252,10 @@ RU: dict[str, str] = {
     "kb_craft_recipe": "Создать «{name}»",
     "kb_craft_app": "🧪 Крафт",
     "kb_refuel": "⛽ Заправиться",
+    "kb_refuel_now": "⏩ Заправить сразу",
     "kb_inspect_ship": "🚀 Осмотреть корабль",
     "refuel_ok": "⛽ Корабль заправлен: топливо {fuel}/{cap} (−{price} Квантов).",
+    "refuel_now_ok": "⏩ Пропуск очереди: бак полон ({fuel}/{cap}). Эоны списаны.",
     "refuel_emergency_ok": (
         "⛽ Аварийная заправка: топливо {fuel}/{cap}. Бак был пуст, а квантов не хватало — "
         "на этот раз бесплатно."
@@ -622,6 +624,7 @@ EN: dict[str, str] = {
     "kb_refuel": "⛽ Refuel",
     "kb_inspect_ship": "🚀 Inspect ship",
     "refuel_ok": "⛽ Ship refueled: fuel {fuel}/{cap} (−{price} Quants).",
+    "refuel_now_ok": "⏩ Queue skipped: tank full ({fuel}/{cap}). Eons charged.",
     "refuel_emergency_ok": (
         "⛽ Emergency refuel: fuel {fuel}/{cap}. The tank was empty and you had too few "
         "Quants — this one is free."

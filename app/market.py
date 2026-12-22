@@ -841,6 +841,11 @@ async def buy_offer(session: AsyncSession, character: Character, offer_code: str
         slots = int(offer.payload.get("inventory_slots", 0))
         if slots > 0:
             character.inventory_size += slots
+    elif offer.kind == "title":
+        # титул-патрон (0085): косметика, экипируется командой «титул»
+        from app import titles as titles_app
+
+        await titles_app.grant(session, character, str(offer.payload.get("title_code", "")))
     await session.flush()
     return purchase
 

@@ -178,7 +178,7 @@ const SECTIONS = [
   ["stats", "📊", "Статистика"],
 ];
 const HELP_TABS = [["help", "Справка"], ["lore", "История"]];
-const SHIP_TABS = [["info", "Общая информация"], ["inv", "Инвентарь"], ["equip", "Оснащение"]];
+const SHIP_TABS = [["info", "Общая информация"], ["inv", "Инвентарь"], ["warehouse", "Склад"], ["equip", "Оснащение"]];
 const ICONS = { resource: "⛏️", consumable: "💊", module: "🔩", repair_kit: "🧰", special: "💎", component: "🧩" };
 const RAR = { common: "обычный", rare: "редкий", epic: "эпический", legendary: "легендарный", unique: "уникальный" };
 const VK_HASH = (location.hash || "").replace(/^#/, "") || new URLSearchParams(LP).get("vk_hash") || "";
@@ -335,7 +335,13 @@ async function viewShipInfo() {
 
 // --- Корабль: инвентарь (слоты) -------------------------------------------------
 async function viewInventory() {
-  const inv = await api("/api/inventory?kind=ship");
+  return await renderInventory("ship", "📦 Инвентарь");
+}
+async function viewWarehouse() {
+  return await renderInventory("warehouse", "🏗 Склад космопорта");
+}
+async function renderInventory(kind, title) {
+  const inv = await api("/api/inventory?kind=" + kind);
   const total = inv.size_limit || inv.items.length;
   let cells = inv.items.map(i =>
     `<div class="slot" onclick="openItem('${i.code}')" title="${i.name}">
@@ -347,7 +353,7 @@ async function viewInventory() {
     ? ` style="background: linear-gradient(rgba(11,16,32,0.35), rgba(11,16,32,0.55)), url('${inv.bg}') center/cover no-repeat"`
     : "";
   return await walletBar()
-    + `<div class="card"${bgStyle}><h2>📦 Инвентарь (${inv.items.length}/${inv.size_limit || "∞"})</h2><div class="grid">${cells}</div></div>`
+    + `<div class="card"${bgStyle}><h2>${title} (${inv.items.length}/${inv.size_limit || "∞"})</h2><div class="grid">${cells}</div></div>`
     + `<div class="note">Нажмите на предмет, чтобы открыть его карточку.</div>`;
 }
 
@@ -645,6 +651,7 @@ async function viewShop() {
        <div class="note">Баланс: ${shop.eon_balance} 💎</div>`)
     + section("packs", "📦 Наборы предметов")
     + section("upgrades", "⬆️ Улучшения")
+    + section("titles", "🎖 Титулы")
     + shipsSection(shop)
     + `<div class="note">Эоны ↔ Кванты также обмениваются на внутреннем аукционе.</div>`;
 }
@@ -925,7 +932,8 @@ async function render() {
       html += `<div class="subtabs">` + SHIP_TABS.map(([id, label]) =>
         `<button class="${SHIP_TAB === id ? "active" : ""}" onclick="goShipTab('${id}')">${label}</button>`).join("") + `</div>`;
       html += SHIP_TAB === "info" ? await viewShipInfo()
-        : SHIP_TAB === "inv" ? await viewInventory() : await viewEquipment();
+        : SHIP_TAB === "inv" ? await viewInventory()
+        : SHIP_TAB === "warehouse" ? await viewWarehouse() : await viewEquipment();
     } else if (SECTION === "craft") html += await viewCraft();
     else if (SECTION === "shop") {
       html += `<div class="subtabs">` + [["offers", "Витрина"], ["perks", "Перки"]].map(([id, label]) =>

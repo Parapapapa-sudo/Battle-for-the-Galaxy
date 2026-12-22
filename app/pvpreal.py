@@ -447,7 +447,11 @@ async def _finish(
         session, timer_type="pvp_rt_turn",
         payload_id_key="battle_id", payload_id=str(battle.id),
     )
-    _append_log(battle, f"🏆 Победитель: {winner.name} (ставка {stake} квантов)")
+    from app import titles as titles_app
+
+    winner_display = titles_app.display_name(winner)
+    loser_display = titles_app.display_name(loser)
+    _append_log(battle, f"🏆 Победитель: {winner_display} (ставка {stake} квантов)")
 
     stake_line = f" Выигрыш: +{stake} квантов." if stake else ""
     # охота за меткой: победа над капитаном из топ-N рейтинга — награда
@@ -477,13 +481,13 @@ async def _finish(
         session,
         character_id=winner.id,
         text=(note + "\n\n" if note else "")
-        + f"🏆 Победа над {loser.name}!{stake_line}{bounty_line} Рейтинг: {winner.pvp_rating}.{relation_line}",
+        + f"🏆 Победа над {loser_display}!{stake_line}{bounty_line} Рейтинг: {winner.pvp_rating}.{relation_line}",
     )
     await stores.add_outbox(
         session,
         character_id=loser.id,
         text=(
-            f"💀 Поражение от {winner.name}.{f' Потеряно {stake} квантов.' if stake else ''} "
+            f"💀 Поражение от {winner_display}.{f' Потеряно {stake} квантов.' if stake else ''} "
             f"Рейтинг: {loser.pvp_rating}.{relation_line}"
         ),
     )
