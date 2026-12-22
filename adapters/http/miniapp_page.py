@@ -928,7 +928,7 @@ async function viewTitleManager() {
   const none = t.active
     ? `<button class="btn ghost" onclick="equipTitle('none')">Без титула</button>` : "";
   return card("🎖 Титул (виден в PvP и событиях)",
-    row("Сейчас", esc(t.display)) + rows + none);
+    row("Сейчас", t.display) + rows + none);
 }
 async function equipTitle(code) {
   try {
