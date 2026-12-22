@@ -711,8 +711,10 @@ async def _casino_roll(
     per_luck = float(await stores.get_param(session, "casino.win_luck_pct", 3))
     cap = float(await stores.get_param(session, "casino.win_cap_pct", 65))
     from app import luck as luck_app
+    from app import perks as perks_app
 
-    chance = min(cap, base + await luck_app.effective_luck(session, character) * per_luck)
+    chance = min(cap, base + await luck_app.effective_luck(session, character) * per_luck
+                 + perks_app.casino_chance_add_pct(character))  # перк «Казино-инстинкт»
     if rng.uniform(0, 100) < chance:
         await economy.credit(session, character, economy.QUANT, stake * 2, reason="casino_win")
         return f"🎰 Барабаны совпали! +{stake * 2} квантов (ставка возвращена в двойном размере)."
@@ -931,7 +933,10 @@ async def _apply_outcome(
         shards = sum(r.qty for r in inv_rows if r.code == "relic_shard")
         if shards <= 0:
             raise DomainError("no_item", "У вас нет частей древней реликвии.")
+        from app import perks as perks_app
+
         price = int(relic_sale["price"])
+        price = max(1, int(round(price * perks_app.relic_price_mult(character))))  # «Археолог»
         await characters.remove_items(session, character, code="relic_shard", qty=shards)
         total = price * shards
         await economy.credit(session, character, economy.QUANT, total, reason="relic_sale")
@@ -951,9 +956,17 @@ async def _apply_outcome(
     if outcome.get("intercept_escape"):
         removed = await characters.remove_items(session, character, code="heat_decoys", qty=1)
         if removed > 0:
+            from app import perks as perks_app
+
+            saved = rng.uniform(0, 100) < perks_app.decoy_save_chance_pct(character)
+            if saved:
+                await characters.grant_items(
+                    session, character, code="heat_decoys", qty=1, allow_loss=True
+                )
             effects.append(
                 "🌡️ Тепловые ловушки сброшены: ваш корабль уходит с курса, "
                 "перехватчик бьёт по ложной цели."
+                + (" Ловушка цела — пиротехник!" if saved else "")
             )
         else:
             effects.append("Ловушек не осталось — побег не удался, противник настроен решительно.")
@@ -1184,8 +1197,16 @@ async def _apply_outcome(
                 )
             ).all()
         }
+    from app import perks as perks_app
+
+    vein_mult = (
+        perks_app.vein_qty_mult(character)
+        if str(event.snapshot.get("code", "")).startswith("vein_")
+        else 1.0
+    )
     for grant in grants:
-        code, qty = str(grant["code"]), int(grant["qty"])
+        code = str(grant["code"])
+        qty = max(1, int(round(int(grant["qty"]) * vein_mult)))  # перк «Геолог»
         given = await characters.grant_items(
             session, character, code=code, qty=qty, allow_loss=True
         )
@@ -1249,8 +1270,13 @@ async def _apply_outcome(
     # репутация из исхода события: {"faction_code": ±N} (ТЗ)
     rep_deltas = outcome.get("reputation") or {}
     if rep_deltas:
+        from app import perks as perks_app
         from app import reputation as reputation_app
 
+        mult = perks_app.rep_positive_mult(character)  # перк «Дипломат»: только плюс
+        rep_deltas = {
+            k: (int(round(v * mult)) if v > 0 else v) for k, v in rep_deltas.items()
+        }
         effects.extend(
             await reputation_app.apply_deltas(session, character, rep_deltas, character.lang)
         )
@@ -1305,10 +1331,12 @@ async def _roll_expedition_drop(
         )
     ).all()
     from app import adaptive
+    from app import perks as perks_app
 
     loot_mult = (
         await adaptive.loot_multiplier(session, character)
         * await luck_app.loot_factor(session, character)
+        * perks_app.event_drop_mult(character)  # перк «Мусорщик»
     )
     lines: list[str] = []
     for template in templates:

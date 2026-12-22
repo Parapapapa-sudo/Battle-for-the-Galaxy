@@ -407,6 +407,9 @@ async def donate(
     if removed <= 0:
         raise DomainError("no_item", f"Нет «{code}» в инвентаре.")
     points = removed * price
+    from app import perks as perks_app
+
+    points = max(1, int(round(points * perks_app.donate_points_mult(character))))  # «Снабженец»
     row = await _participant(session, war, character)
     assert row is not None
     row.donation_points = int(row.donation_points) + points

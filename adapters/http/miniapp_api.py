@@ -844,3 +844,16 @@ async def api_perks(
             else await perks_mod.price(session, character, code),
         })
     return {"perks": out}
+
+
+@router.post("/perks/buy")
+async def api_perks_buy(
+    body: dict[str, Any],
+    session: AsyncSession = Depends(_session),
+    character: Character = Depends(current_character),
+) -> dict[str, Any]:
+    """Купить уровень перка за Эоны."""
+    from app import perks as perks_mod
+
+    result = await perks_mod.buy(session, character, str(body.get("code", "")))
+    return result

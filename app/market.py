@@ -94,6 +94,9 @@ async def create_lot(
             10 if sub else 5,
         )
     )
+    from app import perks as perks_app
+
+    limit += perks_app.auction_extra_lots(seller)  # перк «Партнёр»
     active = int(
         await session.scalar(
             sa.select(sa.func.count()).select_from(AuctionLot).where(
@@ -202,8 +205,13 @@ async def _record_sale(lot: AuctionLot, qty: int, total: int) -> None:
 async def _pay_seller(
     session: AsyncSession, seller_id: uuid.UUID, gross: int, lot_id: str
 ) -> None:
-    commission_pct = int(await stores.get_param(session, "auction.commission_pct", 1))
-    commission = gross * commission_pct // 100
+    commission_pct = float(await stores.get_param(session, "auction.commission_pct", 1))
+    from app import perks as perks_app
+
+    seller_char = await session.get(Character, seller_id)
+    if seller_char is not None:
+        commission_pct *= perks_app.auction_commission_mult(seller_char)  # перк «Брокер»
+    commission = int(gross * commission_pct) // 100
     seller = await session.get(Character, seller_id)
     if seller is not None:
         await economy.credit(
@@ -414,11 +422,15 @@ async def cancel_lot(session: AsyncSession, seller: Character, lot_id: str) -> s
 
 async def _settle_lot(session: AsyncSession, lot: AuctionLot) -> None:
     """Продажа: покупателю предмет (при переполнении — waiting), продавцу цена − комиссия."""
-    commission_pct = int(await stores.get_param(session, "auction.commission_pct", 1))
-    price = int(lot.top_bid or lot.min_price_quant)
-    commission = price * commission_pct // 100
-
+    commission_pct = float(await stores.get_param(session, "auction.commission_pct", 1))
     seller = await session.get(Character, lot.seller_id)
+    from app import perks as perks_app
+
+    if seller is not None:
+        commission_pct *= perks_app.auction_commission_mult(seller)  # перк «Брокер»
+    price = int(lot.top_bid or lot.min_price_quant)
+    commission = int(price * commission_pct) // 100
+
     bidder = await session.get(Character, lot.top_bidder_id) if lot.top_bidder_id else None
     assert seller is not None
     if bidder is None:

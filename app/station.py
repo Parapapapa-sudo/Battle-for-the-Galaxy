@@ -117,6 +117,9 @@ async def _expedition_active(session: AsyncSession, character: Character) -> boo
 async def _credit_hours(
     session: AsyncSession, character: Character, hours: float
 ) -> dict[str, Any]:
+    from app import perks as perks_app
+
+    hours = round(hours * perks_app.station_hours_mult(character), 2)  # перк «Прораб»
     station = await current_station(session, character.faction_id)
     if station.completed_at is None:
         station.hours_done = float(station.hours_done) + hours

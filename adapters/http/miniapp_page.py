@@ -182,7 +182,7 @@ const SHIP_TABS = [["info", "Общая информация"], ["inv", "Инв�
 const ICONS = { resource: "⛏️", consumable: "💊", module: "🔩", repair_kit: "🧰", special: "💎", component: "🧩" };
 const RAR = { common: "обычный", rare: "редкий", epic: "эпический", legendary: "легендарный", unique: "уникальный" };
 const VK_HASH = (location.hash || "").replace(/^#/, "") || new URLSearchParams(LP).get("vk_hash") || "";
-let SECTION = "ship", SHIP_TAB = "info", HELP_TAB = "help", CRAFT_TAB = 0, TOAST = "", ME = null;
+let SECTION = "ship", SHIP_TAB = "info", HELP_TAB = "help", CRAFT_TAB = 0, SHOP_TAB = "offers", TOAST = "", ME = null;
 if (["craft", "shop", "journal", "stats"].includes(VK_HASH)) SECTION = VK_HASH;
 else if (["inv", "equip", "info"].includes(VK_HASH)) { SECTION = "ship"; SHIP_TAB = VK_HASH; }
 
@@ -238,6 +238,7 @@ function go(section) { SECTION = section; SHIP_TAB = "info"; HELP_TAB = "help"; 
 function goShipTab(tab) { SHIP_TAB = tab; TOAST = ""; render(); }
 function goHelpTab(tab) { HELP_TAB = tab; TOAST = ""; render(); }
 function goCraftTab(idx) { CRAFT_TAB = idx; TOAST = ""; render(); }
+function goShopTab(tab) { SHOP_TAB = tab; TOAST = ""; render(); }
 function toast() { return TOAST ? `<div class="toast">${TOAST}</div>` : ""; }
 async function walletBar() {
   const me = await loadMe();
@@ -595,6 +596,29 @@ async function viewCraft() {
   return html;
 }
 
+// --- Перки (постоянные улучшения за Эоны) ----------------------------------------
+async function viewShopPerks() {
+  const d = await api("/api/perks");
+  const rows = d.perks.map(p => {
+    const lvl = `<div class="qp">${p.level}/${p.max_level}</div>`;
+    const btn = p.price_eon === null
+      ? `<button class="btn ghost" disabled style="opacity:.4">МАКС</button>`
+      : `<button class="btn" onclick="buyPerk('${p.code}')">${p.price_eon} 💎</button>`;
+    return `<div class="quest"><div class="qn">${p.name}</div>
+      <div class="qd">${p.description}</div>${lvl}${btn}</div>`;
+  }).join("");
+  return card("⚙️ Постоянные перки",
+    `<div class="note">Действуют навсегда. Цена растёт с каждым уровнем. ` +
+    `Эоны — покупка или обмен квантов на рынке.</div>` + rows);
+}
+async function buyPerk(code) {
+  try {
+    const r = await api("/api/perks/buy", { method: "POST", body: JSON.stringify({ code }) });
+    TOAST = `⚙️ «${r.perk}» — уровень ${r.level} за ${r.cost} Эонов`;
+  } catch (e) { TOAST = "Ошибка: " + e.message; }
+  render();
+}
+
 // --- Магазин --------------------------------------------------------------------
 async function viewShop() {
   const shop = await api("/api/shop");
@@ -903,7 +927,11 @@ async function render() {
       html += SHIP_TAB === "info" ? await viewShipInfo()
         : SHIP_TAB === "inv" ? await viewInventory() : await viewEquipment();
     } else if (SECTION === "craft") html += await viewCraft();
-    else if (SECTION === "shop") html += await viewShop();
+    else if (SECTION === "shop") {
+      html += `<div class="subtabs">` + [["offers", "Витрина"], ["perks", "Перки"]].map(([id, label]) =>
+        `<button class="${SHOP_TAB === id ? "active" : ""}" onclick="goShopTab('${id}')">${label}</button>`).join("") + `</div>`;
+      html += SHOP_TAB === "perks" ? await viewShopPerks() : await viewShop();
+    }
     else if (SECTION === "war") html += await viewWar();
     else if (SECTION === "help") {
       html += `<div class="subtabs">` + HELP_TABS.map(([id, label]) =>

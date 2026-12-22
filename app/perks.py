@@ -33,6 +33,56 @@ PERKS: dict[str, dict[str, Any]] = {
         "description": "Кулдаун заправки −3% за уровень (мультипликативно).",
         "max_level": 10,
     },
+    "broker": {
+        "name": "Брокер",
+        "description": "−0.5% комиссии аукциона за уровень.",
+        "max_level": 10,
+    },
+    "partner": {
+        "name": "Партнёр",
+        "description": "+1 активный лот аукциона за уровень.",
+        "max_level": 5,
+    },
+    "junker": {
+        "name": "Мусорщик",
+        "description": "+1% к бонусному дропу событий за уровень.",
+        "max_level": 10,
+    },
+    "archaeologist": {
+        "name": "Археолог",
+        "description": "+1% к цене скупщика реликвий за уровень.",
+        "max_level": 10,
+    },
+    "pyrotechnician": {
+        "name": "Пиротехник",
+        "description": "+1% шанс не потратить тепловую ловушку за уровень.",
+        "max_level": 10,
+    },
+    "geologist": {
+        "name": "Геолог",
+        "description": "+2% ресурса с жил за уровень.",
+        "max_level": 10,
+    },
+    "gambler": {
+        "name": "Казино-инстинкт",
+        "description": "+1% к шансу выигрыша в «Удаче» за уровень.",
+        "max_level": 10,
+    },
+    "diplomat": {
+        "name": "Дипломат",
+        "description": "+1% к положительной репутации из событий за уровень.",
+        "max_level": 10,
+    },
+    "supplier": {
+        "name": "Снабженец",
+        "description": "+1% очков за сдачу ресурсов на войне за уровень.",
+        "max_level": 10,
+    },
+    "foreman": {
+        "name": "Прораб",
+        "description": "+1% часов за смену на стройке станции за уровень.",
+        "max_level": 5,
+    },
 }
 
 
@@ -76,9 +126,10 @@ async def describe_all(session: AsyncSession, character: Character) -> str:
         else:
             price_txt = f"{await price(session, character, code)} 💎"
         lines.append(
-            f"— {spec['name']} {lvl}/{spec['max_level']} · {spec['description']} · {price_txt}"
+            f"— «{code}» {spec['name']} {lvl}/{spec['max_level']} · "
+            f"{spec['description']} · {price_txt}"
         )
-    lines.append("Купить: «перк код» (коды: optimizer, engineer, scavenger, reservist).")
+    lines.append("Купить: «перк код» (код — в кавычках у каждого перка).")
     lines.append("Эоны покупаются или меняются на кванты на рынке.")
     return "\n".join(lines)
 
@@ -104,3 +155,43 @@ def loot_mult_bonus(character: Character) -> float:
 
 def refuel_cooldown_mult(character: Character) -> float:
     return 0.97 ** level(character, "reservist")
+
+
+def auction_commission_mult(character: Character) -> float:
+    return max(0.0, 1.0 - 0.005 * level(character, "broker"))
+
+
+def auction_extra_lots(character: Character) -> int:
+    return level(character, "partner")
+
+
+def event_drop_mult(character: Character) -> float:
+    return 1.0 + 0.01 * level(character, "junker")
+
+
+def relic_price_mult(character: Character) -> float:
+    return 1.0 + 0.01 * level(character, "archaeologist")
+
+
+def decoy_save_chance_pct(character: Character) -> float:
+    return 1.0 * level(character, "pyrotechnician")
+
+
+def vein_qty_mult(character: Character) -> float:
+    return 1.0 + 0.02 * level(character, "geologist")
+
+
+def casino_chance_add_pct(character: Character) -> float:
+    return 1.0 * level(character, "gambler")
+
+
+def rep_positive_mult(character: Character) -> float:
+    return 1.0 + 0.01 * level(character, "diplomat")
+
+
+def donate_points_mult(character: Character) -> float:
+    return 1.0 + 0.01 * level(character, "supplier")
+
+
+def station_hours_mult(character: Character) -> float:
+    return 1.0 + 0.01 * level(character, "foreman")

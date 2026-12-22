@@ -118,3 +118,40 @@ async def test_reservist_shortens_refuel_cooldown(session, seeded):
 
     with pytest.raises(DomainError):
         await crafting.refuel(session, character)
+
+
+@requires_db
+async def test_all_perks_buyable_and_effects_helpers(session, seeded):
+    """Все 14 перков покупаются; эффекты-мультипликаторы растут с уровнем."""
+    character = await _character(session, seeded)
+    await economy.credit(session, character, economy.EON, 100000, reason="test")
+
+    expected = {
+        "optimizer": 40, "engineer": 10, "scavenger": 15, "reservist": 10,
+        "broker": 10, "partner": 5, "junker": 10, "archaeologist": 10,
+        "pyrotechnician": 10, "geologist": 10, "gambler": 10,
+        "diplomat": 10, "supplier": 10, "foreman": 5,
+    }
+    assert set(perks.PERKS) == set(expected)
+    for code in expected:
+        result = await perks.buy(session, character, code)
+        assert result["level"] == 1
+        assert perks.level(character, code) == 1
+
+    character.perks = {
+        "broker": 10, "partner": 5, "junker": 10, "archaeologist": 10,
+        "pyrotechnician": 10, "geologist": 10, "gambler": 10,
+        "diplomat": 10, "supplier": 10, "foreman": 5,
+    }
+    assert perks.auction_commission_mult(character) == 0.95
+    assert perks.auction_extra_lots(character) == 5
+    assert perks.event_drop_mult(character) == 1.10
+    assert perks.relic_price_mult(character) == 1.10
+    assert perks.decoy_save_chance_pct(character) == 10.0
+    assert perks.vein_qty_mult(character) == 1.20  # Геолог ×2 за уровень
+    assert perks.casino_chance_add_pct(character) == 10.0
+    assert perks.rep_positive_mult(character) == 1.10
+    assert perks.donate_points_mult(character) == 1.10
+    assert perks.station_hours_mult(character) == 1.05
+    text = await perks.describe_all(session, character)
+    assert "«geologist»" in text and "Геолог" in text
