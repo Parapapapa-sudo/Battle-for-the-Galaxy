@@ -82,18 +82,22 @@ async def list_recipes(session: AsyncSession, character: Character) -> list[dict
     # рецепты модулей: имя и категория — из шаблонов модулей (ТЗ: крафт модулей,
     # разделение на активные/пассивные)
     from app.models_game import ModuleTemplate
+    from app.modules import module_effect_text
 
     module_codes = {r.result_module_code for r in recipes if r.result_module_code}
+    module_effects: dict[str, str] = {}
     if module_codes:
-        for code, name, kind in (
+        for code, name, kind, params in (
             await session.execute(
-                sa.select(ModuleTemplate.code, ModuleTemplate.name, ModuleTemplate.kind).where(
+                sa.select(ModuleTemplate.code, ModuleTemplate.name, ModuleTemplate.kind,
+                          ModuleTemplate.params).where(
                     ModuleTemplate.code.in_(module_codes)
                 )
             )
         ).all():
             names[code] = name
             categories[code] = "module_active" if kind == "ability" else "module_passive"
+            module_effects[code] = module_effect_text({"kind": kind, "params": params or {}})
     result = []
     for recipe in recipes:
         materials = []
@@ -116,6 +120,7 @@ async def list_recipes(session: AsyncSession, character: Character) -> list[dict
                     "name": names.get(recipe.result_item_code, recipe.result_item_code),
                     "category": categories.get(recipe.result_item_code, "special"),
                     "qty": recipe.result_qty,
+                    "effect": module_effects.get(recipe.result_module_code or ""),
                 },
                 "materials": materials,
                 "duration_sec": recipe.duration_sec,

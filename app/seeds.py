@@ -39,7 +39,7 @@ ITEMS: list[dict[str, Any]] = [
         description="Рассыпчатый металл на переплавку. Основа крафта.",
         category="resource",
         rarity="common",
-        stack_limit=50,
+        stack_limit=100,
         losable_on_defeat=True,
     ),
     dict(

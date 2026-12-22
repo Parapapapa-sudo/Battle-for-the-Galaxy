@@ -11,7 +11,7 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import stores
+from app import characters, stores
 from app.models_game import (
     Character,
     Expedition,
@@ -462,6 +462,99 @@ async def offer_convoy(
                  }},
                 {"key": "2", "text": "Отказаться",
                  "outcome": {"message": "Конвой уходит без эскорта. Командир кивком прощается."}},
+            ]
+        },
+    }
+    return await _emit(session, character, expedition, snapshot)
+
+
+# --- 8. Сброс груза (спасение от перегруза) ------------------------------------------
+
+
+async def offer_jettison(
+    session: AsyncSession,
+    character: Character,
+    expedition: Expedition,
+    rng: random.Random,
+) -> ExpeditionEvent | None:
+    """Перегруз: часть груза придётся сбросить. Выбирайте, чем жертвуете."""
+    _, rows = await characters.list_inventory(session, character.id)
+    candidates = [r for r in rows if r.code != "module_core" and int(r.qty) > 0]
+    if not candidates:
+        return None
+    victim = rng.choice(candidates)
+    qty = min(int(victim.qty), rng.randint(3, 8))
+    snapshot = {
+        "code": "jettison_cargo",
+        "name": "Перегруз корпуса",
+        "description": (
+            "Тревога конструкции: перегруз по корпусу! Сбросьте часть груза в вакуум, "
+            f"иначе рискуете поломкой. Сканер предлагает избавиться от "
+            f"{qty}× «{victim.name}»."
+        ),
+        "kind": "interactive",
+        "danger_min": 2,
+        "danger_max": 4,
+        "can_refuse": False,
+        "script": {
+            "choices": [
+                {"key": "1", "text": f"Сбросить {qty}× «{victim.name}»",
+                 "outcome": {
+                     "message": "Груз уходит в чёрную пустоту. Корпус вздыхает с облегчением.",
+                     "jettison": {"code": victim.code, "qty": qty},
+                 }},
+                {"key": "2", "text": "Рискнуть и лететь дальше",
+                 "variants": [
+                     {"chance": 0.5,
+                      "message": "Перегруз выдержал — в этот раз повезло.",
+                      "polarity": "neutral"},
+                     {"chance": 0.5,
+                      "message": "Швы не выдержали: поломка конструкции!",
+                      "malfunction": 1, "polarity": "negative"},
+                 ]},
+            ]
+        },
+    }
+    return await _emit(session, character, expedition, snapshot)
+
+
+# --- 9. Радужная туманность (удача или кванты) ----------------------------------------
+
+
+async def offer_prism_nebula(
+    session: AsyncSession,
+    character: Character,
+    expedition: Expedition,
+    rng: random.Random,
+) -> ExpeditionEvent | None:
+    snapshot = {
+        "code": "prism_nebula",
+        "name": "Призматическая туманность",
+        "description": (
+            "Редчайшая туманность преломляет свет в спектре удачи. Капитаны спорят: "
+            "пролетать её для везения или собирать ионизированную пыль для продажи?"
+        ),
+        "kind": "interactive",
+        "danger_min": 1,
+        "danger_max": 3,
+        "can_refuse": False,
+        "script": {
+            "choices": [
+                {"key": "1", "text": "Пролететь сквозь туманность",
+                 "variants": [
+                     {"chance": 0.6,
+                      "message": "Туманность омывает корабль — вы чувствуете, как фортуна улыбается.",
+                      "luck_aura": {"delta": 2, "duration_sec": 7200}},
+                     {"chance": 0.4,
+                      "message": "Разряд статики бьёт по системам — удача отвернулась.",
+                      "luck_curse": {"delta": -2, "duration_sec": 3600}, "polarity": "negative"},
+                 ]},
+                {"key": "2", "text": "Собрать ионизированную пыль",
+                 "outcome": {
+                     "message": "Фильтры забиты светящейся пылью — торговцы дадут за неё кванты.",
+                     "quant": rng.randint(120, 220),
+                     "grants": [{"code": "ion_gas", "qty": rng.randint(3, 6)}],
+                 }},
             ]
         },
     }

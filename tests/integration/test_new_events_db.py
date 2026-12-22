@@ -53,7 +53,8 @@ async def _forced_event(
             "'expedition.fuel_cache_critical_pct','extra.container_chance_pct',"
             "'extra.black_market_chance_pct','extra.deep_vein_chance_pct',"
             "'extra.refugee_chance_pct','extra.ghost_ship_chance_pct',"
-            "'extra.casino_chance_pct','war.convoy_chance_pct',"
+            "'extra.casino_chance_pct','extra.jettison_chance_pct','extra.prism_chance_pct',"
+            "'war.convoy_chance_pct',"
             "'war.provocation_chance_pct')"
         )
     )

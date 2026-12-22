@@ -178,7 +178,7 @@ const SECTIONS = [
   ["stats", "📊", "Статистика"],
 ];
 const HELP_TABS = [["help", "Справка"], ["lore", "История"]];
-const SHIP_TABS = [["info", "Общая информация"], ["inv", "Инвентарь"], ["warehouse", "Склад"], ["equip", "Оснащение"]];
+const SHIP_TABS = [["info", "Общая информация"], ["inv", "Инвентарь"], ["warehouse", "Склад"], ["waiting", "Ожидание"], ["equip", "Оснащение"]];
 const ICONS = { resource: "⛏️", consumable: "💊", module: "🔩", repair_kit: "🧰", special: "💎", component: "🧩" };
 const RAR = { common: "обычный", rare: "редкий", epic: "эпический", legendary: "легендарный", unique: "уникальный" };
 const VK_HASH = (location.hash || "").replace(/^#/, "") || new URLSearchParams(LP).get("vk_hash") || "";
@@ -339,6 +339,11 @@ async function viewInventory() {
 }
 async function viewWarehouse() {
   return await renderInventory("warehouse", "🏗 Склад космопорта");
+}
+async function viewWaiting() {
+  return (await renderInventory("waiting", "📥 Ожидает получения"))
+    + `<div class="note">Предметы переместятся в инвентарь автоматически,
+       как только там появится место (или продайте лишнее).</div>`;
 }
 async function renderInventory(kind, title) {
   const inv = await api("/api/inventory?kind=" + kind);
@@ -585,6 +590,7 @@ async function viewCraft() {
       <div class="ci">${r.result.icon ? `<img src="${r.result.icon}">` : "🧪"}</div>
       <div class="cn">«${r.name}»</div>
       <div class="cd">${r.result.qty}× ${r.result.name} · ${timeLabel}</div>
+      ${r.result.effect ? `<div class="cd" style="color:#9fb4ff">⚡ ${r.result.effect}</div>` : ""}
       <div>${mats}</div>
       ${buttons}
     </div>`;
@@ -898,7 +904,8 @@ const HELP_HTML = `
 <p><b>Удача 🍀</b> — растёт за позитивные исходы, падает от проклятий. Влияет на
 исходы событий и шансы крафта. Удача ниже нуля — чаще поломки и меньше лута.</p>
 <p><b>Репутация ⭐</b> — отношение фракций к вам: открывает корабли, товары торговцев
-и задания. Нейтральным фракциям помогайте в событиях.</p>
+и задания. Своя фракция: сдача ресурсов на войне, победы в PvP. Нейтральным
+фракциям помогайте в событиях.</p>
 <p><b>PvP ⚔️</b> — арена в Штабе, личные вызовы, перехваты в экспедициях. Рейтинг
 сезонный: каждые 4 недели — новая гонка и награды. Топ-10 носит метку 🎯.</p>
 <p><b>Война фракций</b> — цикл «напряжение → подготовка → война»: сдавайте ресурсы,
@@ -960,7 +967,8 @@ async function render() {
         `<button class="${SHIP_TAB === id ? "active" : ""}" onclick="goShipTab('${id}')">${label}</button>`).join("") + `</div>`;
       html += SHIP_TAB === "info" ? await viewShipInfo()
         : SHIP_TAB === "inv" ? await viewInventory()
-        : SHIP_TAB === "warehouse" ? await viewWarehouse() : await viewEquipment();
+        : SHIP_TAB === "warehouse" ? await viewWarehouse()
+        : SHIP_TAB === "waiting" ? await viewWaiting() : await viewEquipment();
     } else if (SECTION === "craft") html += await viewCraft();
     else if (SECTION === "shop") {
       html += `<div class="subtabs">` + [["offers", "Витрина"], ["perks", "Перки"]].map(([id, label]) =>

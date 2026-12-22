@@ -144,7 +144,7 @@ async def test_port_halls_navigation(session, seeded):
     assert kb is not None
     rows = [[b["action"]["label"] for b in row] for row in kb["buttons"]]
     assert rows[0] == ["📜 Задания"]
-    assert rows[1] == ["💼 Подработать"]
+    assert rows[1] == ["💼 Подработать", "⚔ Война"]
     # первое задание уже активно и отслеживается — «Принять» показывать нечего
     assert not any("Принять" in label for row in rows for label in row)
     # но цепочка может сама предложить следующее задание: кнопка видна сразу,
@@ -367,6 +367,18 @@ async def test_battle_event_has_no_duplicate_escape_button(session, seeded):
     """Боевое событие: одна кнопка «Проскочить» (выбор), без дубля-отказа (ТЗ)."""
 
     character = await _character(session, seeded)
+    await session.execute(
+        sa.text(
+            "UPDATE config_params SET value='0' WHERE key IN "
+            "('pvp.chance_pct','neutral.dispute_chance_pct','neutral.help_chance_pct',"
+            "'neutral.relic_chance_pct','expedition.faction_quest_chance_pct',"
+            "'expedition.trader_chance_pct','extra.container_chance_pct',"
+            "'extra.black_market_chance_pct','extra.deep_vein_chance_pct',"
+            "'extra.refugee_chance_pct','extra.ghost_ship_chance_pct',"
+            "'extra.casino_chance_pct','extra.jettison_chance_pct','extra.prism_chance_pct',"
+            "'war.convoy_chance_pct','war.provocation_chance_pct')"
+        )
+    )
     expedition = await expeditions.launch_expedition(session, character)
     expedition.event_queue = ["pirate_ambush"]
     expedition.queue_pos = 0

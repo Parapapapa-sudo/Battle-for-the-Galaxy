@@ -708,6 +708,8 @@ async def cmd_recipes(session: AsyncSession, ctx: CommandContext, args: dict[str
         )
         if mats:
             block += "\n" + t("recipe_materials", lang, list=mats)
+        if r["result"].get("effect"):
+            block += "\n⚡ " + str(r["result"]["effect"])
         return block + "\n" + status
 
     # разделы (ТЗ): расходуемое/ремонт/усиления; модули; компоненты
@@ -1268,6 +1270,18 @@ async def cmd_perks(session: AsyncSession, ctx: CommandContext, args: dict[str, 
     return CommandResult(message=await perks_app.describe_all(session, character))
 
 
+async def cmd_patrol(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
+    """Пограничный патруль (стадия напряжения войны, раз в ~20 часов)."""
+    import random as _random
+
+    from app import war as war_app
+
+    character = await _load(session, ctx)
+    return CommandResult(
+        message=await war_app.patrol(session, character, _random.Random())
+    )
+
+
 async def cmd_title(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
     """Титулы: «титул» — список, «титул код» — экипировать, «титул нет» — снять."""
     from app import titles as titles_app
@@ -1632,6 +1646,9 @@ CHARACTER_COMMANDS: dict[str, Any] = {
     # титулы: «титул» — список, «титул код» — экипировать, «титул нет» — снять
     "title": cmd_title,
     "титул": cmd_title,
+    # пограничный патруль (стадия напряжения войны)
+    "patrol": cmd_patrol,
+    "патруль": cmd_patrol,
     # постоянные перки за Эоны
     "perks": cmd_perks,
     "перки": cmd_perks,

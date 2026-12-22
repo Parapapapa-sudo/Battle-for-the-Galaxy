@@ -39,6 +39,7 @@ LABEL_KEY = {
     "pvpfight": "kb_pvpfight",
     "arena": "kb_arena",
     "boss": "kb_boss",
+    "war": "kb_war",
     "chaccept": "kb_chaccept",
     "chdecline": "kb_chdecline",
     "return": "kb_return",
@@ -273,6 +274,12 @@ async def keyboard_for_character(
         repair_rows = await _repair_rows(session, character, lang)
         if repair_rows:
             ws_rows[0] = ws_rows[0] + repair_rows[0]  # «Заправиться» и «Ремонт» — одна строка
+        # «Ожидает получения» — явная кнопка, когда там что-то лежит
+        from app.characters import list_inventory
+
+        _, waiting_rows = await list_inventory(session, character.id, kind="waiting")
+        if waiting_rows:
+            ws_rows.insert(1, [("inv waiting", t("kb_waiting", lang))])
         # «Пропуск очереди» — показываем, когда заправка недавно была (кулдаун)
         from datetime import UTC as _UTC
         from datetime import datetime as _dt
@@ -297,6 +304,11 @@ async def keyboard_for_character(
             [("boss attack", t("kb_boss_attack", lang)), build_btn],
             ["arena", ("top", t("kb_rating", lang))],
         ]
+        # патруль границы — дело на стадии напряжения войны (раз в ~20 часов)
+        from app import war as war_app
+
+        if await war_app.patrol_available(session, character):
+            ops_rows.insert(1, [("patrol", t("kb_patrol", lang))])
         ops_rows += transfer_rows
         ops_rows.append([("hall main", t("kb_hall_main", lang))])
         return vk_keyboard(ops_rows, lang)
@@ -313,7 +325,7 @@ async def keyboard_for_character(
         else:
             hq_rows = [
                 ["quests"],
-                [("sidejob", t("kb_sidejob", lang))],
+                [("sidejob", t("kb_sidejob", lang)), ("war", t("kb_war", lang))],
             ]
         # доступное задание цепочки — кнопка «Принять» прямо в Штабе
         if (character.tutorial_state or {}).get("quest_accept_next"):

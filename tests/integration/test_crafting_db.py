@@ -316,7 +316,7 @@ async def test_craft_result_goes_to_waiting_when_full(session, seeded, bus):
     await characters.grant_items(session, character, code="cobalt_ore", qty=3)
     await characters.grant_items(session, character, code="energy_crystal", qty=2)
     # добиваем инвентарь ломом до всех 30 слотов
-    await characters.grant_items(session, character, code="scrap_metal", qty=1380, allow_loss=True)
+    await characters.grant_items(session, character, code="scrap_metal", qty=3000, allow_loss=True)
     _, check = await characters.list_inventory(session, character.id)
     assert len(check) == 30  # инвентарь полон
     job = await crafting.start_craft(session, character, "craft_microchips")  # нового предмета нет
@@ -336,7 +336,7 @@ async def test_craft_result_goes_to_waiting_when_full(session, seeded, bus):
 async def test_waiting_auto_flushes_when_space_freed(session, seeded):
     """При освобождении места предметы из waiting автоматически возвращаются (ТЗ)."""
     character = await _character(session, seeded)
-    await characters.grant_items(session, character, code="scrap_metal", qty=1380, allow_loss=True)
+    await characters.grant_items(session, character, code="scrap_metal", qty=3000, allow_loss=True)
     await characters.grant_items(session, character, code="nano_patch", qty=3, kind="waiting", allow_loss=True)
     _, ship_items = await characters.list_inventory(session, character.id)
     occupied = len(ship_items)
@@ -422,7 +422,7 @@ async def test_warehouse_store_take_and_blocks(session, seeded):
 async def test_store_frees_slots_and_flushes_waiting(session, seeded):
     """Перенос на склад освобождает слоты → waiting автоматически возвращается (ТЗ)."""
     character = await _character(session, seeded)
-    await characters.grant_items(session, character, code="scrap_metal", qty=1380, allow_loss=True)
+    await characters.grant_items(session, character, code="scrap_metal", qty=3000, allow_loss=True)
     await characters.grant_items(session, character, code="nano_patch", qty=3, kind="waiting", allow_loss=True)
     _, waiting_before = await characters.list_inventory(session, character.id, kind="waiting")
     assert sum(r.qty for r in waiting_before if r.code == "nano_patch") == 3
@@ -507,11 +507,11 @@ async def test_craft_module_recipe_grants_module(session, seeded):
 async def test_recipes_sum_stacks_for_materials(session, seeded):
     """Остаток материалов = сумма всех стаков, а не последний стак (ТЗ)."""
     character = await _character(session, seeded, scrap=0)
-    # лимит стака металлолома 50 → 30+30 лягут в два стака
+    # лимит стака металлолома 100 (0087) → 30+30 сольются в один стак
     await characters.grant_items(session, character, code="scrap_metal", qty=30, allow_loss=True)
     await characters.grant_items(session, character, code="scrap_metal", qty=30, allow_loss=True)
     _, rows = await characters.list_inventory(session, character.id)
-    assert len([r for r in rows if r.code == "scrap_metal"]) == 2  # два стака
+    assert len([r for r in rows if r.code == "scrap_metal"]) == 1  # один стак
 
     recipes = await crafting.list_recipes(session, character)
     nano = next(r for r in recipes if r["code"] == "craft_nano_patch")

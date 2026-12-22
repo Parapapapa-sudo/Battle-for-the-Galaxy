@@ -497,6 +497,8 @@ async def arrive_event(
         ("extra.refugee_chance_pct", events_extra.offer_refugee),
         ("extra.ghost_ship_chance_pct", events_extra.offer_ghost_ship),
         ("extra.casino_chance_pct", events_extra.offer_casino),
+        ("extra.jettison_chance_pct", events_extra.offer_jettison),
+        ("extra.prism_chance_pct", events_extra.offer_prism_nebula),
     )
     for param, offer in extra_offers:
         chance = float(await stores.get_param(session, param, 0))
@@ -1001,6 +1003,26 @@ async def _apply_outcome(
             f"🌫️ Метка бездны: удача {int(luck_curse.get('delta', -5))} "
             f"на {int(luck_curse.get('duration_sec', 3600)) // 60} мин."
         )
+    luck_aura = outcome.get("luck_aura")
+    if isinstance(luck_aura, dict):
+        await luck_app.apply_luck_delta(
+            session,
+            character,
+            int(luck_aura.get("delta", 2)),
+            int(luck_aura.get("duration_sec", 7200)),
+        )
+        effects.append(
+            f"🌈 Аура туманности: удача +{int(luck_aura.get('delta', 2))} "
+            f"на {int(luck_aura.get('duration_sec', 7200)) // 60} мин."
+        )
+    jettison = outcome.get("jettison")
+    if isinstance(jettison, dict):
+        removed = await characters.remove_items(
+            session, character, code=str(jettison.get("code", "")), qty=int(jettison.get("qty", 1))
+        )
+        if removed:
+            name = await characters.item_name(session, str(jettison.get("code", "")))
+            effects.append(f"🗑 Сброшено: {removed}× {name}.")
     wait_spec = outcome.get("wait")
     if isinstance(wait_spec, dict):
         # «Ожидание» (ТЗ): событие остаётся открытым до таймера; прерывание без награды

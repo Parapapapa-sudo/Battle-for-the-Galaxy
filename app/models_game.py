@@ -144,6 +144,10 @@ class Character(Base, TimestampMixin):
     perks: Mapped[dict[str, Any]] = mapped_column(MutDict, default=dict)
     # экипированный титул-патрон (0085): виден в PvP и событиях, не в рейтингах
     active_title: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # патруль границы на стадии напряжения (0088): кулдаун между выходами
+    last_patrol_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     # сезоны PvP (0080): номер сезона после последнего сжатия рейтинга
     pvp_season: Mapped[int] = mapped_column(nullable=False, default=0)
     # рейтинг на момент смены сезона — для наград по итогам

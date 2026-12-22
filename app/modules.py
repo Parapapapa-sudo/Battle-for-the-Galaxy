@@ -374,3 +374,39 @@ async def ability_for_cmd(
         if ability.get("combat_cmd") == combat_cmd:
             return ability
     return None
+
+
+# подписи бонусов навыков для игрока (рецепты/магазин — характеристики до владения)
+_SKILL_LABELS = {
+    "attack_bonus": "Мощь",
+    "luck_bonus": "Удача",
+    "crit_chance_bonus": "Шанс крита",
+    "crit_damage_bonus": "Урон крита",
+    "accuracy_bonus": "Точность",
+    "evasion_bonus": "Уклонение",
+    "hull_bonus": "Прочность",
+}
+
+
+def module_effect_text(template: dict[str, Any]) -> str:
+    """Человекочитаемый эффект модуля: «Мощь +2 (+1/ур)». Для витрин и рецептов."""
+    params = template.get("params") or {}
+    ability = params.get("ability")
+    if ability:
+        if ability.get("heal_pct"):
+            return f"Лечит {ability['heal_pct']}% прочности (кд {ability.get('cooldown', '?')} х.)"
+        return (
+            f"Урон ×{ability.get('damage_mult', 1)} «{ability.get('name', 'способность')}» "
+            f"(кд {ability.get('cooldown', '?')} х.)"
+        )
+    parts = []
+    for key, label in _SKILL_LABELS.items():
+        spec = params.get(key)
+        if not spec:
+            continue
+        base, per = int(spec.get("base", 0)), int(spec.get("per_level", 0))
+        text = f"{label} +{base}"
+        if per:
+            text += f" (+{per}/ур)"
+        parts.append(text)
+    return "; ".join(parts) if parts else "Пассивный эффект (без параметров)"

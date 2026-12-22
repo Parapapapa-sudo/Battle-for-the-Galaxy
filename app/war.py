@@ -421,6 +421,16 @@ async def donate(
     from app.quests import track
 
     await track(session, character, "war_donate")
+    # репутация с фракцией: сдача ресурсов — основной источник (корабли гейтуются по ней)
+    from app import reputation as reputation_app
+
+    rep_gain = points // 50
+    if rep_gain > 0:
+        faction = await session.get(Faction, character.faction_id)
+        if faction is not None:
+            await reputation_app.apply_deltas(
+                session, character, {faction.code: rep_gain}, character.lang
+            )
     await session.flush()
     return {
         "points": points,
@@ -682,3 +692,91 @@ async def _war_public(
         "winner_id": str(war.winner_id) if war.winner_id else None,
         "phase_ends_at": str(war.phase_ends_at),
     }
+
+
+# --- патруль границы (стадия напряжения) ------------------------------------------
+
+
+async def patrol_available(session: AsyncSession, character: Character) -> bool:
+    """Патруль доступен: стадия напряжения, игрок в паре войны, кулдаун истёк."""
+    if character.last_patrol_at is None:
+        cooldown_ok = True
+    else:
+        cooldown = int(await stores.get_param(session, "war.patrol_cooldown_sec", 72000))
+        from datetime import UTC as _UTC
+
+        elapsed = (datetime.now(_UTC) - character.last_patrol_at).total_seconds()
+        cooldown_ok = elapsed >= cooldown
+    if not cooldown_ok:
+        return False
+    war = await active_war(session)
+    return (
+        war is not None
+        and war.stage == STAGE_TENSION
+        and side_of(war, character.faction_id) is not None
+    )
+
+
+async def patrol(session: AsyncSession, character: Character, rng: random.Random) -> str:
+    """Пограничный патруль: ежедневное дело на стадии напряжения.
+
+    Исходы: спокойный рейс (кванты) / встреча с противником (бой) / провокация
+    (отношения пары −50). Возвращает текст результата; бой начинается отдельно.
+    """
+    if not await patrol_available(session, character):
+        war = await active_war(session)
+        if war is None or war.stage != STAGE_TENSION:
+            raise DomainError("no_patrol", "Патруль доступен на стадии напряжения между фракциями.")
+        raise DomainError("patrol_cooldown", "Следующий патруль — завтра. Граница под наблюдением.")
+    war = await active_war(session)
+    assert war is not None
+    side = side_of(war, character.faction_id)
+    assert side is not None
+    enemy_faction_id = war.faction_b_id if side == _SIDE_A else war.faction_a_id
+    character.last_patrol_at = datetime.now(UTC)
+
+    roll = rng.uniform(0, 100)
+    if roll < 50:
+        q = [int(v) for v in (await stores.get_param(session, "war.patrol_quant", [80, 150]))]
+        quants = rng.randint(min(q), max(q))
+        await economy.credit(session, character, economy.QUANT, quants, reason="war_patrol")
+        return (
+            f"🛡 Патруль прошёл спокойно: граница чиста, доклады засекречены. "
+            f"+{quants} квантов за смену."
+        )
+    if roll < 80:
+        # бой с кораблём противника по циклу
+        from app.models_game import EnemyTemplate
+
+        template = await session.scalar(
+            sa.select(EnemyTemplate)
+            .where(
+                EnemyTemplate.faction_id == enemy_faction_id,
+                EnemyTemplate.status == "published",
+            )
+            .order_by(sa.func.random())
+            .limit(1)
+        )
+        if template is None:
+            quants = 100
+            await economy.credit(session, character, economy.QUANT, quants, reason="war_patrol")
+            return f"🛡 Патруль без происшествий. +{quants} квантов."
+        from app import battles
+
+        await battles.start_battle(session, character, enemy_code=template.code)
+        return (
+            f"⚔ Патруль перехватил корабль противника: «{template.name}» идёт на абордаж! "
+            "Бой начался — защищайте сектор."
+        )
+    # провокация удалась
+    delta = int(await stores.get_param(session, "war.provocation_relation", -100)) // 2
+    from app import reputation as reputation_app
+
+    await reputation_app.adjust_relation(
+        session, war.faction_a_id, war.faction_b_id, delta
+    )
+    await session.flush()
+    return (
+        "💥 Патрульная стычка вышла из-под контроля: пострадали обе стороны. "
+        f"Напряжение между фракциями выросло ({delta})."
+    )
