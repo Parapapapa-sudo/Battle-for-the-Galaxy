@@ -24,8 +24,8 @@ async def test_grant_stacks_merge(session, seeded):
     character = await _character(session, seeded)
     given = await characters.grant_items(session, character, code="scrap_metal", qty=10)
     assert given == 10
-    given = await characters.grant_items(session, character, code="scrap_metal", qty=60)
-    assert given == 60
+    given = await characters.grant_items(session, character, code="scrap_metal", qty=140)
+    assert given == 140  # стак 100: 20 + 120 в два стека
 
     inventory = await characters.get_inventory(session, character.id, "ship")
     rows = (
@@ -38,8 +38,8 @@ async def test_grant_stacks_merge(session, seeded):
             )
         )
     ).all()
-    # 80 лома (10 старт + 10 + 60), лимит стека 50 → стеки 50 + 30
-    assert sorted(r.qty for r in rows) == [30, 50]
+    # 160 лома (10 старт + 10 + 140), лимит стека 100 → стеки 100 + 60
+    assert sorted(r.qty for r in rows) == [60, 100]
 
 
 @requires_db
@@ -88,15 +88,15 @@ async def test_inventory_full_raises_unless_allow_loss(session, seeded):
     free = character.inventory_size - occupied  # 30 - 2 стартовых стека = 28
 
     given = await characters.grant_items(
-        session, character, code="scrap_metal", qty=(free + 2) * 50, allow_loss=True
+        session, character, code="scrap_metal", qty=(free + 2) * 100, allow_loss=True
     )
-    # ёмкость: дочерновка текущего стека лома (40) + free новых ячеек по 50
-    assert given == 40 + free * 50
+    # ёмкость: дочерновка текущего стека лома (90) + free новых ячеек по 100 (стак 100)
+    assert given == 90 + free * 100
 
     character2 = await _character(session, seeded)
     with pytest.raises(DomainError) as exc_info:
         await characters.grant_items(
-            session, character2, code="scrap_metal", qty=(free + 1) * 50 + 10,
+            session, character2, code="scrap_metal", qty=(free + 1) * 100 + 10,
             allow_loss=False,
         )
     assert exc_info.value.code == "inventory_full"
