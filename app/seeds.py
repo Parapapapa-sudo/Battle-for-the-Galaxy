@@ -1066,6 +1066,24 @@ _START_SHIP_STATS = {"max_hull": 100, "fuel_capacity": 100, "attack": 5, "defens
 
 # Покупные корабли фракций (ТЗ): 2 на фракцию, гейт по репутации
 PURCHASABLE_SHIPS: list[dict[str, Any]] = [
+    # --- промежуточный тир (0089): веха между стартом и 5000 ---
+    dict(code="azimuth_lieutenant", faction="azimuth", name="Лейтенант Лиги",
+         description="Особенность: усиленный бак (140) и +5 уклонения — рабочая лошадка торговых маршрутов.",
+         stats={"max_hull": 130, "fuel_capacity": 140, "attack": 7, "defense": 6, "evasion": 5},
+         module_slots=4, price_quant=1800, min_reputation=1000),
+    dict(code="helion_legionnaire", faction="helion", name="Легионер",
+         description="Особенность: броня 160 прочности и мощь 8 — наследие имперской доктрины.",
+         stats={"max_hull": 160, "fuel_capacity": 110, "attack": 8, "defense": 8},
+         module_slots=4, price_quant=1800, min_reputation=1000),
+    dict(code="cinder_razor", faction="cinder", name="Бритва Предела",
+         description="Особенность: +15 уклонения и мощь 9 — собран из чужих обломков, режет быстро.",
+         stats={"max_hull": 120, "fuel_capacity": 120, "attack": 9, "defense": 5, "evasion": 15},
+         module_slots=4, price_quant=1800, min_reputation=1000),
+    dict(code="lumen_acolyte", faction="lumen", name="Аколит Синода",
+         description="Особенность: +10 точности и крит 25% — исследовательский корпус с боевым сердцем.",
+         stats={"max_hull": 125, "fuel_capacity": 130, "attack": 7, "defense": 6,
+                "accuracy": 10, "crit_chance": 25},
+         module_slots=4, price_quant=1800, min_reputation=1000),
     dict(code="azimuth_courier", faction="azimuth", name="Курьер Лиги",
          description="Особенность: увеличенный бак (160) и манёвренность (+10 уклонения) — "
                      "торговые маршруты Лиги требуют дальности.",

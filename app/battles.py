@@ -588,6 +588,10 @@ async def _finish_loss(
         ship = await expeditions.get_ship(session, character.id)
         ship.malfunctions += 1
         outcome_message += "\n\n" + t("effect_malfunction", lang)
+    # маршрутизатор: после поражения клавиатура и подсказка ведут в Мастерскую
+    outcome_message += "\n\n" + t("defeat_repair_hint", lang)
+    character.hall = "workshop"
+    character.hall_page = 0
     battle.state["outcome_message"] = outcome_message
     summary = t("sum_defeat", lang)
     await _write_turn(

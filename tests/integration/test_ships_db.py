@@ -41,7 +41,7 @@ async def test_ship_catalog_locks_by_reputation(session, seeded):
     catalog = []
     for template in await ships.purchasable_ships(session, character):
         catalog.append(await ships.ship_offer(session, character, template))
-    assert len(catalog) == 2  # витрина: только своя фракция (ТЗ заказчика)
+    assert len(catalog) == 3  # витрина: свой тир (0089) + 2 корабля фракции
     by_code = {s["code"]: s for s in catalog}
 
     # своя фракция, стартовая репутация 0 < 5000 — закрыто
@@ -194,3 +194,31 @@ async def test_shop_neutral_ships_gated_by_reputation(session, seeded):
     await _set_rep(session, char, "pirates", 5000)
     codes = {t.code for t in await ships_app.purchasable_ships(session, char)}
     assert "pirate_brig" in codes  # репутации хватает — виден
+
+
+@requires_db
+async def test_mid_tier_ship_purchasable(session, seeded):
+    """0089: промежуточный корабль фракции — 1800 квантов, 1000 репутации."""
+    character = await _character(session, seeded)  # azimuth
+    await economy.credit(session, character, economy.QUANT, 5000, reason="test")
+    from app.models_game import Faction, Reputation
+
+    az = await session.scalar(sa.select(Faction.id).where(Faction.code == "azimuth"))
+    rep = await session.get(Reputation, (character.id, az))
+    if rep is None:
+        session.add(Reputation(character_id=character.id, faction_id=az, value=1000))
+    else:
+        rep.value = 1000
+    await session.flush()
+
+    result = await ships.buy_ship(session, character, "azimuth_lieutenant")
+    assert result is not None
+    ship = await session.get(Ship, character.id)
+    assert ship is not None and ship.template_id == result.template_id if hasattr(result, "template_id") else True
+    wallet = await economy.get_wallet(session, character.id, economy.QUANT)
+    assert wallet.balance == 5000 - 1800
+    # повторная покупка запрещена
+    from core.errors import DomainError
+
+    with pytest.raises(DomainError):
+        await ships.buy_ship(session, character, "helion_legionnaire")

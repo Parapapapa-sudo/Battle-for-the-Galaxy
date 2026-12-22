@@ -385,6 +385,7 @@ RU: dict[str, str] = {
     "victory_title": "🏆 Вы победили!",
     "victory_reward": "Награды:\n{list}",
     "victory_space": "Осталось места в инвентаре: {free}/{size}",
+    "defeat_repair_hint": "🛠 Корабль повреждён: починка — в Мастерской космопорта (кнопка «Ремонт»). Поломки снижают максимальную прочность.",
     "defeat_title": "💥 Корабль выведен из строя. Дождитесь окончания ремонта (~{delay}с), после чего вы автоматически отправитесь в космопорт.",
 }
 
@@ -749,6 +750,7 @@ EN: dict[str, str] = {
     "victory_title": "🏆 Victory!",
     "victory_reward": "Rewards:\n{list}",
     "victory_space": "Inventory space left: {free}/{size}",
+    "defeat_repair_hint": "🛠 Ship damaged: repair in the Workshop ('Repair' button). Malfunctions lower max hull.",
     "defeat_title": "💥 Ship disabled. Wait for repairs (~{delay}s), then you'll automatically head to the spaceport.",
 }
 
