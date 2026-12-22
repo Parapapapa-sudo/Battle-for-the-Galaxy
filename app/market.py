@@ -774,6 +774,12 @@ async def offer_title(session: AsyncSession, offer: ShopOffer, lang: str = "ru")
         return t(
             "shop_upgrade_inv", lang, slots=int(offer.payload.get("inventory_slots", 0))
         )
+    if offer.kind == "title":
+        from app import titles as titles_app
+
+        return titles_app.TITLES.get(
+            str(offer.payload.get("title_code", "")), offer.code
+        )
     days = SUB_DURATION.get(str(offer.payload.get("kind", offer.code)), "?")
     return t("shop_sub_name", lang, days=days)
 
