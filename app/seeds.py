@@ -53,6 +53,15 @@ ITEMS: list[dict[str, Any]] = [
         drop_weight=1,
     ),
     dict(
+        code="black_box",
+        name="Чёрный ящик",
+        description="Запечатанный контейнер неизвестного содержимого. Вскрывается бесплатно "
+        "в пятницу; нераспакованный можно продать на аукционе.",
+        category="special",
+        rarity="rare",
+        stack_limit=3,
+    ),
+    dict(
         code="heat_decoys",
         name="Тепловые ловушки",
         description="Сбрасываемые ловушки-имитаторы: дают кораблю шанс сорвать перехват "

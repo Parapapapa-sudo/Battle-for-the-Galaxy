@@ -56,18 +56,22 @@ async def test_mystery_box_open_loot_and_early_price(session, seeded):
     await characters_app.grant_items(session, character, code="black_box", qty=1, allow_loss=True)
     await economy.credit(session, character, economy.EON, 50, reason="test")
 
-    mystery_box._weekday = lambda: 3  # четверг: досрочное вскрытие за Эоны
-    text = await mystery_box.open_box(session, character, random.Random(1))
-    assert "🎁" in text
-    eon = await economy.get_wallet(session, character.id, economy.EON)
-    assert eon.balance == 40  # 10 Эонов за досрочное
+    real_weekday = mystery_box._weekday
+    try:
+        mystery_box._weekday = lambda: 3  # четверг: досрочное вскрытие за Эоны
+        text = await mystery_box.open_box(session, character, random.Random(1))
+        assert "🎁" in text
+        eon = await economy.get_wallet(session, character.id, economy.EON)
+        assert eon.balance == 40  # 10 Эонов за досрочное
 
-    # в пятницу бесплатно
-    await characters_app.grant_items(session, character, code="black_box", qty=1, allow_loss=True)
-    mystery_box._weekday = lambda: 4
-    text = await mystery_box.open_box(session, character, random.Random(2))
-    assert "🎁" in text
-    assert (await economy.get_wallet(session, character.id, economy.EON)).balance == 40
+        # в пятницу бесплатно
+        await characters_app.grant_items(session, character, code="black_box", qty=1, allow_loss=True)
+        mystery_box._weekday = lambda: 4
+        text = await mystery_box.open_box(session, character, random.Random(2))
+        assert "🎁" in text
+        assert (await economy.get_wallet(session, character.id, economy.EON)).balance == 40
+    finally:
+        mystery_box._weekday = real_weekday
 
 
 @requires_db
