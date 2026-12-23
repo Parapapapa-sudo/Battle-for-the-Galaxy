@@ -1198,7 +1198,8 @@ async def cmd_boss(session: AsyncSession, ctx: CommandContext, args: dict[str, A
             message=(
                 f"👹 Босс встречает вас залпом всех батарей!\n"
                 f"Лимит: {result['rounds']} раундов — вливайте урон "
-                "(стимы и способности работают). Штрафов за поражение нет."
+                "(стимы и способности работают). Штрафов за поражение нет. "
+                "Потрачено: 1⚡ энергии."
             )
         )
     status = await faction_boss.boss_status(session, character)

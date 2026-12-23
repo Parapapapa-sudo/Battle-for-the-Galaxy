@@ -1,10 +1,13 @@
-"""Еженедельный босс фракции (0082): РЕАЛЬНЫЙ бой с лимитом раундов.
+"""Еженедельный босс фракции (0082, переделка 0091): вклад через движок событий.
 
 - HP босса считается от суммарного боевого потенциала активных игроков
   фракции: цель — убийство за неделю при нормальной активности
+- Атаки тратят энергию (boss.energy_max запас, boss.energy_recharge_sec
+  восстановление одной единицы): чем чаще заходишь — тем больше атак и урона
 - Бой: обычный пошаговый (крафт, стимы и способности решают), лимит раундов
-  (boss.max_rounds); вклад = нанесённый урон; штрафов нет
-- Кулдаун между попытками (boss.cooldown_sec) — last_attempt_at в hits.
+  (boss.max_rounds); вклад = нанесённый урон, штрафов нет
+- Личный урон и вехи — в event_contributions (движок вклада 0091);
+  при убийстве босса все участники получают общую награду фракции
 """
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -12,7 +15,7 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import characters, economy, stores
+from app import contributions, economy, stores
 from app.models_game import (
     Character,
     EnemyTemplate,
@@ -22,6 +25,11 @@ from app.models_game import (
 )
 from app.mutators import current_week
 from core.errors import DomainError
+
+
+def event_key_of(week: str, faction_code: str) -> str:
+    """Ключ события вклада босса: "boss:<неделя>:<фракция>"."""
+    return f"boss:{week}:{faction_code}"
 
 
 async def _faction_potential(session: AsyncSession, faction_id: Any) -> tuple[int, int]:
@@ -73,25 +81,20 @@ async def _ensure_boss_template(
     return template
 
 
-async def _previous_week_rewards(session: AsyncSession, faction_id: Any) -> None:
+async def _previous_week_rewards(session: AsyncSession, faction: Faction) -> None:
     """При создании босса новой недели — награды топ-3 прошлой недели той же фракции."""
     prev = (datetime.now(UTC) - timedelta(days=7)).isocalendar()
     prev_week = f"{prev[0]}-W{prev[1]:02d}"
     old = await session.scalar(
         sa.select(FactionBoss).where(
-            FactionBoss.faction_id == faction_id, FactionBoss.week == prev_week
+            FactionBoss.faction_id == faction.id, FactionBoss.week == prev_week
         )
     )
     if old is None:
         return
-    top = (
-        await session.execute(
-            sa.select(FactionBossHit.character_id, FactionBossHit.damage)
-            .where(FactionBossHit.boss_id == old.id)
-            .order_by(FactionBossHit.damage.desc())
-            .limit(3)
-        )
-    ).all()
+    top = await contributions.top_players(
+        session, event_key_of(prev_week, faction.code), limit=3
+    )
     eons = [int(v) for v in (await stores.get_param(session, "boss.top_eons", [20, 10, 5]))]
     medals = ["🥇", "🥈", "🥉"]
     for place, (cid, damage) in enumerate(top):
@@ -116,8 +119,8 @@ async def _previous_week_rewards(session: AsyncSession, faction_id: Any) -> None
 async def current_boss(session: AsyncSession, faction_id: Any) -> FactionBoss:
     """Босс фракции текущей недели (создаётся лениво).
 
-    HP = суммарный потенциал фракции × раунды × hp_factor/10 — при нормальной
-    активности фракция убивает босса к концу недели.
+    HP = суммарный потенциал фракции × раунды × hp_factor/10 × атак в неделю / 7 —
+    при нормальной активности фракция убивает босса к концу недели.
     """
     week = current_week()
     boss = await session.scalar(
@@ -130,9 +133,10 @@ async def current_boss(session: AsyncSession, faction_id: Any) -> FactionBoss:
     sum_potential, players = await _faction_potential(session, faction_id)
     rounds = int(await stores.get_param(session, "boss.max_rounds", 10))
     factor = float(await stores.get_param(session, "boss.hp_factor", 10))
+    attacks_per_week = float(await stores.get_param(session, "boss.attacks_per_week", 35))
     hp_total = max(
         int(await stores.get_param(session, "boss.hp_min", 100000)),
-        int(sum_potential * rounds * factor / 10),
+        int(sum_potential * rounds * factor / 10 * attacks_per_week / 7),
     )
     boss = FactionBoss(
         faction_id=faction_id, week=week, hp_total=hp_total, hp_left=hp_total
@@ -143,21 +147,43 @@ async def current_boss(session: AsyncSession, faction_id: Any) -> FactionBoss:
     if faction is not None:
         avg = int(sum_potential / max(1, players))
         await _ensure_boss_template(session, faction, hp_total, avg)
-        await _previous_week_rewards(session, faction_id)
+        await _previous_week_rewards(session, faction)
     return boss
 
 
 async def my_hit(session: AsyncSession, boss_id: Any, character_id: Any) -> FactionBossHit:
     row = await session.get(FactionBossHit, (boss_id, character_id))
     if row is None:
-        row = FactionBossHit(boss_id=boss_id, character_id=character_id)
+        max_energy = int(await stores.get_param(session, "boss.energy_max", 5))
+        row = FactionBossHit(boss_id=boss_id, character_id=character_id, energy=max_energy)
         session.add(row)
         await session.flush()
     return row
 
 
+async def _energy_params(session: AsyncSession) -> tuple[int, int]:
+    max_energy = int(await stores.get_param(session, "boss.energy_max", 5))
+    recharge = int(await stores.get_param(session, "boss.energy_recharge_sec", 10800))
+    return max_energy, recharge
+
+
+async def energy_state(
+    session: AsyncSession, row: FactionBossHit
+) -> tuple[int, int]:
+    """(энергия, секунд до следующей единицы) с учётом восстановления."""
+    max_energy, recharge = await _energy_params(session)
+    energy = min(max_energy, int(row.energy))
+    if row.energy_at is None:
+        return energy, 0
+    elapsed = (datetime.now(UTC) - row.energy_at).total_seconds()
+    gained = max(0, int(elapsed // recharge)) if energy < max_energy else 0
+    energy = min(max_energy, energy + gained)
+    next_in = 0 if energy >= max_energy else int(recharge - (elapsed % recharge))
+    return energy, next_in
+
+
 async def attack(session: AsyncSession, character: Character) -> dict[str, Any]:
-    """Начать бой с боссом: реальный пошаговый бой, лимит раундов, кулдаун."""
+    """Начать бой с боссом: реальный пошаговый бой, лимит раундов, 1 энергия."""
     if character.faction_id is None:
         raise DomainError("no_faction", "Нужна фракция для битвы с боссом.")
     boss = await current_boss(session, character.faction_id)
@@ -166,14 +192,16 @@ async def attack(session: AsyncSession, character: Character) -> dict[str, Any]:
             "boss_dead", "Босс этой недели уже повержен — новый появится в понедельник."
         )
     row = await my_hit(session, boss.id, character.id)
-    cooldown = int(await stores.get_param(session, "boss.cooldown_sec", 86400))
-    if row.last_attempt_at is not None:
-        elapsed = (datetime.now(UTC) - row.last_attempt_at).total_seconds()
-        if elapsed < cooldown:
-            left = int(cooldown - elapsed)
-            hours, rem = divmod(left, 3600)
-            wait = f"{hours} ч {rem // 60} мин" if hours else f"{rem // 60} мин"
-            raise DomainError("boss_cooldown", f"Следующая попытка через {wait}.")
+    max_energy, _ = await _energy_params(session)
+    energy, next_in = await energy_state(session, row)
+    if energy < 1:
+        hours, rem = divmod(next_in, 3600)
+        wait = f"{hours} ч {rem // 60} мин" if hours else f"{rem // 60} мин"
+        raise DomainError("boss_no_energy", f"Энергия на исходе — следующая атака через {wait}.")
+    row.energy = energy - 1
+    if row.energy_at is None or energy >= max_energy:
+        # запас был полным (или часы не заведены) — отсчёт восстановления с момента траты
+        row.energy_at = datetime.now(UTC)
 
     faction = await session.get(Faction, character.faction_id)
     assert faction is not None
@@ -202,16 +230,25 @@ async def attack(session: AsyncSession, character: Character) -> dict[str, Any]:
 async def record_damage(
     session: AsyncSession, character: Character, damage: int, *, killed: bool
 ) -> dict[str, Any]:
-    """Зачесть урон по боссу фракции игрока: глобальный HP + майлстоуны."""
+    """Зачесть урон по боссу фракции игрока: глобальный HP + вклад + вехи."""
     if character.faction_id is None or damage <= 0:
         return {"hp_left": 0, "hp_total": 0, "reward_lines": []}
     boss = await current_boss(session, character.faction_id)
     boss.hp_left = max(0, int(boss.hp_left) - int(damage))
-    row = await my_hit(session, boss.id, character.id)
     from app.quests import track
 
     await track(session, character, "boss_fight")  # цель разведки недели
-    row.damage = int(row.damage) + int(damage)
+
+    faction = await session.get(Faction, character.faction_id)
+    key = event_key_of(boss.week, faction.code if faction else "?")
+    milestones = [int(v) for v in (await stores.get_param(session, "boss.milestones", [10000, 50000, 150000]))]
+    rewards = [int(v) for v in (await stores.get_param(session, "boss.milestone_rewards", [300, 600, 1200]))]
+    items_cfg = (await stores.get_param(session, "boss.milestone_items", [])) or []
+    result = await contributions.contribute(
+        session, key, character, int(damage),
+        milestones=milestones, milestone_rewards=rewards, milestone_items=items_cfg,
+        reason="boss",
+    )
 
     reward_lines: list[str] = []
     # гарантированная награда за попытку: даже без майлстоунов бой окупается
@@ -220,29 +257,19 @@ async def record_damage(
         await economy.credit(
             session, character, economy.QUANT, attempt_reward, reason="boss_attempt"
         )
-        reward_lines.append(f"— 🪙 +{attempt_reward} квантов за попытку")
-    milestones = [int(v) for v in (await stores.get_param(session, "boss.milestones", [10000, 50000, 150000]))]
-    rewards = [int(v) for v in (await stores.get_param(session, "boss.milestone_rewards", [300, 600, 1200]))]
-    claimed = list(row.claimed or [])
-    items_cfg = (await stores.get_param(session, "boss.milestone_items", [])) or []
-    for idx, threshold in enumerate(milestones):
-        if int(row.damage) >= threshold and idx not in claimed and idx < len(rewards):
-            claimed.append(idx)
-            await economy.credit(
-                session, character, economy.QUANT, rewards[idx], reason="boss_milestone"
-            )
-            reward_lines.append(f"🏆 Личный урон {threshold:,}+: +{rewards[idx]} квантов!")
-            # реагенты из конфига (boss.milestone_items) — параллельный список
-            if idx < len(items_cfg):
-                for spec in items_cfg[idx]:
-                    given = await characters.grant_items(
-                        session, character, code=str(spec["code"]),
-                        qty=int(spec.get("qty", 1)), allow_loss=True,
-                    )
-                    if given:
-                        name = await characters.item_name(session, str(spec["code"]))
-                        reward_lines.append(f"— 📦 {given}× {name}")
-    row.claimed = claimed
+        reward_lines.append(f"— 🪙 +{attempt_reward} квантов за атаку")
+    reward_lines.extend(result["reward_lines"])
+
+    if int(boss.hp_left) <= 0 and not killed:
+        killed = True
+    if killed:
+        # общая награда фракции: всем, кто вносил урон
+        kill_reward = int(await stores.get_param(session, "boss.kill_reward_quant", 500))
+        await contributions.reward_all_contributors(
+            session, key, kill_reward,
+            message="💀 Фракция повергла босса недели! Ваш вклад в победу засчитан.",
+            reason="boss_kill",
+        )
     await session.flush()
     return {
         "hp_left": int(boss.hp_left),
@@ -256,22 +283,33 @@ async def boss_status(session: AsyncSession, character: Character) -> dict[str, 
     boss = await current_boss(session, character.faction_id)
     row = await my_hit(session, boss.id, character.id)
     faction = await session.get(Faction, boss.faction_id)
-    cooldown = int(await stores.get_param(session, "boss.cooldown_sec", 86400))
     rounds = int(await stores.get_param(session, "boss.max_rounds", 10))
-    cd_left = 0
-    if row.last_attempt_at is not None:
-        cd_left = max(0, int(cooldown - (datetime.now(UTC) - row.last_attempt_at).total_seconds()))
+    max_energy, _ = await _energy_params(session)
+    energy, next_in = await energy_state(session, row)
+    key = event_key_of(boss.week, faction.code if faction else "?")
+    contribution = await contributions.player_row(session, key, character.id)
+    milestones = [int(v) for v in (await stores.get_param(session, "boss.milestones", [10000, 50000, 150000]))]
+    my_damage = int(contribution.points)
+    next_milestone = next((m for m in milestones if my_damage < m), None)
     return {
         "faction": faction.name if faction else "?",
         "week": boss.week,
         "hp_left": int(boss.hp_left),
         "hp_total": int(boss.hp_total),
-        "my_damage": int(row.damage),
+        "my_damage": my_damage,
         "my_hits": int(row.hits),
         "dead": int(boss.hp_left) <= 0,
-        "cooldown_left": cd_left,
         "rounds": rounds,
+        "energy": energy,
+        "energy_max": max_energy,
+        "next_energy_in": next_in,
+        "next_milestone": next_milestone,
     }
+
+
+def _fmt_duration(seconds: int) -> str:
+    hours, rem = divmod(int(seconds), 3600)
+    return f"{hours} ч {rem // 60} мин" if hours else f"{rem // 60} мин"
 
 
 def format_status(data: dict[str, Any], _limit: int = 0) -> str:
@@ -284,16 +322,22 @@ def format_status(data: dict[str, Any], _limit: int = 0) -> str:
     if not data["dead"]:
         lines.append(f"{bar} {pct:.0f}%")
         lines.append(
-            f"Ваш урон за неделю: {data['my_damage']:,} ({data['my_hits']} боёв)"
+            f"Ваш урон за неделю: {data['my_damage']:,} ({data['my_hits']} атак)"
         )
-        hours, rem = divmod(int(data["cooldown_left"]), 3600)
-        cd = f"{hours} ч {rem // 60} мин" if hours else f"{rem // 60} мин"
+        if data.get("next_milestone"):
+            left = int(data["next_milestone"]) - int(data["my_damage"])
+            lines.append(f"До следующей вехи ({int(data['next_milestone']):,}): {left:,} урона")
+        lines.append(
+            f"⚡ Энергия: {data['energy']}/{data['energy_max']}"
+            + (f" (следующая через {_fmt_duration(data['next_energy_in'])})"
+               if data["next_energy_in"] else "")
+        )
         lines.append(
             f"Правила: реальный бой, лимит {data['rounds']} раундов — "
             "вливайте максимум урона. Штрафов нет."
         )
         lines.append(
-            f"Кнопка «Удар по боссу» начинает бой. Кулдаун: {cd}."
-            if data["cooldown_left"] else "Кулдаун истёк — босс ждёт!"
+            "Кнопка «Удар по боссу» — 1 энергия за атаку."
+            if data["energy"] else "Энергия на исходе — загляните позже."
         )
     return "\n".join(lines)

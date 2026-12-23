@@ -42,8 +42,8 @@ async def test_mutators_deterministic_per_week(session, seeded):
 
 
 @requires_db
-async def test_boss_real_battle_rounds_damage_and_cooldown(session, seeded):
-    """Босс: реальный бой с лимитом раундов; вклад = урон; кулдаун между попытками."""
+async def test_boss_real_battle_energy_and_contributions(session, seeded):
+    """Босс: реальный бой с лимитом раундов; вклад — в движке событий; атаки по энергии."""
     from app import battles
 
     character = await _character(session, seeded)
@@ -54,7 +54,10 @@ async def test_boss_real_battle_rounds_damage_and_cooldown(session, seeded):
         sa.text("UPDATE config_params SET value='[300, 600, 1200]'::jsonb WHERE key='boss.milestone_rewards'")
     )
     await session.execute(
-        sa.text("UPDATE config_params SET value='3600'::jsonb WHERE key='boss.cooldown_sec'")
+        sa.text("UPDATE config_params SET value='2'::jsonb WHERE key='boss.energy_max'")
+    )
+    await session.execute(
+        sa.text("UPDATE config_params SET value='86400'::jsonb WHERE key='boss.energy_recharge_sec'")
     )
     await session.execute(
         sa.text("UPDATE config_params SET value='100'::jsonb WHERE key='boss.damage_divisor'")
@@ -62,32 +65,104 @@ async def test_boss_real_battle_rounds_damage_and_cooldown(session, seeded):
     boss = await faction_boss.current_boss(session, character.faction_id)
     assert boss.hp_left == boss.hp_total and boss.hp_total >= 100000
 
+    async def _finish_fight() -> int:
+        fight = await battles.get_active_battle(session, character.id)
+        assert fight is not None and fight.enemy_snapshot.get("boss") is True
+        while fight.status == "active":
+            await battles.player_attack(session, character, rng=random.Random(1))
+        assert fight.status in ("won", "timeout", "lost")
+        return int(fight.enemy_snapshot["max_hull"]) - int(fight.state["enemy_hull"])
+
     result = await faction_boss.attack(session, character)
     assert result["rounds"] == 10
-    fight = await battles.get_active_battle(session, character.id)
-    assert fight is not None and fight.enemy_snapshot.get("boss") is True
-
-    # доводим бой до конца (лимит раундов)
-    while fight.status == "active":
-        await battles.player_attack(session, character, rng=random.Random(1))
-    assert fight.status in ("won", "timeout", "lost")
-    damage = int(fight.enemy_snapshot["max_hull"]) - int(fight.state["enemy_hull"])
+    damage = await _finish_fight()
     assert damage > 0
 
     status = await faction_boss.boss_status(session, character)
     assert status["my_damage"] == damage and status["my_hits"] == 1
     assert status["hp_left"] == status["hp_total"] - damage
+    assert status["energy"] == 1 and status["energy_max"] == 2
     wallet = await economy.get_wallet(session, character.id, economy.QUANT)
-    assert wallet.balance >= 300  # первый майлстоун (порог 1 урона)
+    assert wallet.balance >= 900  # вехи 1 и 2 урона: 300 + 600
     text = faction_boss.format_status(status)
-    assert "Босс фракции" in text and "раундов" in text
+    assert "Босс фракции" in text and "Энергия" in text
 
-    # кулдаун: повторная попытка сразу — отказ
+    # вторая атака сразу — ок (энергия была 2)
+    await faction_boss.attack(session, character)
+    damage2 = await _finish_fight()
+    status = await faction_boss.boss_status(session, character)
+    assert status["my_hits"] == 2 and status["energy"] == 0
+    assert status["my_damage"] == damage + damage2
+
+    # вклад в движке событий: очки = урон, действия = 2
+    from app import contributions as contrib
+    from app.models_game import Faction
+
+    faction = await session.get(Faction, character.faction_id)
+    key = faction_boss.event_key_of(boss.week, faction.code)
+    contribution = await contrib.player_row(session, key, character.id)
+    assert int(contribution.points) == damage + damage2
+    assert int(contribution.actions) == 2
+    assert await contrib.event_total(session, key) == damage + damage2
+
+    # третья подряд — отказ: энергия на исходе (восстановление 24 ч)
     from core.errors import DomainError
 
     with pytest.raises(DomainError) as exc_info:
         await faction_boss.attack(session, character)
-    assert "попытка" in exc_info.value.message.lower() or "через" in exc_info.value.message
+    assert "энерг" in exc_info.value.message.lower()
+
+
+@requires_db
+async def test_boss_energy_recharge_and_kill_bonus(session, seeded):
+    """Энергия восстанавливается по времени; убийство босса — общая награда фракции."""
+    from datetime import UTC, datetime, timedelta
+
+    from app import contributions as contrib
+    from app.models_game import Faction
+
+    await session.execute(
+        sa.text("UPDATE config_params SET value='5'::jsonb WHERE key='boss.energy_max'")
+    )
+    await session.execute(
+        sa.text("UPDATE config_params SET value='1'::jsonb WHERE key='boss.energy_recharge_sec'")
+    )
+    await session.execute(
+        sa.text("UPDATE config_params SET value='50'::jsonb WHERE key='boss.hp_min'")
+    )
+    await session.execute(
+        sa.text("UPDATE config_params SET value='0'::jsonb WHERE key='boss.hp_factor'")
+    )
+    await session.execute(
+        sa.text("UPDATE config_params SET value='40'::jsonb WHERE key='boss.kill_reward_quant'")
+    )
+    character = await _character(session, seeded, faction="helion")
+    boss = await faction_boss.current_boss(session, character.faction_id)
+    assert boss.hp_total == 50
+
+    # ручной довод энергии до нуля и «старение» таймера: 3 единицы восстановились
+    row = await faction_boss.my_hit(session, boss.id, character.id)
+    row.energy = 1
+    row.energy_at = datetime.now(UTC) - timedelta(seconds=3)
+    await session.flush()
+    energy, _ = await faction_boss.energy_state(session, row)
+    assert energy == 4
+
+    # убийство босса: урон выше HP → всем участникам общая награда
+    result = await faction_boss.record_damage(session, character, 60, killed=False)
+    assert result["killed"] is True and result["hp_left"] == 0
+    faction = await session.get(Faction, character.faction_id)
+    key = faction_boss.event_key_of(boss.week, faction.code)
+    wallet = await economy.get_wallet(session, character.id, economy.QUANT)
+    assert wallet.balance >= 40  # kill_reward_quant
+    outbox = (
+        await session.scalars(
+            sa.text("SELECT text FROM outbox WHERE character_id=:cid ORDER BY id DESC LIMIT 1"),
+            {"cid": character.id},
+        )
+    ).first()
+    assert outbox and "повергла босса" in outbox
+    assert await contrib.event_total(session, key) == 60
 
 
 @requires_db
@@ -235,3 +310,36 @@ async def test_new_events_jettison_and_prism(session, seeded):
     _, rows = await characters_app.list_inventory(session, character.id)
     ion = sum(r.qty for r in rows if r.code == "ion_gas")
     assert ion == 5  # 10 − 5 сброшено
+
+
+@requires_db
+async def test_contributions_engine_no_double_claim_and_top(session, seeded):
+    """Движок вклада: вехи выдаются один раз, топ игроков по очкам."""
+    from app import contributions as contrib
+
+    key = "test:event:001"
+    first = await _character(session, seeded, faction="azimuth")
+    second = await _character(session, seeded, faction="azimuth")
+    from typing import Any
+
+    kwargs: dict[str, Any] = {"milestones": [10, 20], "milestone_rewards": [100, 200]}
+
+    r1 = await contrib.contribute(session, key, first, 5, **kwargs)
+    assert r1["reward_lines"] == []  # до порога
+    r2 = await contrib.contribute(session, key, first, 5, **kwargs)
+    assert any("Вклад 10+" in line for line in r2["reward_lines"])
+    assert not any("Вклад 20+" in line for line in r2["reward_lines"])
+    r3 = await contrib.contribute(session, key, first, 2, **kwargs)  # 12 — веха 20 не пересечена
+    assert r3["reward_lines"] == []
+    r4 = await contrib.contribute(session, key, first, 8, **kwargs)  # 20 — вторая веха
+    assert any("Вклад 20+" in line for line in r4["reward_lines"])
+    r5 = await contrib.contribute(session, key, first, 30, **kwargs)  # 50 — повторно не выдаётся
+    assert r5["reward_lines"] == []
+
+    await contrib.contribute(session, key, second, 15, **kwargs)
+    top = await contrib.top_players(session, key, limit=5)
+    assert [cid for cid, _ in top] == [first.id, second.id]
+    assert await contrib.event_total(session, key) == 65
+    # персональная строка: points итоговые, actions = число вкладов
+    row = await contrib.player_row(session, key, first.id)
+    assert int(row.points) == 50 and int(row.actions) == 5

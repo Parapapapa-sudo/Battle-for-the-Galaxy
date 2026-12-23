@@ -1522,7 +1522,10 @@ CONFIG_SECTIONS: dict[str, tuple[str, list[tuple[str, str, str, float | None, fl
     ]),
     "weekly": ("Недельный цикл (босс и мутаторы)", [
         ("boss.max_rounds", "Босс: лимит раундов в бою", "int", 3, 50),
-        ("boss.cooldown_sec", "Босс: кулдаун между попытками, сек", "int", 300, 604800),
+        ("boss.energy_max", "Босс: запас энергии атак", "int", 1, 20),
+        ("boss.energy_recharge_sec", "Босс: восстановление 1 энергии, сек", "int", 300, 86400),
+        ("boss.attacks_per_week", "Босс: расчётное число атак игрока за неделю (HP)", "int", 7, 200),
+        ("boss.kill_reward_quant", "Босс: общая награда участникам за убийство, квантов", "int", 0, 100000),
         ("boss.attempt_reward_quant", "Босс: гарантированные кванты за попытку", "int", 0, 10000),
         ("boss.hp_min", "Босс: минимальный HP", "int", 10000, 100000000),
         ("boss.hp_factor", "Босс: HP = сумма потенциалов × раунды × /10 × этот множитель", "float", 1, 100),

@@ -1043,7 +1043,11 @@ class FactionBoss(Base):
 
 
 class FactionBossHit(Base):
-    """Личный вклад капитана в босса недели + выданные майлстоуны."""
+    """Энергия и счётчик атак капитана на босса недели.
+
+    Урон/вехи хранятся в event_contributions (движок вклада, 0091) —
+    event_key = "boss:<неделя>:<фракция>".
+    """
 
     __tablename__ = "faction_boss_hits"
 
@@ -1056,9 +1060,40 @@ class FactionBossHit(Base):
     hits: Mapped[int] = mapped_column(nullable=False, default=0)
     damage: Mapped[int] = mapped_column(nullable=False, default=0)
     claimed: Mapped[list[Any]] = mapped_column(MutList, default=list)
-    # кулдаун между попытками (daily_state не подходит — его перезаписывают ежедневки)
     last_attempt_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
+    )
+    # энергия атак (0091): запас boss.energy_max, восстановление boss.energy_recharge_sec
+    energy: Mapped[int] = mapped_column(nullable=False, default=5)
+    energy_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+
+class EventContribution(Base):
+    """Универсальный леджер вклада игроков в события (0091).
+
+    Один скелет для босса, войны и будущих ивентов: event_key задаёт событие,
+    points — накопленный вклад, actions — число действий, claimed — индексы
+    выданных личных вех.
+    """
+
+    __tablename__ = "event_contributions"
+
+    event_key: Mapped[str] = mapped_column(String(96), primary_key=True)
+    character_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("characters.id", ondelete="CASCADE"), primary_key=True
+    )
+    points: Mapped[int] = mapped_column(nullable=False, default=0)
+    actions: Mapped[int] = mapped_column(nullable=False, default=0)
+    claimed: Mapped[list[Any]] = mapped_column(MutList, default=list)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC)
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC),
     )
 
 
