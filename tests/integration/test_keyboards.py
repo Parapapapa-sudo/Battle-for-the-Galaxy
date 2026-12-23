@@ -114,9 +114,10 @@ async def test_port_halls_navigation(session, seeded):
     assert rows == [
         ["🚀 Экспедиция"],
         ["🔧 Мастерская", "🎖 Штаб"],
-        ["🎯 Операции", "🚀 Осмотреть корабль"],  # нижняя строка (не больше 2 кнопок — лимит VK)
+        ["📖 Сюжет", "🎯 Операции"],
+        ["🚀 Осмотреть корабль"],  # нижняя строка (open_app — максимум 2 в ряду)
     ]
-    inspect = kb["buttons"][-1][1]["action"]
+    inspect = kb["buttons"][-1][0]["action"]
     assert inspect.get("type") == "open_app" and inspect.get("hash") == "ship"
     assert not any("О игроке" in label for row in rows for label in row)
 
@@ -214,7 +215,8 @@ async def test_next_quest_accept_button_in_main_hall(session, seeded):
         ["🚀 Экспедиция"],
         ["🔧 Мастерская", "🎖 Штаб"],
         ["✅ Принять «Среди звёзд»"],
-        ["🎯 Операции", "🚀 Осмотреть корабль"],
+        ["📖 Сюжет", "🎯 Операции"],
+        ["🚀 Осмотреть корабль"],
     ]
 
 
