@@ -236,6 +236,9 @@ async def track(session: AsyncSession, character: Character, event_type: str, da
     from app import achievements, dailies
 
     await dailies.track_event(session, character, event_type, data)
+    from app import weekly_goals
+
+    await weekly_goals.track_event(session, character, event_type, data)
     await achievements.check(session, character, event_type)
 
 

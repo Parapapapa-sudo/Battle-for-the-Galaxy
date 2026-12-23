@@ -130,6 +130,7 @@ textarea.mono, input.mono { font-family: ui-monospace, Consolas, monospace; font
         <option value="quest">Задание</option>
         <option value="recipe">Рецепт</option>
         <option value="module">Модуль</option>
+        <option value="story">Сюжет</option>
         <option value="ship">Корабль</option>
         <option value="faction">Фракция</option>
         <option value="enemy">Враг</option>
@@ -151,6 +152,7 @@ textarea.mono, input.mono { font-family: ui-monospace, Consolas, monospace; font
         <option value="quest">Задание</option>
         <option value="recipe">Рецепт</option>
         <option value="module">Модуль</option>
+        <option value="story">Сюжет</option>
         <option value="ship">Корабль</option>
         <option value="faction">Фракция</option>
         <option value="enemy">Враг</option>
@@ -387,6 +389,7 @@ const JSON_TEMPLATES = {
   recipe_requirements: {},
   module_params: { attack_bonus: { base: 2, per_level: 1 } },
   module_restrictions: {},
+  story_script: { text: "Текст шага…", choices: [{ key: "1", text: "Продолжить", quant: 100 }] },
   enemy_passives: { passive_example: { chance: 0.3, effect: "damage_reduction" } },
   enemy_weaknesses: { weakness_example: { multiplier: 1.5 } },
   item_params: { heal: 15 },
@@ -788,7 +791,7 @@ async function setContent() {
 }
 
 /* --- редактор контента -------------------------------------------------------- */
-const CONTENT_LIST_KEYS = { event: "events", quest: "quests", recipe: "recipes", ship: "ships", faction: "factions", enemy: "enemies", module: "modules" };
+const CONTENT_LIST_KEYS = { event: "events", quest: "quests", recipe: "recipes", ship: "ships", faction: "factions", enemy: "enemies", module: "modules", story: "story" };
 const CONTENT_FIELDS = {
   event: [
     { key: "code", label: "Код (a-z, 0-9, _)", type: "text", required: true },
@@ -816,6 +819,16 @@ const CONTENT_FIELDS = {
     { key: "objectives", label: "Цели задания", type: "list", list: "objectives" },
     { key: "rewards", label: "Награды (JSON)", type: "json", shape: "object", templateKey: "quest_rewards",
       hint: "{\"quant\": 100, \"xp\": 10, \"items\": [{\"code\": \"nano_patch\", \"qty\": 1}], \"reputation\": {\"azimuth\": 10}}. Неизвестные ключи сохраняются." },
+    { key: "status", label: "Статус", type: "select", options: ["published", "draft", "archived"] },
+  ],
+  story: [
+    { key: "code", label: "Код (a-z, 0-9, _)", type: "text", required: true },
+    { key: "name", label: "Название шага", type: "text", required: true },
+    { key: "description", label: "Примечание (для редакторов)", type: "text" },
+    { key: "chapter", label: "Глава", type: "number", min: 1, max: 1000 },
+    { key: "step", label: "Шаг в главе", type: "number", min: 1, max: 1000 },
+    { key: "script", label: "Сценарий шага (JSON)", type: "json", shape: "object", templateKey: "story_script",
+      hint: '{"text": "Текст шага…", "choices": [{"key": "1", "text": "Кнопка", "quant": 100, "grants": [{"code": "microchips", "qty": 1}], "battle": "pirate_scout"}]}. Выборы: quant — кванты, grants — предметы, battle — код врага для сюжетного боя. Для главы нужны ВСЕ её шаги — иначе встроенные шаги главы не подхватятся.' },
     { key: "status", label: "Статус", type: "select", options: ["published", "draft", "archived"] },
   ],
   recipe: [
@@ -890,6 +903,8 @@ const CONTENT_DEFAULTS = {
   quest: { kind: "tutorial", chain_order: 0, objectives: [{ type: "expedition_start", count: 1 }], rewards: { quant: 100 }, status: "published" },
   recipe: { result_qty: 1, materials: [{ code: "scrap_metal", qty: 1 }], duration_sec: 60, cancel_return_pct: 50, requirements: {}, status: "published" },
   module: { kind: "skill", faction: "", params: {}, max_per_ship: 1, in_combat_restrictions: {}, status: "published" },
+  story: { chapter: 1, step: 1, description: "", status: "published",
+    script: { text: "Текст шага…", choices: [{ key: "1", text: "Продолжить", quant: 100 }] } },
   ship: { faction: "", max_hull: 100, fuel_capacity: 50, attack: 5, defense: 5, module_slots: 3,
     description: "", price_quant: 0, price_eon: 0, min_reputation: 0 },
   faction: { kind: "neutral", bonuses: {}, trader_offers: [] },
@@ -977,7 +992,7 @@ async function loadContentList() {
   } catch (e) {}
 }
 function restrictContentKinds() {
-  const all = { event: "Событие", quest: "Задание", recipe: "Рецепт", module: "Модуль", ship: "Корабль", faction: "Фракция", enemy: "Враг" };
+  const all = { event: "Событие", quest: "Задание", recipe: "Рецепт", module: "Модуль", story: "Сюжет", ship: "Корабль", faction: "Фракция", enemy: "Враг" };
   const allowed = ROLE === "admin" ? Object.keys(all) : ["event", "quest", "recipe"];
   ["ce-type", "ca-type"].forEach(id => {
     const sel = $(id);

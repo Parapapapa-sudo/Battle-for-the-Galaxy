@@ -366,14 +366,28 @@ async def keyboard_for_character(
 
         for _state, quest in (await quests_mod.available_quests(session, character))[:2]:
             main_rows.append([(f"accept {quest.code}", t("kb_accept_quest", lang, name=quest.name))])
-    # «Осмотреть корабль» — нижняя строка по центру; рядом — «Операции»
-    # (не больше 2 кнопок в ряду с open_app — лимит VK)
+    # «Осмотреть корабль» — нижняя строка (open_app: максимум 2 кнопки в ряду);
+    # сюжет и операции — строкой выше
     inspect_btn: Any = (
         ("app:ship", t("kb_inspect_ship", lang))
         if get_settings().vk_app_id
         else ("ship", t("kb_inspect_ship", lang))
     )
-    main_rows.append([("hall ops", t("kb_ops", lang)), inspect_btn])
+    main_rows.append([("story", t("kb_story", lang)), ("hall ops", t("kb_ops", lang))])
+    # выборы сюжетного шага — прямо в клавиатуре
+    from app import story as story_app
+
+    story_choices = story_app.awaiting_choice(character)
+    if story_choices:
+        for choice in story_choices[:4]:
+            main_rows.append([(f"story {choice['key']}", f"📖 {choice['text']}")])
+    # чёрный ящик — кнопка вскрытия, если лежит в инвентаре
+    from app import characters as characters_mod
+
+    _, inv_rows = await characters_mod.list_inventory(session, character.id)
+    if any(r.code == "black_box" and int(r.qty) > 0 for r in inv_rows):
+        main_rows.append([("box", t("kb_box", lang))])
+    main_rows.append([inspect_btn])
     main_rows += transfer_rows
     return vk_keyboard(main_rows, lang)
 

@@ -208,6 +208,9 @@ async def record_damage(
     boss = await current_boss(session, character.faction_id)
     boss.hp_left = max(0, int(boss.hp_left) - int(damage))
     row = await my_hit(session, boss.id, character.id)
+    from app.quests import track
+
+    await track(session, character, "boss_fight")  # цель разведки недели
     row.damage = int(row.damage) + int(damage)
 
     reward_lines: list[str] = []

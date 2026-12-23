@@ -40,6 +40,7 @@ from app.models_game import (
     RecipeTemplate,
     Ship,
     ShipTemplate,
+    StoryStep,
     WalletLedger,
 )
 from core.errors import DomainError
@@ -59,7 +60,7 @@ CONTENT_MANAGER_ZONE = ("event", "quest", "recipe")
 
 # Колонки шаблонов имеют ограничения длины: проверяем до записи, иначе БД
 # вернёт ошибку усечения и админ увидит 500 вместо понятного сообщения.
-_CODE_MAX = {"event": 64, "quest": 64, "recipe": 64, "ship": 64, "enemy": 64, "faction": 32, "module": 64}
+_CODE_MAX = {"event": 64, "quest": 64, "recipe": 64, "ship": 64, "enemy": 64, "faction": 32, "module": 64, "story": 64}
 _NAME_MAX = 128
 _ITEM_NAME_MAX = 128
 _ITEM_CATEGORY_MAX = 32
@@ -576,6 +577,7 @@ CONTENT_KINDS: dict[str, Any] = {
     "faction": Faction,
     "enemy": EnemyTemplate,
     "module": ModuleTemplate,
+    "story": StoryStep,
 }
 _CONTENT_STATUSES = ("draft", "published", "archived")
 _QUEST_KINDS = ("tutorial", "story", "faction")
@@ -631,6 +633,10 @@ def _content_to_dict(kind: str, row: Any, *, faction_code: str = "") -> dict[str
             "max_per_ship": row.max_per_ship,
             "in_combat_restrictions": row.in_combat_restrictions or {},
         }
+    if kind == "story":
+        return {"code": row.code, "name": row.name, "status": row.status,
+                "description": row.description, "chapter": row.chapter, "step": row.step,
+                "script": row.script or {}}
     base = {"code": row.code, "name": row.name, "status": row.status}
     if kind == "event":
         return base | {
@@ -714,6 +720,7 @@ async def list_content(session: AsyncSession, admin: AdminUser) -> dict[str, Any
         "faction": "factions",
         "enemy": "enemies",
         "module": "modules",
+        "story": "story",
     }
     for kind, model in CONTENT_KINDS.items():
         rows = (await session.scalars(sa.select(model).order_by(model.code))).all()
@@ -1049,6 +1056,21 @@ def _validate_content(
             "max_per_ship": _int("max_per_ship", 1, 1, 20),
             "in_combat_restrictions": _json("in_combat_restrictions", {}, dict),
         }
+    elif kind == "story":
+        chapter = _int("chapter", 1, 1, 1000)
+        step = _int("step", 1, 1, 1000)
+        script = _json("script", {}, dict)
+        if not str(script.get("text", "")).strip():
+            errors.append("script.text: текст шага обязателен")
+        choices = script.get("choices")
+        if not isinstance(choices, list) or not choices:
+            errors.append("script.choices: нужен непустой список выборов")
+        else:
+            for cidx, ch in enumerate(choices, 1):
+                if not isinstance(ch, dict) or not str(ch.get("text", "")).strip():
+                    errors.append(f"script.choices[{cidx}]: текст кнопки обязателен")
+        fields |= {"description": str(pick("description", "")).strip(),
+                   "chapter": chapter, "step": step, "script": script}
     else:  # recipe
         result_code = str(pick("result_item_code", "")).strip()
         if not result_code:

@@ -148,6 +148,11 @@ class Character(Base, TimestampMixin):
     last_patrol_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # разведка недели (0090): {"week": iso, "goals": [{code, progress, done}], "claimed": [1,2,3]}
+    weekly: Mapped[dict[str, Any]] = mapped_column(MutDict, default=dict)
+    # сюжет (0090): номер текущей главы и состояние шага
+    story_chapter: Mapped[int] = mapped_column(nullable=False, default=0)
+    story_state: Mapped[dict[str, Any]] = mapped_column(MutDict, default=dict)
     # сезоны PvP (0080): номер сезона после последнего сжатия рейтинга
     pvp_season: Mapped[int] = mapped_column(nullable=False, default=0)
     # рейтинг на момент смены сезона — для наград по итогам
@@ -1002,6 +1007,22 @@ class FactionEventParticipant(Base):
 
 
 # --- админ-панель (этап 9) -----------------------------------------------------------
+
+
+class StoryStep(Base, TimestampMixin):
+    """Шаг сюжетной главы (0090). script: {"text", "choices": [{key, text,
+    battle?, grants?, quant?}]}. Редактируется в админке (kind «story»)."""
+
+    __tablename__ = "story_steps"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=new_uuid)
+    code: Mapped[str] = mapped_column(String(64), unique=True)
+    chapter: Mapped[int] = mapped_column(nullable=False)
+    step: Mapped[int] = mapped_column(nullable=False)
+    name: Mapped[str] = mapped_column(String(128))
+    description: Mapped[str] = mapped_column(Text, default="")
+    script: Mapped[dict[str, Any]] = mapped_column(MutDict, default=dict)
+    status: Mapped[str] = mapped_column(String(16), default="published")
 
 
 class FactionBoss(Base):

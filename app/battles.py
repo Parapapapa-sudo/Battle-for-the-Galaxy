@@ -544,6 +544,9 @@ async def _finish_win(
         session, battle, actor="player", action={"kind": "victory"},
         summary=summary, log=["награды начислены атомарно с победой"],
     )
+    from app import story as story_app
+
+    await story_app.on_battle_end(session, character)
     await session.flush()
     return summary
 
@@ -602,6 +605,9 @@ async def _finish_loss(
         expedition = await session.get(Expedition, battle.expedition_id)
         if expedition is not None and expedition.status == "active":
             await expeditions._apply_defeat(session, character, expedition, rng)
+    from app import story as story_app
+
+    await story_app.on_battle_end(session, character)
     await session.flush()
     return summary
 

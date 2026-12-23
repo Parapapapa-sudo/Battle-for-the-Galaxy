@@ -1270,6 +1270,46 @@ async def cmd_perks(session: AsyncSession, ctx: CommandContext, args: dict[str, 
     return CommandResult(message=await perks_app.describe_all(session, character))
 
 
+async def cmd_weekly(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
+    """Разведка недели: цели и вехи наград."""
+    from app import weekly_goals
+
+    character = await _load(session, ctx)
+    return CommandResult(message=await weekly_goals.describe(session, character))
+
+
+async def cmd_box(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
+    """Чёрный ящик: вскрытие (бесплатно с пятницы, досрочно за Эоны)."""
+    import random as _random
+
+    from app import mystery_box
+
+    character = await _load(session, ctx)
+    return CommandResult(message=await mystery_box.open_box(session, character, _random.Random()))
+
+
+async def cmd_story(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
+    """Сюжет: «сюжет» — текущий шаг, «сюжет N» — выбор."""
+    import random as _random
+
+    from app import story as story_app
+
+    character = await _load(session, ctx)
+    key = str(args.get("rest", "")).strip()
+    if key:
+        return CommandResult(
+            message=await story_app.choose(session, character, key, _random.Random())
+        )
+    try:
+        data = await story_app.show(session, character)
+    except DomainError as exc:
+        return CommandResult(message=exc.message)
+    lines = [data.get("header", "📖 Сюжет"), str(data.get("text", ""))]
+    if not data.get("choices"):
+        lines.append("Выборы появятся позже — следите за обновлениями.")
+    return CommandResult(message=chr(10).join(lines))
+
+
 async def cmd_patrol(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
     """Пограничный патруль (стадия напряжения войны, раз в ~20 часов)."""
     import random as _random
@@ -1507,6 +1547,10 @@ def parse_command(text: str) -> tuple[str, dict[str, Any]]:
         return cmd, {"rest": rest.strip()}
     if cmd in ("титул", "title"):
         return cmd, {"rest": rest.strip()}
+    if cmd in ("сюжет", "story"):
+        return cmd, {"rest": rest.strip()}
+    if cmd in ("разведка", "weekly", "ящик", "box"):
+        return cmd, {}
     if cmd in ("заправить", "refuel"):
         tokens = rest.split()
         return cmd, {"rest": tokens[0]} if tokens else {}
@@ -1649,6 +1693,13 @@ CHARACTER_COMMANDS: dict[str, Any] = {
     # пограничный патруль (стадия напряжения войны)
     "patrol": cmd_patrol,
     "патруль": cmd_patrol,
+    # разведка недели, чёрный ящик, сюжет
+    "weekly": cmd_weekly,
+    "разведка": cmd_weekly,
+    "box": cmd_box,
+    "ящик": cmd_box,
+    "story": cmd_story,
+    "сюжет": cmd_story,
     # постоянные перки за Эоны
     "perks": cmd_perks,
     "перки": cmd_perks,
