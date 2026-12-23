@@ -1,6 +1,7 @@
 """0090: разведка недели, чёрный ящик, сюжет (показ/выбор/бой/глава)."""
 import random
 import uuid
+from typing import Any
 
 import pytest
 import sqlalchemy as sa
@@ -130,7 +131,7 @@ async def test_story_steps_editable_via_admin_content(session, seeded):
     assert len(steps) == 1 and steps[0].code == "story_custom_1"
 
 
-async def _admins(session):
+async def _admins(session) -> Any:
     from tests.integration.test_admin_db import _admins as real
 
     return await real(session)

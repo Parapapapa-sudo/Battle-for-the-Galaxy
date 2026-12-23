@@ -1296,6 +1296,8 @@ async def cmd_story(session: AsyncSession, ctx: CommandContext, args: dict[str, 
 
     character = await _load(session, ctx)
     key = str(args.get("rest", "")).strip()
+    if key.lower() in ("выход", "exit"):
+        return CommandResult(message=await story_app.exit_story(session, character))
     if key:
         return CommandResult(
             message=await story_app.choose(session, character, key, _random.Random())
@@ -1307,7 +1309,9 @@ async def cmd_story(session: AsyncSession, ctx: CommandContext, args: dict[str, 
     lines = [data.get("header", "📖 Сюжет"), str(data.get("text", ""))]
     if not data.get("choices"):
         lines.append("Выборы появятся позже — следите за обновлениями.")
-    return CommandResult(message=chr(10).join(lines))
+    return CommandResult(
+        message=chr(10).join(lines), image_pack=str(data.get("image") or "") or None
+    )
 
 
 async def cmd_patrol(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:

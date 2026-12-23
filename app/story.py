@@ -165,12 +165,26 @@ def _script_of(step: Any) -> dict[str, Any]:
     return dict(step.script if isinstance(step, StoryStep) else step["script"])
 
 
+def in_story(character: Character) -> bool:
+    """Игрок внутри сюжетного состояния (клавиатура — только сюжет)."""
+    return (character.story_state or {}).get("mode") == "story"
+
+
 def awaiting_choice(character: Character) -> list[dict[str, Any]] | None:
     """Выборы текущего шага (для клавиатуры), если игрок стоит на шаге."""
     state = dict(character.story_state or {})
     if state.get("awaiting"):
         return list(state.get("choices") or [])
     return None
+
+
+async def exit_story(session: AsyncSession, character: Character) -> str:
+    """Выход в космопорт: прогресс шага сохранён, возврат — кнопкой «Сюжет»."""
+    state = dict(character.story_state or {})
+    state.pop("mode", None)
+    character.story_state = state
+    await session.flush()
+    return "🏢 Вы вышли из сюжета. Прогресс сохранён — продолжите кнопкой «📖 Сюжет»."
 
 
 async def progress(session: AsyncSession, character: Character) -> dict[str, Any]:
@@ -205,11 +219,18 @@ async def show(session: AsyncSession, character: Character) -> dict[str, Any]:
     step_row = steps[min(progress_info["step"], len(steps)) - 1]
     script = _script_of(step_row)
     choices = list(script.get("choices") or [])
-    character.story_state = {**state, "awaiting": True, "choices": choices, "step": progress_info["step"]}
+    character.story_state = {
+        **state, "awaiting": True, "choices": choices,
+        "step": progress_info["step"], "mode": "story",
+    }
     await session.flush()
     name = step_row.name if isinstance(step_row, StoryStep) else str(step_row.get("name", ""))
-    return {"text": str(script.get("text", "")), "choices": choices,
-            "header": f"📖 {name} ({progress_info['step']}/{len(steps)})"}
+    code = step_row.code if isinstance(step_row, StoryStep) else str(step_row.get("code", ""))
+    return {
+        "text": str(script.get("text", "")), "choices": choices,
+        "header": f"📖 {name} ({progress_info['step']}/{len(steps)})",
+        "image": str(script.get("image") or code),
+    }
 
 
 async def choose(
@@ -254,9 +275,9 @@ async def choose(
     if is_last:
         await _finish_chapter(session, character, progress_info["chapter"], state)
         return "📖 Глава завершена! " + " ".join(lines)
-    character.story_state = {**state, "step": progress_info["step"] + 1}
+    character.story_state = {**state, "step": progress_info["step"] + 1, "mode": "story"}
     await session.flush()
-    return ("➡ Шаг пройден. " + " ".join(lines) + "\nНажмите «📖 Сюжет», чтобы продолжить.")
+    return "➡ Шаг пройден. " + " ".join(lines)
 
 
 async def on_battle_end(session: AsyncSession, character: Character) -> None:
@@ -270,11 +291,11 @@ async def on_battle_end(session: AsyncSession, character: Character) -> None:
     if progress_info["step"] >= len(steps):
         await _finish_chapter(session, character, progress_info["chapter"], state)
         return
-    character.story_state = {**state, "step": progress_info["step"] + 1}
+    character.story_state = {**state, "step": progress_info["step"] + 1, "mode": "story"}
     await session.flush()
     await stores.add_outbox(
         session, character_id=character.id,
-        text="📖 Сюжетный бой завершён. Нажмите «Сюжет» — история продолжается.",
+        text="📖 Сюжетный бой завершён — история продолжается.",
     )
 
 

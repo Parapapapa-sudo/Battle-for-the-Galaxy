@@ -183,6 +183,17 @@ async def keyboard_for_character(
         ]
         return vk_keyboard(rows, lang)
 
+    # сюжетное состояние: кнопок космопорта нет — только выборы шага и выход
+    from app import story as story_app
+
+    if story_app.in_story(character):
+        story_rows: list[list[Any]] = [
+            [(f"story {choice['key']}", f"📖 {choice['text']}")]
+            for choice in (story_app.awaiting_choice(character) or [])[:4]
+        ]
+        story_rows.append([("story exit", t("kb_story_exit", lang))])
+        return vk_keyboard(story_rows, lang)
+
     # PvP: защитнику пришло предложение мира — кнопки ответа поверх всего (ТЗ)
     from app import pvp as pvp_app
     from app.characters import load_character as _load_char
