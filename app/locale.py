@@ -129,7 +129,7 @@ RU: dict[str, str] = {
     "uninstall_ok": "Модуль «{code}» снят (прогресс сохранён).",
     "train_bad": "Формат: улучшить <код модуля>",
     "upgrade_ok": "«{code}» улучшен до уровня {level} (−{cores} модульных ядер).",
-    "ship_upgrade_ok": "🚀 {stat} корабля повышена до +{level} (−{cost} квантов).",
+    "ship_upgrade_ok": "🚀 {stat} корабля повышена до +{level} (−{cost} 🔧 модульных ядер).",
     "payment_link_message": "💎 Вы хотите приобрести {eons} Эонов за {rub} рублей. "
     "Оплатить вы можете по ссылке: {url}. "
     "После оплаты Эоны зачислятся в течение 20 минут.",
@@ -523,7 +523,7 @@ EN: dict[str, str] = {
     "uninstall_ok": "Module «{code}» removed (progress kept).",
     "train_bad": "Format: upgrade <module code>",
     "upgrade_ok": "«{code}» upgraded to level {level} (−{cores} module cores).",
-    "ship_upgrade_ok": "🚀 Ship {stat} raised to +{level} (−{cost} quants).",
+    "ship_upgrade_ok": "🚀 Ship {stat} raised to +{level} (−{cost} 🔧 module cores).",
     "payment_link_message": "💎 You are about to purchase {eons} Eons for {rub} rubles. "
     "You can pay via this link: {url}. "
     "Eons will be credited within 20 minutes after payment.",

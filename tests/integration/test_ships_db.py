@@ -112,38 +112,39 @@ async def test_buy_ship_errors(session, seeded):
 
 @requires_db
 async def test_ship_stat_upgrades_cost_double_and_apply(session, seeded):
-    """Прокачка корабля: +1 за уровень, цена 100 → 200 → 400 (ТЗ заказчика)."""
+    """Прокачка корабля: +1 за уровень, оплата ядрами 5 → 10 → 20 (ТЗ заказчика)."""
     from app import ships as ships_app
+    from app.characters import grant_items, list_inventory
     from app.modules import effective_attack, effective_max_hull
 
     character = await _character(session, seeded)
-    await economy.credit(session, character, economy.QUANT, 1000, reason="test")
+    await grant_items(session, character, code="module_core", qty=20, allow_loss=True)
 
     base_attack = await effective_attack(session, character)
     base_hull = await effective_max_hull(session, character)
 
     r1 = await ships_app.upgrade_ship_stat(session, character, "might")
-    assert r1 == {"stat": "might", "level": 1, "cost": 100}
+    assert r1 == {"stat": "might", "level": 1, "cost": 5}
     assert await effective_attack(session, character) == base_attack + 1
 
     r2 = await ships_app.upgrade_ship_stat(session, character, "might")
-    assert r2["cost"] == 200  # ×2
+    assert r2["cost"] == 10  # ×2
     assert await effective_attack(session, character) == base_attack + 2
 
-    wallet = await economy.get_wallet(session, character.id, economy.QUANT)
-    assert wallet.balance == 1000 - 100 - 200
+    _, inv = await list_inventory(session, character.id)
+    cores = sum(int(r.qty) for r in inv if r.code == "module_core")
+    assert cores == 20 - 5 - 10
 
     # прочность: +1 к максимуму и к текущей
     ship = await session.get(Ship, character.id)
     hull_before = ship.current_hull
     r3 = await ships_app.upgrade_ship_stat(session, character, "hull")
-    assert r3["cost"] == 100  # своя шкала цен
+    assert r3["cost"] == 5  # своя шкала цен
     await session.refresh(ship)
     assert await effective_max_hull(session, character) == base_hull + 1
     assert ship.current_hull == hull_before + 1
 
-    # денег нет — отказ
-    await economy.debit(session, character, economy.QUANT, wallet.balance, reason="test")
+    # ядер не хватает — отказ (осталось 0, следующее улучшение 20)
     with pytest.raises(DomainError) as exc_info:
         await ships_app.upgrade_ship_stat(session, character, "might")
     assert exc_info.value.code == "insufficient_funds"
