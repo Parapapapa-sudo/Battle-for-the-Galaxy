@@ -2,9 +2,11 @@
 
 Пак = папка с файлами (jpg/jpeg/png/gif); пополняется простым копированием файлов.
 Загруженное в VK фото переиспользуется: attachment кэшируется в config_params
-(`images.cache`, ключ — путь файла, инвалидация по mtime), повторная загрузка
+(`images.cache`, ключ — путь файла, инвалидация по хэшу содержимого — деплой
+перезаписывает файлы, но не заставляет грузить их заново), повторная загрузка
 не нужна.
 """
+import hashlib
 import random
 from pathlib import Path
 from typing import Any
@@ -52,7 +54,9 @@ def pick_random(
 
 
 def _signature(path: Path) -> str:
-    return f"{path.as_posix()}:{path.stat().st_mtime_ns}"
+    """Стабильная подпись содержимого: хэш + размер (не mtime — переживает деплои)."""
+    digest = hashlib.sha1(path.read_bytes()).hexdigest()  # noqa: S324 — не крипто
+    return f"{path.as_posix()}:{digest}:{path.stat().st_size}"
 
 
 async def cached_attachment(session: AsyncSession, path: Path) -> str | None:

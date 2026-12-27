@@ -86,17 +86,19 @@ async def test_battle_outcome_carries_image_pack(session, seeded, sessions):
 
 
 @requires_db
-async def test_attachment_cache_by_mtime(session, seeded, tmp_path: Path):
+async def test_attachment_cache_by_content(session, seeded, tmp_path: Path):
     folder = _make_pack(tmp_path, "travel", ["a.jpg"])
     path = folder / "a.jpg"
     assert await images.cached_attachment(session, path) is None
     await images.store_attachment(session, path, "photo1_2")
     assert await images.cached_attachment(session, path) == "photo1_2"
-    # файл изменился (другой mtime) — кэш невалиден
+    # содержимое изменилось — кэш невалиден; смена mtime без смены байтов — нет
     import os
     import time
 
     os.utime(path, (time.time() + 5, time.time() + 5))
+    assert await images.cached_attachment(session, path) == "photo1_2"
+    path.write_bytes(b"changed-content")
     assert await images.cached_attachment(session, path) is None
 
 
