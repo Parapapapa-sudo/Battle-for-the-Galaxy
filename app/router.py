@@ -68,6 +68,19 @@ async def route_text_command(
 
             await pvpreal.touch_online(session, character)
 
+            # смена на стройке (0083): только «Прервать смену» — остальные
+            # команды (залы, экспедиция, бой, магазин…) заблокированы
+            from app import station as station_app
+
+            if station_app.is_working(character) and cmd not in ("build", "ui"):
+                return CommandResult(
+                    message=(
+                        "🏗 Вы на смене стройки станции. До конца смены доступна "
+                        "только кнопка «Прервать смену» — часы засчитаются "
+                        "пропорционально отработанному."
+                    )
+                )
+
         try:
             if character is not None and cmd in CHARACTER_COMMANDS:
                 return await bus.execute(

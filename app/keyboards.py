@@ -194,6 +194,12 @@ async def keyboard_for_character(
         story_rows.append([("story exit", t("kb_story_exit", lang))])
         return vk_keyboard(story_rows, lang)
 
+    # смена на стройке (0083): доступна только отмена — никаких меню космопорта
+    from app import station as station_app
+
+    if station_app.is_working(character):
+        return vk_keyboard([[("build cancel", t("kb_build_abort", lang))]], lang)
+
     # PvP: защитнику пришло предложение мира — кнопки ответа поверх всего (ТЗ)
     from app import pvp as pvp_app
     from app.characters import load_character as _load_char

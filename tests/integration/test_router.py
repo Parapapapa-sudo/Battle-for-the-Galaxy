@@ -392,3 +392,66 @@ async def test_digit_button_routes_to_event_choice(session, seeded, sessions):
         text="1", idempotency_key=_key(),
     )
     assert "Неизвестная команда" not in r.message
+
+
+@requires_db
+async def test_station_shift_blocks_commands_and_shows_exit_only(session, seeded, sessions):
+    """Смена на стройке: команды бота заблокированы, кроме «Прервать смену»."""
+
+    from app import station as station_app
+
+    bus = CommandBus()
+    user = f"user-{uuid.uuid4().hex[:8]}"
+    account, _ = await characters.get_or_create_account(
+        session, platform="console", platform_user_id=user
+    )
+    character = await characters.create_character(
+        session, account_id=account.id,
+        name=f"Строитель{uuid.uuid4().hex[:6]}", faction_code="azimuth",
+    )
+    await session.flush()
+    # запуск смены
+    r = await route_text_command(
+        bus, sessions, platform="console", platform_user_id=user,
+        text="build go", idempotency_key=_key(),
+    )
+    assert "улетаете на стройку" in r.message
+    assert station_app.is_working(character)
+
+    # прочие команды — блокировка с подсказкой
+    for cmd in ("arena", "hall ops", "launch", "босс"):
+        blocked = await route_text_command(
+            bus, sessions, platform="console", platform_user_id=user,
+            text=cmd, idempotency_key=_key(),
+        )
+        assert "только кнопка «Прервать смену»" in blocked.message, cmd
+
+    # «ui» разрешён (перезагрузка клавиатуры)
+    ui = await route_text_command(
+        bus, sessions, platform="console", platform_user_id=user,
+        text="ui", idempotency_key=_key(),
+    )
+    assert "Прервать" not in ui.message
+
+    # клавиатура — только отмена смены
+    from app.keyboards import keyboard_for_character
+
+    kb = await keyboard_for_character(session, character.id)
+    assert kb is not None
+    rows = [[b["action"]["label"] for b in row] for row in kb["buttons"]]
+    assert rows == [["✖ Прервать стройку"]]
+
+    # «build cancel» — выход со стройки, часы зачтены
+    done = await route_text_command(
+        bus, sessions, platform="console", platform_user_id=user,
+        text="build cancel", idempotency_key=_key(),
+    )
+    assert "Прервана" in done.message or "прервана" in done.message
+    assert not station_app.is_working(character)
+
+    # после смены команды снова доступны
+    after = await route_text_command(
+        bus, sessions, platform="console", platform_user_id=user,
+        text="босс", idempotency_key=_key(),
+    )
+    assert "спокойно" in after.message or "Флотилия" in after.message

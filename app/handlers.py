@@ -1354,8 +1354,10 @@ async def cmd_build(session: AsyncSession, ctx: CommandContext, args: dict[str, 
         result = await station_app.start_shift(session, character)
         return CommandResult(
             message=(
-                f"🏗 Вы улетаете на стройку станции: смена {result['hours']:.0f} ч. "
-                "По окончании — автоматический возврат в космопорт. Отмена: «стройка отмена»."
+                f"🏗 Вы улетаете на стройку станции: смена {result['hours']:.0f} ч.\n"
+                "Пока идёт смена, доступна только кнопка «Прервать смену» — остальные "
+                "разделы откроются по возвращении в космопорт.\n"
+                "Отработанные часы зачислятся автоматически."
             )
         )
     if sub in ("отмена", "cancel", "прервать"):
