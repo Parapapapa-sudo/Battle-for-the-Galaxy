@@ -106,13 +106,22 @@ async def test_boss_real_battle_energy_and_contributions(session, seeded):
 
 
 @requires_db
-async def test_boss_energy_recharge_kill_and_relations(session, seeded):
+async def test_boss_energy_recharge_kill_and_relations(session, seeded, monkeypatch):
     """Энергия восстанавливается; убийство — итоговые награды; копилка отношений."""
     from datetime import UTC, datetime, timedelta
 
+    from app import announcements
     from app import contributions as contrib
     from app.characters import grant_items, list_inventory
     from app.models_game import Faction, FactionNeutralRelation
+
+    posts: list[str] = []
+
+    async def _fake_post(text: str) -> bool:
+        posts.append(text)
+        return True
+
+    monkeypatch.setattr(announcements, "post_wall", _fake_post)
 
     await session.execute(
         sa.text("UPDATE config_params SET value='5'::jsonb WHERE key='nboss.energy_max'")
@@ -141,6 +150,7 @@ async def test_boss_energy_recharge_kill_and_relations(session, seeded):
     boss = await neutral_boss.current_boss(session, character.faction_id)
     assert boss is not None
     assert boss.hp_total == 50
+    assert posts and "Нападение" in posts[0] and "«Босс»" in posts[0]  # анонс в группу
     neutral = await session.get(Faction, boss.neutral_id)
     assert neutral.code == "dark_cartel"  # наихудшие отношения
 

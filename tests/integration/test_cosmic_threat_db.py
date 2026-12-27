@@ -21,14 +21,24 @@ async def _character(session, seeded, faction: str = "azimuth"):
     return character
 
 
-def _force_spawn(monkeypatch, type_code: str = "regenerator") -> None:
+def _force_spawn(monkeypatch, type_code: str = "regenerator") -> list[str]:
     from datetime import UTC, datetime, timedelta
+
+    from app import announcements
 
     monkeypatch.setattr(cosmic_threat, "spawn_day", lambda week, code: 0)
     monkeypatch.setattr(cosmic_threat, "spawn_type", lambda week, code: type_code)
     monkeypatch.setattr(
         cosmic_threat, "week_start", lambda week: datetime.now(UTC) - timedelta(seconds=1)
     )
+    posts: list[str] = []
+
+    async def _fake_post(text: str) -> bool:
+        posts.append(text)
+        return True
+
+    monkeypatch.setattr(announcements, "post_wall", _fake_post)
+    return posts
 
 
 @requires_db

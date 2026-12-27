@@ -157,6 +157,14 @@ async def _spawn(
     )
     session.add(threat)
     await session.flush()
+    from app import announcements
+
+    await announcements.post_wall(
+        f"☄️ Угроза из космоса!\n"
+        f"К «{faction.name}» приближается {TYPES[type_code]['name'].lower()} — "
+        "победить его можно только объединив усилия всей фракции!\n"
+        "Чтобы вступить в сражение: Космопорт → «Операции» → «Космоугроза»."
+    )
     return threat
 
 

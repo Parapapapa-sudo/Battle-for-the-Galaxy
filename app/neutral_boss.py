@@ -157,6 +157,15 @@ async def _spawn(session: AsyncSession, faction: Faction) -> NeutralBoss:
     )
     session.add(boss)
     await session.flush()
+    neutral = await _faction(session, boss.neutral_id)
+    from app import announcements
+
+    await announcements.post_wall(
+        f"⚔️ Нападение на «{faction.name}»!\n"
+        f"Флотилия «{neutral.name if neutral else '?'}» вторглась в сектор фракции. "
+        "Уничтожьте её до вторника!\n"
+        "Чтобы вступить в сражение: Космопорт → «Операции» → «Босс»."
+    )
     return boss
 
 
