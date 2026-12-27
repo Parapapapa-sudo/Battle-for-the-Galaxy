@@ -104,12 +104,19 @@ async def test_threat_escape_debuffs_and_repair_cost(session, seeded, monkeypatc
     threat.hull_left = 0  # корпус флотилии пробит
     await session.flush()
     data = await cosmic_threat.threat_status(session, character)
-    assert data["threat"].status == "escaped"
+    assert "calm" in data and data["calm"]["has_last"]
+    assert data["calm"]["defeated"] is False  # угроза сбежала, не уничтожена
 
     quant_mult = await cosmic_threat.threat_debuff_mult(session, character, "quant")
     repair_mult = await cosmic_threat.threat_debuff_mult(session, character, "repair")
     assert quant_mult == 0.75
     assert repair_mult == 1.5
+
+    # тихий режим: угроза сбежала — итоги последней битвы
+    calm = await cosmic_threat.threat_status(session, character)
+    assert "calm" in calm and calm["calm"]["has_last"]
+    text = cosmic_threat.format_status(calm)
+    assert "Сейчас спокойно" in text and "не отбита" in text
 
 
 @requires_db
@@ -134,7 +141,7 @@ async def test_threat_defeat_rewards(session, seeded, monkeypatch):
     threat.created_at = datetime.now(UTC) - timedelta(seconds=3)
     await session.flush()
     data = await cosmic_threat.threat_status(session, character)
-    assert data["threat"].status == "defeated"
+    assert "calm" in data and data["calm"]["has_last"] and data["calm"]["defeated"]
 
     from app.characters import list_inventory
 

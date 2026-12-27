@@ -187,6 +187,13 @@ async def test_boss_energy_recharge_kill_and_relations(session, seeded, monkeypa
     assert await contrib.event_total(session, dmg_key) == 60
     assert await contrib.event_total(session, contrib_key) == 50
 
+    # тихий режим: босс повержен — итоги последней битвы и «сейчас спокойно»
+    calm = await neutral_boss.boss_status(session, character)
+    assert "calm" in calm and calm["calm"]["has_last"] and calm["calm"]["defeated"]
+    text = neutral_boss.format_status(calm)
+    assert "Сейчас спокойно" in text and "победа фракции" in text
+    assert any(character.name in line for line in text.splitlines())  # топ-3 урона
+
 
 @requires_db
 async def test_season_rollover_soft_reset_and_rewards(session, seeded):

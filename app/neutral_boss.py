@@ -563,10 +563,62 @@ async def invest(
 # --- статус ----------------------------------------------------------------------
 
 
+async def _last_battle(session: AsyncSession, faction_id: Any) -> NeutralBoss | None:
+    """Последняя завершённая битва фракции (идущая сейчас не считается)."""
+    cycle = current_cycle()
+    now = datetime.now(UTC)
+    return await session.scalar(
+        sa.select(NeutralBoss)
+        .where(
+            NeutralBoss.faction_id == faction_id,
+            sa.or_(
+                NeutralBoss.cycle < cycle,
+                NeutralBoss.status != "active",
+                NeutralBoss.ends_at <= now,
+            ),
+        )
+        .order_by(NeutralBoss.cycle.desc(), NeutralBoss.created_at.desc())
+        .limit(1)
+    )
+
+
+async def calm_status(session: AsyncSession, character: Character) -> dict[str, Any]:
+    """Итоги последней битвы + «сейчас спокойно» (босс неактивен)."""
+    last = await _last_battle(session, character.faction_id)
+    if last is None:
+        return {"calm": {"has_last": False}}
+    faction = await _faction(session, last.faction_id)
+    neutral = await _faction(session, last.neutral_id)
+    defeated = last.status == "defeated" or int(last.hp_left) <= 0
+    dmg_key, _ = event_keys(last.cycle, faction.code if faction else "?")
+    top_raw = await contributions.top_players(session, dmg_key, limit=3)
+    top: list[tuple[str, int]] = []
+    for cid, points in top_raw:
+        char = await session.get(Character, cid)
+        top.append((char.name if char else "?", int(points)))
+    return {
+        "calm": {
+            "has_last": True,
+            "neutral_name": neutral.name if neutral else "?",
+            "defeated": defeated,
+            "hp_left": int(last.hp_left),
+            "hp_total": int(last.hp_total),
+            "top": top,
+        }
+    }
+
+
 async def boss_status(session: AsyncSession, character: Character) -> dict[str, Any]:
     boss = await current_boss(session, character.faction_id)
     if boss is None:
         raise DomainError("no_faction", "Нужна фракция для битвы с боссом.")
+    active = (
+        boss.status == "active"
+        and int(boss.hp_left) > 0
+        and boss.ends_at > datetime.now(UTC)
+    )
+    if not active:
+        return await calm_status(session, character)
     row = await my_row(session, boss.id, character.id)
     energy, max_energy, next_in = await energy_state(session, boss, row)
     faction = await _faction(session, boss.faction_id)
@@ -591,6 +643,8 @@ async def boss_status(session: AsyncSession, character: Character) -> dict[str, 
 
 
 def format_status(data: dict[str, Any]) -> str:
+    if "calm" in data:
+        return _format_calm(data["calm"])
     boss: NeutralBoss = data["boss"]
     hp_left, hp_total = int(boss.hp_left), int(boss.hp_total)
     pct = 100 * hp_left / max(1, hp_total)
@@ -635,11 +689,38 @@ def format_status(data: dict[str, Any]) -> str:
         lines += [
             divider,
             (
-                f"⚔ «В сражение» — 1⚡ за атаку. Реальный бой, ~2 хода до гибели "
-                f"корпуса — спасают модули и стимы. Лимит: {data['rounds']} раундов. "
+                f"⚔ «В сражение» — 1⚡ за атаку. Лимит: {data['rounds']} раундов. "
                 "Вложите ресурсы во «Вклад», чтобы ослабить флотилию."
             ),
         ]
+    return "\n".join(lines)
+
+
+def _format_calm(calm: dict[str, Any]) -> str:
+    """Раздел босса вне битвы: итоги последней + «сейчас спокойно»."""
+    divider = "▬▬▬▬▬▬▬▬▬▬▬▬▬▬"
+    lines = ["🕊 Сейчас спокойно — битва с боссом не идёт."]
+    if not calm.get("has_last"):
+        lines += [
+            divider,
+            "Битв ещё не было. Первый босс появится в среду.",
+        ]
+        return "\n".join(lines)
+    lines += [
+        divider,
+        f"Последняя битва: флотилия «{calm['neutral_name']}»",
+        (
+            "Исход: 🏆 победа фракции"
+            if calm["defeated"]
+            else "Исход: 💀 босс ушёл непобеждённым"
+        ),
+        f"Прочность босса к концу: {calm['hp_left']:,} / {calm['hp_total']:,}",
+    ]
+    medals = ("🥇", "🥈", "🥉")
+    for place, (name, damage) in enumerate(calm.get("top") or []):
+        if place < len(medals):
+            lines.append(f"{medals[place]} {name} — {damage:,} урона")
+    lines += [divider, "⏳ Новый босс — в среду."]
     return "\n".join(lines)
 
 

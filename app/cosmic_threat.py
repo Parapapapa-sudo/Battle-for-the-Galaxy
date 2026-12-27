@@ -476,37 +476,74 @@ async def threat_debuff_mult(session: AsyncSession, character: Character, kind: 
     return 1.0
 
 
+async def _last_threat(session: AsyncSession, faction_id: Any) -> CosmicThreat | None:
+    """Последняя завершённая угроза фракции (активная не считается)."""
+    return await session.scalar(
+        sa.select(CosmicThreat)
+        .where(CosmicThreat.faction_id == faction_id, CosmicThreat.status != "active")
+        .order_by(CosmicThreat.week.desc(), CosmicThreat.created_at.desc())
+        .limit(1)
+    )
+
+
 async def threat_status(session: AsyncSession, character: Character) -> dict[str, Any]:
     threat = await current_threat(session, character.faction_id, for_view=True)
-    if threat is None:
-        return {"threat": None}
-    await _resolve_pending(session, threat)
-    faction = await session.get(Faction, threat.faction_id)
-    key = _points_key(threat, faction.code if faction else "?")
-    mine = await contributions.player_row(session, key, character.id)
-    idx = await _session_idx(threat, session)
-    action = await my_action(session, threat, character.id, idx)
-    return {
-        "threat": threat,
-        "type": TYPES[threat.type_code],
-        "faction_name": faction.name if faction else "?",
-        "phases_passed": _phases_passed(threat),
-        "session_left": await session_left_sec(threat, session),
-        "my_points": int(mine.points),
-        "acted": action is not None,
-        "session_idx": idx,
-    }
+    if threat is not None:
+        await _resolve_pending(session, threat)
+        if threat.status == "active":
+            faction = await session.get(Faction, threat.faction_id)
+            key = _points_key(threat, faction.code if faction else "?")
+            mine = await contributions.player_row(session, key, character.id)
+            idx = await _session_idx(threat, session)
+            action = await my_action(session, threat, character.id, idx)
+            return {
+                "threat": threat,
+                "type": TYPES[threat.type_code],
+                "faction_name": faction.name if faction else "?",
+                "phases_passed": _phases_passed(threat),
+                "session_left": await session_left_sec(threat, session),
+                "my_points": int(mine.points),
+                "acted": action is not None,
+                "session_idx": idx,
+            }
+    last = await _last_threat(session, character.faction_id)
+    calm: dict[str, Any] = {"has_last": last is not None}
+    if last is not None:
+        calm.update(
+            type_name=TYPES[last.type_code]["name"],
+            defeated=last.status == "defeated",
+            debuff_until=last.debuff_until.isoformat() if last.debuff_until else None,
+        )
+    return {"calm": calm}
 
 
 def format_status(data: dict[str, Any]) -> str:
     threat: CosmicThreat | None = data.get("threat")
     divider = "▬▬▬▬▬▬▬▬▬▬▬▬▬▬"
-    if threat is None:
-        return (
-            "☄️ Космоугрозы сейчас нет.\n\n"
-            "Раз в неделю в случайный день четверга–субботы из глубин космоса "
-            "приходит органика — следите за «Операциями»."
-        )
+    if "calm" in data:
+        calm = data["calm"]
+        lines = ["🕊 Сейчас спокойно — угрозы из космоса нет."]
+        if not calm.get("has_last"):
+            lines += [divider, "Атак ещё не было. Угроза приходит в случайный день четверга–субботы."]
+        else:
+            lines += [
+                divider,
+                f"Последняя угроза: {calm['type_name']}",
+                (
+                    "Исход: 🏆 уничтожена фракцией, награды выданы"
+                    if calm["defeated"]
+                    else "Исход: 💀 не отбита — фракция получила дебафы"
+                    + (
+                        f" (до {calm['debuff_until'][:10]})"
+                        if calm.get("debuff_until")
+                        else ""
+                    )
+                ),
+                divider,
+                "☄️ Следующая — в случайный день четверга–субботы.",
+            ]
+        return "\n".join(lines)
+    assert threat is not None  # threat_status: либо "calm", либо активная угроза
     spec = data["type"]
     hp_left, hp_total = int(threat.hp_left), int(threat.hp_total)
     pct = 100 * hp_left / max(1, hp_total)
