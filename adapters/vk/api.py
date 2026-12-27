@@ -151,6 +151,31 @@ class VkApi:
         doc = saved["doc"]
         return f"doc{doc['owner_id']}_{doc['id']}"
 
+    async def upload_wall_photo(self, path: Path) -> str:
+        """Загрузка фото для поста на стене: upload-сервер → файл → saveWallPhoto.
+
+        Возвращает attachment «photo<owner>_<id>» — его же кэшируем в images.cache
+        и переиспользуем в wall.post (как и message-фото из прогрева паков).
+        """
+        content = await asyncio.to_thread(path.read_bytes)
+        server = await self.call("photos.getWallUploadServer")
+        resp = await self._http.post(
+            server["upload_url"], files={"photo": (path.name, content)}
+        )
+        uploaded = resp.json()
+        if not uploaded.get("photo"):
+            raise VkApiError(
+                -1, f"wall upload server returned no photo: {resp.text[:200]}"
+            )
+        saved = await self.call(
+            "photos.saveWallPhoto",
+            server=uploaded["server"],
+            photo=uploaded["photo"],
+            hash=uploaded["hash"],
+        )
+        photo = saved[0]
+        return f"photo{photo['owner_id']}_{photo['id']}"
+
 
 class VkSender:
     """Отправитель outbox: персонаж → его VK-привязки → messages.send."""

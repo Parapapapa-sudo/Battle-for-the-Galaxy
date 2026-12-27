@@ -33,8 +33,8 @@ def _force_spawn(monkeypatch, type_code: str = "regenerator") -> list[str]:
     )
     posts: list[str] = []
 
-    async def _fake_post(text: str) -> bool:
-        posts.append(text)
+    async def _fake_post(*args: object, **kwargs: object) -> bool:
+        posts.append(str(args[1]))
         return True
 
     monkeypatch.setattr(announcements, "post_wall", _fake_post)

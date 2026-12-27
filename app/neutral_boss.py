@@ -161,10 +161,12 @@ async def _spawn(session: AsyncSession, faction: Faction) -> NeutralBoss:
     from app import announcements
 
     await announcements.post_wall(
-        f"⚔️ Нападение на «{faction.name}»!\n"
-        f"Флотилия «{neutral.name if neutral else '?'}» вторглась в сектор фракции. "
-        "Уничтожьте её до вторника!\n"
-        "Чтобы вступить в сражение: Космопорт → «Операции» → «Босс»."
+        session,
+        "⚔️ НАПАДЕНИЕ НА ФРАКЦИЮ\n\n"
+        f"Флотилия «{neutral.name if neutral else '?'}» вторглась в сектор "
+        f"фракции «{faction.name}». Уничтожьте её до вторника!\n\n"
+        "Чтобы вступить в сражение: Космопорт → «Операции» → «Босс».",
+        announcements.announcement_image("boss"),
     )
     return boss
 
@@ -599,31 +601,45 @@ def format_status(data: dict[str, Any]) -> str:
     dome = sys_by_code["dome"]["level"]
     targeting = sys_by_code["targeting"]["level"]
     reactors = sys_by_code["reactors"]["level"]
+    divider = "▬▬▬▬▬▬▬▬▬▬▬▬▬▬"
 
     if boss.status != "active" or hp_left <= 0:
-        head = "💀 Флотилия повержена — фракция празднует победу!"
+        body = f"Прочность: 0 / {hp_total:,}\n💀 Флотилия повержена — фракция празднует победу!"
     else:
-        head = f"{'💀 ПОВЕРЖЕН' if hp_left <= 0 else f'{hp_left:,} / {hp_total:,} прочности'}\n{bar} {pct:.0f}%"
+        body = f"Прочность: {hp_left:,} / {hp_total:,}\n{bar} {pct:.0f}%"
     lines = [
-        f"👹 Флотилия «{data['neutral_name']}» против «{data['faction_name']}»",
-        head,
+        f"👹 Флотилия «{data['neutral_name']}» ⚔ «{data['faction_name']}»",
+        divider,
+        body,
         f"⏳ До конца цикла: ~{hours_left} ч",
-        f"Ваш урон: {data['my_damage']:,} ({data['my_hits']} атак) · Вклад: {data['my_contrib']:,}",
-        "Ослабление от вклада: "
-        f"прочность −{siege}%, урон флотилии −{dome}%, "
-        f"ваш урон +{targeting}%, энергия +{reactors}",
-        f"⚡ Энергия: {data['energy']}/{data['energy_max']}"
-        + (
-            f" (следующая через {_fmt_duration(data['next_energy_in'])})"
-            if data["next_energy_in"]
-            else ""
+        divider,
+        "📊 Ваша статистика",
+        f"▪ Урон: {data['my_damage']:,} ({data['my_hits']} атак)",
+        f"▪ Вклад: {data['my_contrib']:,}",
+        (
+            f"▪ ⚡ Энергия: {data['energy']}/{data['energy_max']}"
+            + (
+                f" (след. через {_fmt_duration(data['next_energy_in'])})"
+                if data["next_energy_in"]
+                else ""
+            )
         ),
+        divider,
+        "🏗 Ослабление от вклада фракции",
+        f"▪ Прочность босса: −{siege}%",
+        f"▪ Урон босса: −{dome}%",
+        f"▪ Ваш урон: +{targeting}%",
+        f"▪ Энергия всех: +{reactors}",
     ]
     if boss.status == "active" and hp_left > 0:
-        lines.append(
-            f"Правила: реальный бой, ~2 хода до гибели корпуса — спасают модули и стимы. "
-            f"Лимит: {data['rounds']} раундов."
-        )
+        lines += [
+            divider,
+            (
+                f"⚔ «В сражение» — 1⚡ за атаку. Реальный бой, ~2 хода до гибели "
+                f"корпуса — спасают модули и стимы. Лимит: {data['rounds']} раундов. "
+                "Вложите ресурсы во «Вклад», чтобы ослабить флотилию."
+            ),
+        ]
     return "\n".join(lines)
 
 

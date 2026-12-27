@@ -160,10 +160,13 @@ async def _spawn(
     from app import announcements
 
     await announcements.post_wall(
-        f"☄️ Угроза из космоса!\n"
-        f"К «{faction.name}» приближается {TYPES[type_code]['name'].lower()} — "
-        "победить его можно только объединив усилия всей фракции!\n"
-        "Чтобы вступить в сражение: Космопорт → «Операции» → «Космоугроза»."
+        session,
+        "☄️ УГРОЗА ИЗ КОСМОСА\n\n"
+        f"К фракции «{faction.name}» приближается "
+        f"{TYPES[type_code]['name'].lower()} — победить его можно только "
+        "объединив усилия всей фракции!\n\n"
+        "Чтобы вступить в сражение: Космопорт → «Операции» → «Космоугроза».",
+        announcements.announcement_image("threat"),
     )
     return threat
 
@@ -497,11 +500,12 @@ async def threat_status(session: AsyncSession, character: Character) -> dict[str
 
 def format_status(data: dict[str, Any]) -> str:
     threat: CosmicThreat | None = data.get("threat")
+    divider = "▬▬▬▬▬▬▬▬▬▬▬▬▬▬"
     if threat is None:
         return (
-            "☄️ Космоугрозы сейчас нет. Раз в неделю в случайный день "
-            "четверга–субботы из глубин космоса приходит органика — "
-            "следите за «Операциями»."
+            "☄️ Космоугрозы сейчас нет.\n\n"
+            "Раз в неделю в случайный день четверга–субботы из глубин космоса "
+            "приходит органика — следите за «Операциями»."
         )
     spec = data["type"]
     hp_left, hp_total = int(threat.hp_left), int(threat.hp_total)
@@ -511,24 +515,30 @@ def format_status(data: dict[str, Any]) -> str:
     days, rem = divmod(left, 86400)
     hours = rem // 3600
     sess_min = int(data["session_left"]) // 60
+    phases = "⚠️" * data["phases_passed"] or "спокоен"
     lines = [
-        f"☄️ {spec['name']} против «{data['faction_name']}»",
+        f"☄️ {spec['name']} ⚔ «{data['faction_name']}»",
         spec["desc"],
-        f"{hp_left:,} / {hp_total:,} прочности\n{bar} {pct:.0f}%",
-        (
-            f"Корпус флотилии: {int(threat.hull_left):,} / {int(threat.hull_total):,}"
-        ),
-        f"Фаза: {'⚠️ ' * data['phases_passed']}{100 - 25 * data['phases_passed']}%+ агрессии",
-        f"⏱ До конца сессии: {sess_min} мин · До конца битвы: {days} д {hours} ч",
-        f"Ваш вклад: {data['my_points']:,} очков",
-        (
-            "Действие этой сессии: ✅ выбрано"
-            if data["acted"]
-            else "Действие этой сессии: ещё нет — выберите в меню действий."
-        ),
+        divider,
+        f"Прочность: {hp_left:,} / {hp_total:,}\n{bar} {pct:.0f}%",
+        f"Корпус флотилии: {int(threat.hull_left):,} / {int(threat.hull_total):,}",
+        f"Агрессия (фазы 70/40/15%): {phases}",
+        f"⏱ До конца сессии: {sess_min} мин · до конца битвы: {days} д {hours} ч",
+        divider,
+        "📊 Ваша статистика",
+        f"▪ Вклад: {data['my_points']:,} очков",
+        f"▪ Действие сессии: {'✅ выбрано' if data['acted'] else 'ещё нет'}",
     ]
     if threat.status == "defeated":
-        lines.append("🏆 Угроза уничтожена!")
+        lines += [divider, "🏆 Угроза уничтожена! Награды — по итогам топа активности."]
     elif threat.status == "escaped":
-        lines.append("💀 Угроза не отбита — фракция получила дебафы.")
+        lines += [divider, "💀 Угроза не отбита — фракция получила дебафы до конца недели."]
+    else:
+        lines += [
+            divider,
+            (
+                "🎯 Кнопка «Выбрать действие» — один выбор на сессию 30 мин "
+                "(повтор заменяет). Итоги сессии суммируются по всей фракции."
+            ),
+        ]
     return "\n".join(lines)

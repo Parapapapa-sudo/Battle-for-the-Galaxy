@@ -117,8 +117,8 @@ async def test_boss_energy_recharge_kill_and_relations(session, seeded, monkeypa
 
     posts: list[str] = []
 
-    async def _fake_post(text: str) -> bool:
-        posts.append(text)
+    async def _fake_post(*args: object, **kwargs: object) -> bool:
+        posts.append(str(args[1]))
         return True
 
     monkeypatch.setattr(announcements, "post_wall", _fake_post)
@@ -150,7 +150,7 @@ async def test_boss_energy_recharge_kill_and_relations(session, seeded, monkeypa
     boss = await neutral_boss.current_boss(session, character.faction_id)
     assert boss is not None
     assert boss.hp_total == 50
-    assert posts and "Нападение" in posts[0] and "«Босс»" in posts[0]  # анонс в группу
+    assert posts and "НАПАДЕНИЕ" in posts[0] and "«Босс»" in posts[0]  # анонс в группу
     neutral = await session.get(Faction, boss.neutral_id)
     assert neutral.code == "dark_cartel"  # наихудшие отношения
 
