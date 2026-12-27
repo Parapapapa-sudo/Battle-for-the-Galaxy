@@ -1276,6 +1276,11 @@ async def _apply_outcome(
             quant_delta = max(1, int(round(quant_delta * mutators.mult(
                 await mutators.active(session), "event_quant_mult"
             ))))
+            from app import cosmic_threat
+
+            quant_delta = max(1, int(round(
+                quant_delta * await cosmic_threat.threat_debuff_mult(session, character, "quant")
+            )))
             await economy_app.credit(
                 session, character, economy_app.QUANT, quant_delta, reason="event_quant"
             )

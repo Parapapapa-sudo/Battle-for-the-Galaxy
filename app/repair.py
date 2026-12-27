@@ -56,12 +56,21 @@ async def repair_ship(
     if not await needs_repair(session, character):
         raise DomainError("hull_full", "Корабль в полном порядке — ремонт не нужен.")
 
-    removed = await characters.remove_items(session, character, code="repair_kit", qty=1)
-    if removed == 0:
+    removed = 0
+    # дебаф космоугрозы (0093): ремонт дороже — расходуется ceil(mult) комплектов
+    import math
+
+    from app import cosmic_threat
+
+    kits_needed = max(
+        1, math.ceil(await cosmic_threat.threat_debuff_mult(session, character, "repair"))
+    )
+    removed = await characters.remove_items(session, character, code="repair_kit", qty=kits_needed)
+    if removed < kits_needed:
         raise DomainError(
             "no_repair_kit",
-            "В инвентаре нет ремкомплекта. Его можно создать в Мастерской, купить "
-            "в магазине или получить за подработку в Штабе.",
+            f"В инвентаре нет ремкомплектов (нужно {kits_needed}). Его можно создать "
+            "в Мастерской, купить в магазине или получить за подработку в Штабе.",
         )
     # один комплект чинит НЕСКОЛЬКО поломок (repair.kit_fix_count): поломки —
     # осознанная дилемма игрока, а не рутина «починил-после-каждого-боя».

@@ -469,6 +469,9 @@ async def _finish_win(
         if buff_pct > 0:
             quant_reward = max(1, int(round(quant_reward * (1 + buff_pct / 100))))
         quant_reward = max(1, int(round(quant_reward * mutators.mult(_mut, "battle_quant_mult"))))
+        from app import cosmic_threat
+
+        quant_reward = max(1, int(round(quant_reward * await cosmic_threat.threat_debuff_mult(session, character, "quant"))))
         await economy.credit(
             session, character, economy.QUANT, quant_reward, reason="battle_victory"
         )

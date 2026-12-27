@@ -798,6 +798,63 @@ async def api_war(
     }
 
 
+@router.get("/boss")
+async def api_boss(
+    session: AsyncSession = Depends(_session),
+    character: Character = Depends(current_character),
+) -> dict[str, Any]:
+    """Нейтральный босс (read-only; бой и вклад — через бота, «Операции»)."""
+    from app import neutral_boss
+
+    data = await neutral_boss.boss_status(session, character)
+    boss = data["boss"]
+    return {
+        "cycle": boss.cycle,
+        "status": boss.status,
+        "neutral": data["neutral_name"],
+        "faction": data["faction_name"],
+        "hp_left": int(boss.hp_left),
+        "hp_total": int(boss.hp_total),
+        "ends_at": boss.ends_at.isoformat(),
+        "energy": data["energy"],
+        "energy_max": data["energy_max"],
+        "my_damage": data["my_damage"],
+        "my_contrib": data["my_contrib"],
+        "my_hits": data["my_hits"],
+        "systems": data["systems"],
+        "rounds": data["rounds"],
+    }
+
+
+@router.get("/threat")
+async def api_threat(
+    session: AsyncSession = Depends(_session),
+    character: Character = Depends(current_character),
+) -> dict[str, Any]:
+    """Космоугроза (read-only; действия — через бота, «Операции»)."""
+    from app import cosmic_threat
+
+    data = await cosmic_threat.threat_status(session, character)
+    threat = data.get("threat")
+    if threat is None:
+        return {"active": False}
+    return {
+        "active": True,
+        "status": threat.status,
+        "type": data["type"],
+        "faction": data["faction_name"],
+        "hp_left": int(threat.hp_left),
+        "hp_total": int(threat.hp_total),
+        "hull_left": int(threat.hull_left),
+        "hull_total": int(threat.hull_total),
+        "ends_at": threat.ends_at.isoformat(),
+        "session_left": data["session_left"],
+        "my_points": data["my_points"],
+        "acted": data["acted"],
+        "phases_passed": data["phases_passed"],
+    }
+
+
 @router.get("/ref")
 async def api_ref_status(
     session: AsyncSession = Depends(_session),

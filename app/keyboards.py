@@ -313,7 +313,7 @@ async def keyboard_for_character(
         )
         ops_rows = [
             [("hall boss", t("kb_boss", lang)), build_btn],
-            ["arena"],
+            ["arena", ("hall threat", t("kb_threat", lang))],
         ]
         # патруль границы — дело на стадии напряжения войны (раз в ~20 часов)
         from app import war as war_app
@@ -330,6 +330,27 @@ async def keyboard_for_character(
                 [("boss attack", t("kb_boss_fight", lang))],
                 [("hall boss_contrib", t("kb_boss_contrib", lang))],
                 [("hall main", t("kb_hall_main", lang))],
+            ],
+            lang,
+        )
+    if hall == "threat":
+        # ☄️ Космоугроза (0093): выбор действия / в порт.
+        return vk_keyboard(
+            [
+                [("hall threat_act", t("kb_threat_act", lang))],
+                [("hall main", t("kb_hall_main", lang))],
+            ],
+            lang,
+        )
+    if hall == "threat_act":
+        # Действие на сессию: атака / способность / нано-боты / стим.
+        return vk_keyboard(
+            [
+                [("threat атака", t("kb_threat_attack", lang))],
+                [("threat способность", t("kb_threat_power", lang))],
+                [("threat лечение", t("kb_threat_heal", lang))],
+                [("threat предмет", t("kb_threat_item", lang))],
+                [("hall threat", t("kb_threat_back", lang))],
             ],
             lang,
         )

@@ -1195,6 +1195,58 @@ class NeutralBossPlayer(Base):
     hits: Mapped[int] = mapped_column(nullable=False, default=0)
 
 
+class CosmicThreat(Base):
+    """Космоугроза недели фракции (0093): сессии по 30 минут, общий корпус."""
+
+    __tablename__ = "cosmic_threats"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=new_uuid)
+    faction_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("factions.id", ondelete="CASCADE"), nullable=False
+    )
+    week: Mapped[str] = mapped_column(String(10), nullable=False)  # ГГГГ-Www
+    type_code: Mapped[str] = mapped_column(String(16), nullable=False)
+    hp_total: Mapped[int] = mapped_column(nullable=False)
+    hp_left: Mapped[int] = mapped_column(nullable=False)
+    # корпус объединённой флотилии фракции (лечится действиями игроков)
+    hull_total: Mapped[int] = mapped_column(nullable=False)
+    hull_left: Mapped[int] = mapped_column(nullable=False)
+    base_damage: Mapped[int] = mapped_column(nullable=False, default=10)
+    last_session: Mapped[int] = mapped_column(nullable=False, default=-1)
+    # {"<день>": {"<char_id>": число_сессий_с_участием}} — ежедневные награды
+    day_stats: Mapped[dict[str, Any]] = mapped_column(MutDict, default=dict)
+    rewarded_days: Mapped[list[Any]] = mapped_column(MutList, default=list)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="active")
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    debuff_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC)
+    )
+
+
+class CosmicThreatAction(Base):
+    """Действие капитана в сессии угрозы (0093): одно на сессию, повтор заменяет."""
+
+    __tablename__ = "cosmic_threat_actions"
+
+    threat_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("cosmic_threats.id", ondelete="CASCADE"), primary_key=True
+    )
+    session_idx: Mapped[int] = mapped_column(primary_key=True)
+    character_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("characters.id", ondelete="CASCADE"), primary_key=True
+    )
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    power: Mapped[int] = mapped_column(nullable=False, default=0)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC),
+    )
+
+
 class FactionStation(Base):
     """Еженедельная станция фракции (0083): цель в человеко-часах от числа игроков."""
 
@@ -1341,6 +1393,8 @@ __all__ = [
     "CharacterQuest",
     "EffectTemplate",
     "CraftJob",
+    "CosmicThreat",
+    "CosmicThreatAction",
     "EonMarketOrder",
     "EonRateHistory",
     "FactionEvent",

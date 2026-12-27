@@ -172,18 +172,20 @@ const SECTIONS = [
   ["ship", "🚀", "Корабль"],
   ["craft", "🧪", "Крафт"],
   ["shop", "🛒", "Магазин"],
-  ["war", "⚔️", "Война"],
+  ["events", "🗓️", "События"],
   ["journal", "📜", "Журнал"],
   ["help", "❓", "Справка"],
   ["stats", "📊", "Статистика"],
 ];
 const HELP_TABS = [["help", "Справка"], ["lore", "История"]];
+const EVENT_TABS = [["war", "Война"], ["boss", "Босс"], ["threat", "Космоугроза"]];
 const SHIP_TABS = [["info", "Общая информация"], ["inv", "Инвентарь"], ["warehouse", "Склад"], ["waiting", "Ожидание"], ["equip", "Оснащение"]];
 const ICONS = { resource: "⛏️", consumable: "💊", module: "🔩", repair_kit: "🧰", special: "💎", component: "🧩" };
 const RAR = { common: "обычный", rare: "редкий", epic: "эпический", legendary: "легендарный", unique: "уникальный" };
 const VK_HASH = (location.hash || "").replace(/^#/, "") || new URLSearchParams(LP).get("vk_hash") || "";
-let SECTION = "ship", SHIP_TAB = "info", HELP_TAB = "help", CRAFT_TAB = 0, SHOP_TAB = "offers", TOAST = "", ME = null;
-if (["craft", "shop", "journal", "stats"].includes(VK_HASH)) SECTION = VK_HASH;
+let SECTION = "ship", SHIP_TAB = "info", HELP_TAB = "help", CRAFT_TAB = 0, SHOP_TAB = "offers", EVENT_TAB = "war", TOAST = "", ME = null;
+if (["craft", "shop", "journal", "stats", "events"].includes(VK_HASH)) SECTION = VK_HASH;
+else if (["war", "boss", "threat"].includes(VK_HASH)) { SECTION = "events"; EVENT_TAB = VK_HASH; }
 else if (["inv", "equip", "info"].includes(VK_HASH)) { SECTION = "ship"; SHIP_TAB = VK_HASH; }
 
 const $c = () => document.getElementById("content");
@@ -836,6 +838,51 @@ async function viewWar() {
   return card("⚔️ Война фракций", body);
 }
 
+// --- Босс ---------------------------------------------------------------------------
+async function viewBoss() {
+  let b;
+  try { b = await api("/api/boss"); }
+  catch (e) { return card("👹 Босс", `<div class="err">${e.message}</div>`); }
+  const pct = Math.round(100 * b.hp_left / Math.max(1, b.hp_total));
+  const bar = "■".repeat(Math.floor(pct / 10)) + "□".repeat(10 - Math.floor(pct / 10));
+  let body = row("Флотилия", "«" + b.neutral + "» против «" + b.faction + "»")
+    + row("Прочность", b.hp_left.toLocaleString() + " / " + b.hp_total.toLocaleString())
+    + `<div class="qp">${bar} ${pct}%</div>`
+    + row("Ваш урон", b.my_damage.toLocaleString() + " (" + b.my_hits + " атак)")
+    + row("Ваш вклад", b.my_contrib.toLocaleString())
+    + row("Энергия", b.energy + " / " + b.energy_max);
+  if (b.status !== "active") body += `<div class="note">💀 Флотилия повержена — победа фракции.</div>`;
+  else body += `<div class="note">Бой и вклад — в чате бота: «Операции» → «Босс». Лимит: ${b.rounds} раундов.</div>`;
+  if (b.systems && b.systems.length) {
+    body += `<div class="note">` + b.systems.map(s => `${s.name}: ур. ${s.level}`).join(" · ") + `</div>`;
+  }
+  return card("👹 Босс нейтральной фракции", body);
+}
+
+// --- Космоугроза ---------------------------------------------------------------------
+async function viewThreat() {
+  const t = await api("/api/threat");
+  if (!t.active) {
+    return card("☄️ Космоугроза", `<div class="note">Угрозы сейчас нет. Раз в неделю в случайный день четверга–субботы из глубин космоса приходит органика.</div>`);
+  }
+  const pct = Math.round(100 * t.hp_left / Math.max(1, t.hp_total));
+  const bar = "■".repeat(Math.floor(pct / 10)) + "□".repeat(10 - Math.floor(pct / 10));
+  let body = row(t.type.name, t.type.desc)
+    + row("Прочность", t.hp_left.toLocaleString() + " / " + t.hp_total.toLocaleString())
+    + `<div class="qp">${bar} ${pct}%</div>`
+    + row("Корпус флотилии", t.hull_left.toLocaleString() + " / " + t.hull_total.toLocaleString())
+    + row("До конца сессии", Math.round(t.session_left / 60) + " мин")
+    + row("Ваш вклад", t.my_points.toLocaleString())
+    + row("Действие сессии", t.acted ? "✅ выбрано" : "ещё нет");
+  if (t.status === "defeated") body += `<div class="note">🏆 Угроза уничтожена!</div>`;
+  else if (t.status === "escaped") body += `<div class="note">💀 Угроза не отбита — фракция получила дебафы.</div>`;
+  else body += `<div class="note">Действия — в чате бота: «Операции» → «Космоугроза». Одно действие за сессию 30 мин.</div>`;
+  return card("☄️ Космоугроза", body);
+}
+
+function goEventTab(id) { EVENT_TAB = id; render(); }
+
+
 // --- Лор ---------------------------------------------------------------------------
 const LORE_HTML = `
 <div class="lore">
@@ -975,7 +1022,13 @@ async function render() {
         `<button class="${SHOP_TAB === id ? "active" : ""}" onclick="goShopTab('${id}')">${label}</button>`).join("") + `</div>`;
       html += SHOP_TAB === "perks" ? await viewShopPerks() : await viewShop();
     }
-    else if (SECTION === "war") html += await viewWar();
+    else if (SECTION === "events") {
+      html += `<div class="subtabs">` + EVENT_TABS.map(([id, label]) =>
+        `<button class="${EVENT_TAB === id ? "active" : ""}" onclick="goEventTab('${id}')">${label}</button>`).join("") + `</div>`;
+      html += EVENT_TAB === "boss" ? await viewBoss()
+        : EVENT_TAB === "threat" ? await viewThreat()
+        : await viewWar();
+    }
     else if (SECTION === "help") {
       html += `<div class="subtabs">` + HELP_TABS.map(([id, label]) =>
         `<button class="${HELP_TAB === id ? "active" : ""}" onclick="goHelpTab('${id}')">${label}</button>`).join("") + `</div>`;

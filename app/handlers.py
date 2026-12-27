@@ -1094,6 +1094,8 @@ HALL_TITLES = {
     "ops": "hall_ops",
     "boss": "hall_boss",
     "boss_contrib": "hall_boss_contrib",
+    "threat": "hall_threat",
+    "threat_act": "hall_threat_act",
 }
 
 
@@ -1122,6 +1124,18 @@ async def cmd_hall(session: AsyncSession, ctx: CommandContext, args: dict[str, A
 
         data = await neutral_boss.boss_status(session, character)
         message = neutral_boss.format_contrib_menu(data["systems"], data, lang)
+        image_pack = "port_ops"
+    elif hall == "threat":
+        from app import cosmic_threat
+
+        data = await cosmic_threat.threat_status(session, character)
+        message = cosmic_threat.format_status(data)
+        image_pack = "port_ops"
+    elif hall == "threat_act":
+        from app import cosmic_threat
+
+        data = await cosmic_threat.threat_status(session, character)
+        message = cosmic_threat.format_status(data) + "\n\nВыберите действие на сессию:"
         image_pack = "port_ops"
     return CommandResult(message=message, image_pack=image_pack)
 
@@ -1279,6 +1293,32 @@ async def _boss_invest(
         boss = result["boss"]
         lines.append(f"Прочность флотилии: {int(boss.hp_left):,} / {int(boss.hp_total):,}")
     return CommandResult(message="\n".join(lines))
+
+
+async def cmd_threat(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
+    """Космоугроза (0093): «угроза» — статус, «угроза атака|способность|лечение|предмет» — действие."""
+    from app import cosmic_threat
+
+    character = await _load(session, ctx)
+    sub = str(args.get("rest", "")).strip().lower()
+    kinds = {
+        "атака": "attack", "attack": "attack",
+        "способность": "power", "power": "power",
+        "лечение": "heal", "heal": "heal", "нано": "heal",
+        "предмет": "item", "item": "item", "стим": "item",
+    }
+    if sub in kinds:
+        result = await cosmic_threat.choose_action(session, character, kinds[sub])
+        replaced = " (заменено предыдущее)" if result["replaced"] else ""
+        return CommandResult(
+            message=(
+                f"🎯 Действие выбрано: {result['name']}{replaced}.\n"
+                f"Итоги — в конце сессии (осталось {result['session_left'] // 60} мин). "
+                "Повторный выбор заменяет действие."
+            )
+        )
+    data = await cosmic_threat.threat_status(session, character)
+    return CommandResult(message=cosmic_threat.format_status(data))
 
 
 async def cmd_ref(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
@@ -1761,6 +1801,9 @@ CHARACTER_COMMANDS: dict[str, Any] = {
     # еженедельный босс фракции
     "boss": cmd_boss,
     "босс": cmd_boss,
+    "threat": cmd_threat,
+    "угроза": cmd_threat,
+    "космоугроза": cmd_threat,
     # реферальная программа
     "ref": cmd_ref,
     "реф": cmd_ref,

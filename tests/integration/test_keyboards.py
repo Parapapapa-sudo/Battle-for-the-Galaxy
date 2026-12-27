@@ -176,7 +176,7 @@ async def test_port_halls_navigation(session, seeded):
     assert kb is not None
     rows = [[b["action"]["label"] for b in row] for row in kb["buttons"]]
     assert rows[0] == ["👹 Босс", "🏗 На стройку"]
-    assert rows[1] == ["⚔️ Арена"]
+    assert rows[1] == ["⚔️ Арена", "☄️ Космоугроза"]
     assert rows[-1] == ["🏢 В основной зал"]
 
     # зал босса (0092): сражение / вклад / в порт
