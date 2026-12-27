@@ -135,3 +135,35 @@ async def _admins(session) -> Any:
     from tests.integration.test_admin_db import _admins as real
 
     return await real(session)
+
+
+@requires_db
+async def test_story_exit_hides_choice_buttons_in_port(session, seeded):
+    """После «выход в космопорт» кнопки выборов шага не прилипают к меню порта."""
+    from app.keyboards import keyboard_for_character
+
+    character = await _character(session, seeded, "Выходец")
+    await story.show(session, character)
+    assert story.awaiting_choice(character)  # внутри сюжета кнопки есть
+
+    await story.exit_story(session, character)
+    assert story.awaiting_choice(character) is None  # флаг awaiting сохранён…
+    assert (character.story_state or {}).get("awaiting") is True  # …прогресс шага
+    assert not story.in_story(character)
+
+    kb = await keyboard_for_character(session, character.id)
+    assert kb is not None
+    import json as _json
+
+    commands = [
+        _json.loads(b["action"].get("payload", "{}")).get("cmd", "")
+        for row in kb["buttons"]
+        for b in row
+        if b["action"].get("type") == "text"
+    ]
+    assert not any(cmd.startswith("story ") for cmd in commands)  # выборов шага нет
+    assert "story" in commands  # кнопка входа «📖 Сюжет» на месте
+
+    # возврат в сюжет — кнопки снова на месте
+    await story.show(session, character)
+    assert story.awaiting_choice(character)

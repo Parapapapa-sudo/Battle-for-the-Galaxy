@@ -171,9 +171,13 @@ def in_story(character: Character) -> bool:
 
 
 def awaiting_choice(character: Character) -> list[dict[str, Any]] | None:
-    """Выборы текущего шага (для клавиатуры), если игрок стоит на шаге."""
+    """Выборы текущего шага — только внутри сюжетного состояния.
+
+    После «выход в космопорт» флаг awaiting сохраняется (прогресс шага), но
+    кнопки выборов не показываются — иначе они «прилипают» к меню порта.
+    """
     state = dict(character.story_state or {})
-    if state.get("awaiting"):
+    if state.get("mode") == "story" and state.get("awaiting"):
         return list(state.get("choices") or [])
     return None
 
