@@ -307,9 +307,12 @@ async def _finish_boss(
     if defeated:
         ship.current_hull = max(1, ship.current_hull)  # без поломок и потерь добычи
 
-    from app import faction_boss
+    from app import neutral_boss
 
-    result = await faction_boss.record_damage(session, character, damage, killed=killed)
+    result = await neutral_boss.record_damage(
+        session, character, damage, killed=killed,
+        rounds=int(battle.state.get("turn_no", 0)),
+    )
     killed = killed or bool(result.get("killed"))
     battle.status = "won" if killed else battle.status
     if killed:

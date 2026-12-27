@@ -94,6 +94,21 @@ async def route_text_command(
                         session=session,
                         reply_via_outbox=False,
                     )
+                # ввод количества во «Вкладе» босса (0092): число в зале вклада
+                if (
+                    cmd.isdigit()
+                    and (character.hall or "") == "boss_contrib"
+                    and (character.contrib_state or {}).get("system")
+                ):
+                    return await bus.execute(
+                        character_id=character.id,
+                        command="boss",
+                        args={"rest": f"кол {cmd}"},
+                        handler=CHARACTER_COMMANDS["boss"],
+                        idempotency_key=idempotency_key,
+                        session=session,
+                        reply_via_outbox=False,
+                    )
                 # цифровой ответ на интерактивное событие: кнопки «1»/«2» с клавиатуры
                 if cmd.isdigit():
                     from app.expeditions import _current_offered_event, get_ongoing_expedition

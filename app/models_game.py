@@ -153,6 +153,8 @@ class Character(Base, TimestampMixin):
     # сюжет (0090): номер текущей главы и состояние шага
     story_chapter: Mapped[int] = mapped_column(nullable=False, default=0)
     story_state: Mapped[dict[str, Any]] = mapped_column(MutDict, default=dict)
+    # состояние ввода количества во «Вкладе» босса (0092): {"system": code}
+    contrib_state: Mapped[dict[str, Any]] = mapped_column(MutDict, default=dict)
     # сезоны PvP (0080): номер сезона после последнего сжатия рейтинга
     pvp_season: Mapped[int] = mapped_column(nullable=False, default=0)
     # рейтинг на момент смены сезона — для наград по итогам
@@ -1097,6 +1099,102 @@ class EventContribution(Base):
     )
 
 
+class FactionNeutralRelation(Base):
+    """Общая копилка репутации основной фракции ↔ нейтральная (0092).
+
+    Дельты личной репутации игроков основных фракций у нейтральных фракций
+    суммируются сюда; по наихудшей паре каждую среду выбирается босс.
+    """
+
+    __tablename__ = "faction_neutral_relations"
+
+    faction_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("factions.id", ondelete="CASCADE"), primary_key=True
+    )
+    neutral_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("factions.id", ondelete="CASCADE"), primary_key=True
+    )
+    value: Mapped[int] = mapped_column(nullable=False, default=0)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC),
+    )
+
+
+class NeutralBoss(Base):
+    """Босс нейтральной фракции цикла среда→вторник (0092).
+
+    Появляется лениво при первом обращении; нейтральная фракция — с
+    наихудшими отношениями из faction_neutral_relations. HP и урон считаются
+    от состава фракции (одинаковая сложность при любом числе игроков).
+    """
+
+    __tablename__ = "neutral_bosses"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=new_uuid)
+    faction_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("factions.id", ondelete="CASCADE"), nullable=False
+    )
+    cycle: Mapped[str] = mapped_column(String(10), nullable=False)  # ГГГГ-Www
+    neutral_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("factions.id", ondelete="CASCADE"), nullable=False
+    )
+    hp_total: Mapped[int] = mapped_column(nullable=False)
+    hp_left: Mapped[int] = mapped_column(nullable=False)
+    # базовый урон до ослабления (≈ половина среднего корпуса игроков — смерть за 2 хода)
+    base_damage: Mapped[int] = mapped_column(nullable=False, default=50)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="active")
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC)
+    )
+
+
+class BossSystem(Base):
+    """Объект вклада босса (0092): накопленные очки ресурсов.
+
+    Уровень выводится из очков: стоимость уровней растёт в геометрической
+    прогрессии (cost = base·growth^lvl), поэтому ослабить босса «в ноль»
+    невозможно.
+    """
+
+    __tablename__ = "boss_systems"
+
+    boss_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("neutral_bosses.id", ondelete="CASCADE"), primary_key=True
+    )
+    system_code: Mapped[str] = mapped_column(String(16), primary_key=True)
+    points: Mapped[int] = mapped_column(nullable=False, default=0)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC),
+    )
+
+
+class NeutralBossPlayer(Base):
+    """Энергия атак капитана на нейтрального босса (0092).
+
+    Запас = nboss.energy_max + уровень «реакторов» (общий для фракции);
+    восстановление — nboss.energy_recharge_sec на единицу.
+    """
+
+    __tablename__ = "neutral_boss_players"
+
+    boss_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("neutral_bosses.id", ondelete="CASCADE"), primary_key=True
+    )
+    character_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("characters.id", ondelete="CASCADE"), primary_key=True
+    )
+    energy: Mapped[int] = mapped_column(nullable=False, default=3)
+    energy_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    hits: Mapped[int] = mapped_column(nullable=False, default=0)
+
+
 class FactionStation(Base):
     """Еженедельная станция фракции (0083): цель в человеко-часах от числа игроков."""
 
@@ -1237,6 +1335,7 @@ __all__ = [
     "AuctionLot",
     "Battle",
     "BattleTurn",
+    "BossSystem",
     "Character",
     "CharacterEffect",
     "CharacterQuest",
@@ -1246,6 +1345,9 @@ __all__ = [
     "EonRateHistory",
     "FactionEvent",
     "FactionEventParticipant",
+    "FactionNeutralRelation",
+    "NeutralBoss",
+    "NeutralBossPlayer",
     "Purchase",
     "QuestTemplate",
     "ShopOffer",

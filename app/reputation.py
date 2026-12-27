@@ -66,6 +66,17 @@ async def grant(
         and own.id != faction.id
     ):
         await adjust_relation(session, own.id, faction.id, delta)
+    # копилка «основная фракция ↔ нейтральная» (0092): босс по наихудшей паре
+    if own is not None and own.kind == "main" and faction.kind == "neutral":
+        from app.models_game import FactionNeutralRelation
+
+        pool = await session.get(FactionNeutralRelation, (own.id, faction.id))
+        if pool is None:
+            pool = FactionNeutralRelation(
+                faction_id=own.id, neutral_id=faction.id, value=0
+            )
+            session.add(pool)
+        pool.value = int(pool.value) + int(delta)
     await session.flush()
     return faction.name, row.value
 

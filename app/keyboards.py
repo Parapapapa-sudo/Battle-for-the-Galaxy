@@ -303,7 +303,7 @@ async def keyboard_for_character(
         ws_rows.append([("hall main", t("kb_hall_main", lang))])
         return vk_keyboard(ws_rows, lang)
     if hall == "ops":
-        # 🎯 Операции: порядок кнопок — босс/стройка, арена (+рейтинг), основной зал.
+        # 🎯 Операции: босс (меню среда→вторник)/стройка, арена, основной зал.
         from app import station as station_app
 
         build_btn: Any = (
@@ -312,8 +312,8 @@ async def keyboard_for_character(
             else ("build go", t("kb_build", lang))
         )
         ops_rows = [
-            [("boss attack", t("kb_boss_attack", lang)), build_btn],
-            ["arena", ("top", t("kb_rating", lang))],
+            [("hall boss", t("kb_boss", lang)), build_btn],
+            ["arena"],
         ]
         # патруль границы — дело на стадии напряжения войны (раз в ~20 часов)
         from app import war as war_app
@@ -323,6 +323,31 @@ async def keyboard_for_character(
         ops_rows += transfer_rows
         ops_rows.append([("hall main", t("kb_hall_main", lang))])
         return vk_keyboard(ops_rows, lang)
+    if hall == "boss":
+        # 👹 Меню нейтрального босса (0092): сражение / вклад / в порт.
+        return vk_keyboard(
+            [
+                [("boss attack", t("kb_boss_fight", lang))],
+                [("hall boss_contrib", t("kb_boss_contrib", lang))],
+                [("hall main", t("kb_hall_main", lang))],
+            ],
+            lang,
+        )
+    if hall == "boss_contrib":
+        # 🏗 Вклад: объекты по строкам; при выбранном объекте — шаги количества.
+        from app.neutral_boss import SYSTEM_ORDER, SYSTEMS
+
+        contrib_rows: list[list[Any]] = [
+            [(f"boss contrib {code}", f"🏗 {SYSTEMS[code]['name']}")]
+            for code in SYSTEM_ORDER
+        ]
+        if (character.contrib_state or {}).get("system"):
+            contrib_rows.append(
+                [("boss кол 1", "1"), ("boss кол 10", "10"),
+                 ("boss кол 100", "100"), ("boss кол всё", t("kb_all", lang))]
+            )
+        contrib_rows.append([("hall boss", t("kb_boss_back", lang))])
+        return vk_keyboard(contrib_rows, lang)
     if hall == "hq":
         from app import sidejob as sidejob_app
 
@@ -337,6 +362,7 @@ async def keyboard_for_character(
             hq_rows = [
                 ["quests"],
                 [("sidejob", t("kb_sidejob", lang)), ("war", t("kb_war", lang))],
+                [("top", t("kb_rating", lang))],  # рейтинг капитанов — в Штаб (ТЗ)
             ]
         # доступное задание цепочки — кнопка «Принять» прямо в Штабе
         if (character.tutorial_state or {}).get("quest_accept_next"):

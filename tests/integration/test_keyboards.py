@@ -169,15 +169,34 @@ async def test_port_halls_navigation(session, seeded):
     rows = [[b["action"]["label"] for b in row] for row in kb["buttons"]]
     assert ["✅ Принять «Среди звёзд»"] in rows  # ряд кнопок заданий (после «Подработать»)
 
-    # операции: арена и босс — отдельный зал (магазин убран из Штаба в мини-апп)
+    # операции: босс (меню среда→вторник) и стройка; рейтинг переехал в Штаб
     character.hall = "ops"
     await session.flush()
     kb = await keyboard_for_character(session, character.id)
     assert kb is not None
     rows = [[b["action"]["label"] for b in row] for row in kb["buttons"]]
-    assert rows[0] == ["👹 Удар по боссу", "🏗 На стройку"]
-    assert rows[1] == ["⚔️ Арена", "🏆 Рейтинг"]
+    assert rows[0] == ["👹 Босс", "🏗 На стройку"]
+    assert rows[1] == ["⚔️ Арена"]
     assert rows[-1] == ["🏢 В основной зал"]
+
+    # зал босса (0092): сражение / вклад / в порт
+    character.hall = "boss"
+    await session.flush()
+    kb = await keyboard_for_character(session, character.id)
+    assert kb is not None
+    rows = [[b["action"]["label"] for b in row] for row in kb["buttons"]]
+    assert rows[0] == ["⚔ В сражение"]
+    assert rows[1] == ["🏗 Вклад"]
+    assert rows[-1] == ["🏢 В основной зал"]
+
+    # зал вклада: 4 объекта; рейтинг в Штабе
+    character.hall = "boss_contrib"
+    await session.flush()
+    kb = await keyboard_for_character(session, character.id)
+    assert kb is not None
+    rows = [[b["action"]["label"] for b in row] for row in kb["buttons"]]
+    assert len(rows) == 5  # 4 объекта + «К боссу»
+    assert rows[-1] == ["👹 К боссу"]
 
     # после просмотра списка поведение прежнее
     character.hall = "hq"

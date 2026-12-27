@@ -1087,7 +1087,14 @@ async def cmd_buy(session: AsyncSession, ctx: CommandContext, args: dict[str, An
     )
 
 
-HALL_TITLES = {"main": "hall_main", "workshop": "hall_workshop", "hq": "hall_hq", "ops": "hall_ops"}
+HALL_TITLES = {
+    "main": "hall_main",
+    "workshop": "hall_workshop",
+    "hq": "hall_hq",
+    "ops": "hall_ops",
+    "boss": "hall_boss",
+    "boss_contrib": "hall_boss_contrib",
+}
 
 
 async def cmd_hall(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
@@ -1103,7 +1110,20 @@ async def cmd_hall(session: AsyncSession, ctx: CommandContext, args: dict[str, A
     character.hall_page = 0  # смена зала — с первой страницы кнопок
     await session.flush()
     message = t(HALL_TITLES[hall], lang)
-    return CommandResult(message=message, image_pack=f"port_{hall}")
+    image_pack = f"port_{hall}"
+    if hall == "boss":
+        from app import neutral_boss
+
+        data = await neutral_boss.boss_status(session, character)
+        message = neutral_boss.format_status(data)
+        image_pack = "port_ops"
+    elif hall == "boss_contrib":
+        from app import neutral_boss
+
+        data = await neutral_boss.boss_status(session, character)
+        message = neutral_boss.format_contrib_menu(data["systems"], data, lang)
+        image_pack = "port_ops"
+    return CommandResult(message=message, image_pack=image_pack)
 
 
 async def cmd_page(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
@@ -1187,23 +1207,78 @@ async def cmd_top(session: AsyncSession, ctx: CommandContext, args: dict[str, An
 
 
 async def cmd_boss(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
-    """Босс фракции недели: «босс» — статус, «босс атака» — реальный бой."""
-    from app import faction_boss
+    """Нейтральный босс (0092): «босс» — статус, «босс атака» — бой,
+    «босс вклад» — меню вклада, «босс вклад <объект>» — выбор, «босс кол <N|всё>» — вложить."""
+    from app import neutral_boss
 
     character = await _load(session, ctx)
     sub = str(args.get("rest", "")).strip().lower()
-    if sub in ("атака", "attack", "удар"):
-        result = await faction_boss.attack(session, character)
+
+    if sub in ("атака", "attack", "удар", "go"):
+        result = await neutral_boss.attack(session, character)
         return CommandResult(
             message=(
-                f"👹 Босс встречает вас залпом всех батарей!\n"
-                f"Лимит: {result['rounds']} раундов — вливайте урон "
-                "(стимы и способности работают). Штрафов за поражение нет. "
-                "Потрачено: 1⚡ энергии."
+                f"👹 Флотилия встречает вас залпом всех батарей!\n"
+                f"Лимит: {result['rounds']} раундов — вливайте урон, спасайтесь стимами "
+                "и модулями. Потрачено: 1⚡ энергии."
             )
         )
-    status = await faction_boss.boss_status(session, character)
-    return CommandResult(message=faction_boss.format_status(status))
+    for prefix in ("вклад", "contrib"):
+        if sub == prefix or sub.startswith(prefix + " "):
+            rest = sub[len(prefix):].strip()
+            parts = rest.split()
+            if not parts:
+                character.contrib_state = {}
+                await session.flush()
+                data = await neutral_boss.boss_status(session, character)
+                return CommandResult(
+                    message=neutral_boss.format_contrib_menu(data["systems"], data, character.lang)
+                )
+            system = parts[0]
+            if system not in neutral_boss.SYSTEMS:
+                raise DomainError("bad_system", "Неизвестный объект вклада.")
+            if len(parts) > 1:
+                return await _boss_invest(session, character, system, parts[1])
+            character.contrib_state = {"system": system}
+            await session.flush()
+            name = neutral_boss.SYSTEMS[system]["name"]
+            return CommandResult(
+                message=(
+                    f"🏗 {name}: {neutral_boss.SYSTEMS[system]['desc']}.\n"
+                    "Введите количество для вложения (числом или кнопкой: 1 / 10 / 100 / Всё)."
+                )
+            )
+    if sub.startswith(("кол", "qty")):
+        parts = sub.split(maxsplit=1)
+        raw = parts[1].strip() if len(parts) > 1 else ""
+        system_state = (character.contrib_state or {}).get("system")
+        if not system_state:
+            raise DomainError("no_system", "Сначала выберите объект вклада.")
+        return await _boss_invest(session, character, str(system_state), raw)
+
+    data = await neutral_boss.boss_status(session, character)
+    return CommandResult(message=neutral_boss.format_status(data))
+
+
+async def _boss_invest(
+    session: AsyncSession, character: Any, system: str, raw_qty: str
+) -> CommandResult:
+    from app import neutral_boss
+
+    qty = 10**9 if raw_qty in ("all", "всё", "все", "") else max(1, int(raw_qty))
+    result = await neutral_boss.invest(session, character, system, qty)
+    character.contrib_state = {}
+    await session.flush()
+    lines = [
+        f"🏗 Вложено {result['invested']} ед. в «{neutral_boss.SYSTEMS[system]['name']}»."
+    ]
+    lines.extend(result["spent_lines"])
+    if result["leveled_up"]:
+        lines.append(f"⬆ Уровень объекта: {result['level']}!")
+    if system == "siege":
+        boss = result["boss"]
+        lines.append(f"Прочность флотилии: {int(boss.hp_left):,} / {int(boss.hp_total):,}")
+    return CommandResult(message="\n".join(lines))
 
 
 async def cmd_ref(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:

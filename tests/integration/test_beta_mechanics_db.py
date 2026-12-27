@@ -5,7 +5,7 @@ import uuid
 import pytest
 import sqlalchemy as sa
 
-from app import economy, events_extra, expeditions, faction_boss, mutators, rating, seasons, war
+from app import economy, events_extra, expeditions, mutators, neutral_boss, rating, seasons, war
 from tests.conftest import requires_db
 
 
@@ -43,26 +43,18 @@ async def test_mutators_deterministic_per_week(session, seeded):
 
 @requires_db
 async def test_boss_real_battle_energy_and_contributions(session, seeded):
-    """Босс: реальный бой с лимитом раундов; вклад — в движке событий; атаки по энергии."""
-    from app import battles
+    """Нейтральный босс: реальный бой; вклад — в движке событий; атаки по энергии."""
+    from app import battles, neutral_boss
 
     character = await _character(session, seeded)
     await session.execute(
-        sa.text("UPDATE config_params SET value='[1, 2, 3]'::jsonb WHERE key='boss.milestones'")
+        sa.text("UPDATE config_params SET value='2'::jsonb WHERE key='nboss.energy_max'")
     )
     await session.execute(
-        sa.text("UPDATE config_params SET value='[300, 600, 1200]'::jsonb WHERE key='boss.milestone_rewards'")
+        sa.text("UPDATE config_params SET value='86400'::jsonb WHERE key='nboss.energy_recharge_sec'")
     )
-    await session.execute(
-        sa.text("UPDATE config_params SET value='2'::jsonb WHERE key='boss.energy_max'")
-    )
-    await session.execute(
-        sa.text("UPDATE config_params SET value='86400'::jsonb WHERE key='boss.energy_recharge_sec'")
-    )
-    await session.execute(
-        sa.text("UPDATE config_params SET value='100'::jsonb WHERE key='boss.damage_divisor'")
-    )
-    boss = await faction_boss.current_boss(session, character.faction_id)
+    boss = await neutral_boss.current_boss(session, character.faction_id)
+    assert boss is not None
     assert boss.hp_left == boss.hp_total and boss.hp_total >= 100000
 
     async def _finish_fight() -> int:
@@ -73,24 +65,24 @@ async def test_boss_real_battle_energy_and_contributions(session, seeded):
         assert fight.status in ("won", "timeout", "lost")
         return int(fight.enemy_snapshot["max_hull"]) - int(fight.state["enemy_hull"])
 
-    result = await faction_boss.attack(session, character)
+    result = await neutral_boss.attack(session, character)
     assert result["rounds"] == 10
     damage = await _finish_fight()
     assert damage > 0
 
-    status = await faction_boss.boss_status(session, character)
+    status = await neutral_boss.boss_status(session, character)
     assert status["my_damage"] == damage and status["my_hits"] == 1
-    assert status["hp_left"] == status["hp_total"] - damage
+    assert int(status["boss"].hp_left) == int(status["boss"].hp_total) - damage
     assert status["energy"] == 1 and status["energy_max"] == 2
     wallet = await economy.get_wallet(session, character.id, economy.QUANT)
-    assert wallet.balance >= 900  # вехи 1 и 2 урона: 300 + 600
-    text = faction_boss.format_status(status)
-    assert "Босс фракции" in text and "Энергия" in text
+    assert wallet.balance >= 100  # награда за попытку: ходы + урон
+    text = neutral_boss.format_status(status)
+    assert "Флотилия" in text and "Энергия" in text
 
     # вторая атака сразу — ок (энергия была 2)
-    await faction_boss.attack(session, character)
+    await neutral_boss.attack(session, character)
     damage2 = await _finish_fight()
-    status = await faction_boss.boss_status(session, character)
+    status = await neutral_boss.boss_status(session, character)
     assert status["my_hits"] == 2 and status["energy"] == 0
     assert status["my_damage"] == damage + damage2
 
@@ -99,70 +91,91 @@ async def test_boss_real_battle_energy_and_contributions(session, seeded):
     from app.models_game import Faction
 
     faction = await session.get(Faction, character.faction_id)
-    key = faction_boss.event_key_of(boss.week, faction.code)
-    contribution = await contrib.player_row(session, key, character.id)
+    dmg_key, _ = neutral_boss.event_keys(boss.cycle, faction.code)
+    contribution = await contrib.player_row(session, dmg_key, character.id)
     assert int(contribution.points) == damage + damage2
     assert int(contribution.actions) == 2
-    assert await contrib.event_total(session, key) == damage + damage2
+    assert await contrib.event_total(session, dmg_key) == damage + damage2
 
     # третья подряд — отказ: энергия на исходе (восстановление 24 ч)
     from core.errors import DomainError
 
     with pytest.raises(DomainError) as exc_info:
-        await faction_boss.attack(session, character)
+        await neutral_boss.attack(session, character)
     assert "энерг" in exc_info.value.message.lower()
 
 
 @requires_db
-async def test_boss_energy_recharge_and_kill_bonus(session, seeded):
-    """Энергия восстанавливается по времени; убийство босса — общая награда фракции."""
+async def test_boss_energy_recharge_kill_and_relations(session, seeded):
+    """Энергия восстанавливается; убийство — итоговые награды; копилка отношений."""
     from datetime import UTC, datetime, timedelta
 
     from app import contributions as contrib
-    from app.models_game import Faction
+    from app.characters import grant_items, list_inventory
+    from app.models_game import Faction, FactionNeutralRelation
 
     await session.execute(
-        sa.text("UPDATE config_params SET value='5'::jsonb WHERE key='boss.energy_max'")
+        sa.text("UPDATE config_params SET value='5'::jsonb WHERE key='nboss.energy_max'")
     )
     await session.execute(
-        sa.text("UPDATE config_params SET value='1'::jsonb WHERE key='boss.energy_recharge_sec'")
+        sa.text("UPDATE config_params SET value='1'::jsonb WHERE key='nboss.energy_recharge_sec'")
     )
     await session.execute(
-        sa.text("UPDATE config_params SET value='50'::jsonb WHERE key='boss.hp_min'")
+        sa.text("UPDATE config_params SET value='50'::jsonb WHERE key='nboss.hp_min'")
     )
     await session.execute(
-        sa.text("UPDATE config_params SET value='0'::jsonb WHERE key='boss.hp_factor'")
-    )
-    await session.execute(
-        sa.text("UPDATE config_params SET value='40'::jsonb WHERE key='boss.kill_reward_quant'")
+        sa.text("UPDATE config_params SET value='0'::jsonb WHERE key='nboss.hp_factor'")
     )
     character = await _character(session, seeded, faction="helion")
-    boss = await faction_boss.current_boss(session, character.faction_id)
-    assert boss.hp_total == 50
 
-    # ручной довод энергии до нуля и «старение» таймера: 3 единицы восстановились
-    row = await faction_boss.my_hit(session, boss.id, character.id)
+    # копилка отношений: положительная репутация у пиратов, отрицательная у картеля
+    from app import reputation
+
+    await reputation.grant(session, character, "pirates", 50)
+    await reputation.grant(session, character, "dark_cartel", -80)
+    faction = await session.get(Faction, character.faction_id)
+    pirate = await session.scalar(sa.select(Faction).where(Faction.code == "pirates"))
+    pool = await session.get(FactionNeutralRelation, (faction.id, pirate.id))
+    assert int(pool.value) == 50
+
+    boss = await neutral_boss.current_boss(session, character.faction_id)
+    assert boss is not None
+    assert boss.hp_total == 50
+    neutral = await session.get(Faction, boss.neutral_id)
+    assert neutral.code == "dark_cartel"  # наихудшие отношения
+
+    # ручной довод энергии и «старение» таймера: +3 единицы за 3 секунды
+    row = await neutral_boss.my_row(session, boss.id, character.id)
     row.energy = 1
     row.energy_at = datetime.now(UTC) - timedelta(seconds=3)
     await session.flush()
-    energy, _ = await faction_boss.energy_state(session, row)
+    energy, _, _ = await neutral_boss.energy_state(session, boss, row)
     assert energy == 4
 
-    # убийство босса: урон выше HP → всем участникам общая награда
-    result = await faction_boss.record_damage(session, character, 60, killed=False)
+    # вклад: 50 металлолома → 1 уровень осадных сооружений → HP босса ×0.99
+    await grant_items(session, character, code="scrap_metal", qty=50, allow_loss=True)
+    invested = await neutral_boss.invest(session, character, "siege", 50)
+    assert invested["invested"] == 50 and invested["level"] == 1
+    assert int(invested["boss"].hp_total) == 49
+
+    # убийство босса: урон выше HP → итоговые награды (ядра + ресурсы)
+    result = await neutral_boss.record_damage(session, character, 60, killed=False, rounds=5)
     assert result["killed"] is True and result["hp_left"] == 0
-    faction = await session.get(Faction, character.faction_id)
-    key = faction_boss.event_key_of(boss.week, faction.code)
+    dmg_key, contrib_key = neutral_boss.event_keys(boss.cycle, faction.code)
     wallet = await economy.get_wallet(session, character.id, economy.QUANT)
-    assert wallet.balance >= 40  # kill_reward_quant
+    assert wallet.balance >= 75  # награда за попытку (5 ходов × 15)
+    _, inv_rows = await list_inventory(session, character.id)
+    cores = sum(int(r.qty) for r in inv_rows if r.code == "module_core")
+    assert cores > 0  # топ-1 по урону: базовые ядра + бонус рейтинга
     outbox = (
         await session.scalars(
-            sa.text("SELECT text FROM outbox WHERE character_id=:cid ORDER BY id DESC LIMIT 1"),
+            sa.text("SELECT text FROM outbox WHERE character_id=:cid"),
             {"cid": character.id},
         )
-    ).first()
-    assert outbox and "повергла босса" in outbox
-    assert await contrib.event_total(session, key) == 60
+    ).all()
+    assert any("повергла" in text for text in outbox)
+    assert await contrib.event_total(session, dmg_key) == 60
+    assert await contrib.event_total(session, contrib_key) == 50
 
 
 @requires_db
