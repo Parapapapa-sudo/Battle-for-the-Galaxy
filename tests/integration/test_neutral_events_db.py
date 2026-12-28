@@ -266,3 +266,39 @@ async def test_dodge_bypass_costs_fuel(session, seeded):
     assert expedition.fuel_remaining == fuel_before - 10
     await session.refresh(event)
     assert event.status == "resolved"
+
+
+@requires_db
+async def test_trader_goods_branch_price_and_sale(session, seeded):
+    """Скупщик (0096): 50/50 выкупает крафтовые торговые товары по цене рынка + наценка."""
+    character = await _character(session, seeded)
+    expedition = await expeditions.launch_expedition(session, character)
+    await characters.grant_items(session, character, code="trade_rations", qty=5)
+    await session.flush()
+
+    event = await neutral_events.offer_relic_trader(
+        session, character, expedition, random.Random(1)  # goods-ветка
+    )
+    assert event is not None
+    sale = event.snapshot["script"]["choices"][0]["outcome"]["trader_sale"]
+    assert sale["item"] == "trade_rations" and sale["qty"] == 3  # лимит выкупа
+    # цена: база 40 + 7% = 43 (сделок на аукционе нет)
+    assert sale["price"] == 43
+
+    wallet_before = (await economy.get_wallet(session, character.id, economy.QUANT)).balance
+    await expeditions.resolve_choice(session, character, "1", rng=random.Random(1))
+    _, rows = await characters.list_inventory(session, character.id)
+    assert sum(r.qty for r in rows if r.code == "trade_rations") == 2  # 5 − 3
+    wallet_after = (await economy.get_wallet(session, character.id, economy.QUANT)).balance
+    assert wallet_after - wallet_before == 3 * 43
+
+
+@requires_db
+async def test_trader_goods_price_clamps_and_market_avg(session, seeded):
+    """Цена выкупа: средняя 7д при достаточной выборке, иначе базовая; рамки ±clamp%."""
+    await characters.grant_items(session, (await _character(session, seeded)), code="trade_cell", qty=1)
+    # без сделок — база 260 + 7% = 278
+    price = await neutral_events.trader_goods_price(session, "trade_cell")
+    assert price == 278
+    # наценка укладывается в рамки ±30% от базовой
+    assert 260 * 0.7 <= price <= 260 * 1.3

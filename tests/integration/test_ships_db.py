@@ -79,6 +79,10 @@ async def test_system_upgrade_full_cycle(session, seeded, bus):
 
     # без репутации Предела (старт −1000 у чужих фракций) — отказ
     character.inventory_size = 200  # место под стаки материалов
+    from app.characters import get_inventory
+
+    inv_row = await get_inventory(session, character.id, "ship")
+    inv_row.size_limit = 200  # строка хранилища создана до правки размера
     await session.flush()
     await grant_items(session, character, code="module_core", qty=50, allow_loss=True)
     await grant_items(session, character, code="scrap_metal", qty=100, allow_loss=True)

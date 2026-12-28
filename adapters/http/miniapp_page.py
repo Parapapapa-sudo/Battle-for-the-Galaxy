@@ -179,7 +179,7 @@ const SECTIONS = [
 const HELP_TABS = [["help", "Справка"], ["lore", "История"]];
 const EVENT_TABS = [["war", "Война"], ["boss", "Босс"], ["threat", "Космоугроза"]];
 const SHIP_TABS = [["info", "Общая информация"], ["inv", "Инвентарь"], ["waiting", "Ожидание"], ["equip", "Оснащение"]];
-const ICONS = { resource: "⛏️", consumable: "💊", module: "🔩", repair_kit: "🧰", special: "💎", component: "🧩" };
+const ICONS = { resource: "⛏️", consumable: "💊", module: "🔩", repair_kit: "🧰", special: "💎", component: "🧩", trade: "📦" };
 const RAR = { common: "обычный", rare: "редкий", epic: "эпический", legendary: "легендарный", unique: "уникальный" };
 const VK_HASH = (location.hash || "").replace(/^#/, "") || new URLSearchParams(LP).get("vk_hash") || "";
 let SECTION = "ship", SHIP_TAB = "info", HELP_TAB = "help", CRAFT_TAB = 0, SHOP_TAB = "offers", EVENT_TAB = "war", TOAST = "", ME = null;

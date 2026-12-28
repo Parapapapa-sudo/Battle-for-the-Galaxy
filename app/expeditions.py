@@ -951,6 +951,32 @@ async def _apply_outcome(
                 session, character, {str(relic_sale["faction"]): rep}, character.lang
             )
         )
+    trader_sale = outcome.get("trader_sale")
+    if isinstance(trader_sale, dict):
+        # скупщик выкупает торговые товары (0096): цена рынка + наценка
+        from app import economy
+        from app import reputation as reputation_app
+
+        item_code = str(trader_sale["item"])
+        qty = int(trader_sale["qty"])
+        price = int(trader_sale["price"])
+        removed = await characters.remove_items(session, character, code=item_code, qty=qty)
+        if removed < qty:
+            name = await characters.item_name(session, item_code)
+            raise DomainError(
+                "no_item",
+                f"Торговцу нужно {qty}× «{name}», а в инвентаре {removed}.",
+            )
+        total = price * removed
+        await economy.credit(session, character, economy.QUANT, total, reason="trader_sale")
+        name = await characters.item_name(session, item_code)
+        effects.append(f"— 🪙 +{total} квантов за {removed}× «{name}» ({price}/шт.)")
+        rep = int(await stores.get_param(session, "trader.goods_rep", 100))
+        effects.extend(
+            await reputation_app.apply_deltas(
+                session, character, {str(trader_sale["faction"]): rep}, character.lang
+            )
+        )
     if outcome.get("war_provocation"):
         from app import war as war_app
 

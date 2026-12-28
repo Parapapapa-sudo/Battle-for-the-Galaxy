@@ -735,7 +735,7 @@ async def cmd_recipes(session: AsyncSession, ctx: CommandContext, args: dict[str
     sections = [
         ("recipes_sec_consumables", {"consumable", "repair_kit", "buff"}),
         ("recipes_sec_modules", {"module_active", "module_passive"}),
-        ("recipes_sec_components", {"component", "resource", "special"}),
+        ("recipes_sec_components", {"component", "resource", "special", "trade"}),
     ]
     for sec_key, cats in sections:
         group = [r for r in recipes if (r["result"].get("category") or "special") in cats]

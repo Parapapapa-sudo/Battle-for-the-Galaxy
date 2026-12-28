@@ -225,20 +225,95 @@ async def offer_help(
 # --- 3. Скупщик реликвий -----------------------------------------------------------
 
 
+async def trader_goods_price(session: AsyncSession, item_code: str) -> int:
+    """Цена выкупа торгового товара: max(базовая, средняя аукциона 7д при
+    достаточной выборке) + наценка, в рамках ±clamp% от базовой (0096)."""
+    from app import market as market_app
+
+    base = int(await stores.get_param(session, f"trader.base.{item_code}", 50))
+    min_deals = int(await stores.get_param(session, "trader.min_deals", 5))
+    markup = float(await stores.get_param(session, "trader.markup_pct", 7))
+    clamp_pct = float(await stores.get_param(session, "trader.clamp_pct", 30))
+    stats = await market_app.item_market_stats(session, item_code, hours=168)
+    anchor: float = float(base)
+    if int(stats.get("deals") or 0) >= min_deals and stats.get("avg_unit"):
+        anchor = max(base, float(stats["avg_unit"]))
+    price = anchor * (1 + markup / 100)
+    lo, hi = base * (1 - clamp_pct / 100), base * (1 + clamp_pct / 100)
+    return max(1, int(round(min(max(price, lo), hi))))
+
+
 async def offer_relic_trader(
     session: AsyncSession,
     character: Character,
     expedition: Expedition,
     rng: random.Random,
 ) -> ExpeditionEvent | None:
+    """Скупщик (0096): в 2 раза чаще; 50/50 — осколки реликвий или торговые
+    товары (крафтовые, 1–3 шт) по цене рынка + наценка."""
+    factions = await _neutral_factions(session)
+    if not factions:
+        return None
+    wants_goods = rng.random() < 0.5  # монетка до выбора фракции
+    faction = rng.choice(factions)
+
+    # --- ветка торговых товаров (крафтовых): предлагает то, что есть у игрока ---
+    if wants_goods:
+        goods = (
+            await session.scalars(
+                sa.select(ItemTemplate).where(ItemTemplate.category == "trade")
+            )
+        ).all()
+        _, rows = await characters.list_inventory(session, character.id)
+        owned_map = {r.code: int(r.qty) for r in rows}
+        candidates = [g for g in goods if owned_map.get(g.code, 0) > 0]
+        if candidates:
+            item = rng.choice(candidates)
+            owned = owned_map[item.code]
+            limit = int(await stores.get_param(session, "trader.max_qty", 3))
+            qty = min(owned, limit)
+            price = await trader_goods_price(session, item.code)
+            total = price * qty
+            snapshot = {
+                "code": "relic_trader",
+                "name": f"Торговец «{faction.name}»",
+                "description": (
+                    f"Торговец ищет «{item.name}» для своего контракта: "
+                    f"выкупит до {limit} шт. по {price} квантов. У вас есть {owned} шт.\n\n"
+                    "Цена — по рынку с небольшой наценкой: крафтить выгоднее, "
+                    "чем продавать сырьё."
+                ),
+                "kind": "interactive",
+                "danger_min": 1,
+                "danger_max": 1,
+                "can_refuse": False,
+                "script": {
+                    "choices": [
+                        {
+                            "key": "1",
+                            "text": f"Продать {qty} шт. за {total} 🪙",
+                            "outcome": {
+                                "message": "Торговец проверяет качество и рассчитывается.",
+                                "trader_sale": {
+                                    "faction": faction.code,
+                                    "item": item.code,
+                                    "qty": qty,
+                                    "price": price,
+                                },
+                            },
+                        },
+                        {"key": "2", "text": "Отказаться",
+                         "outcome": {"message": "Торговец пожимает плечами и отчаливает."}},
+                    ]
+                },
+            }
+            return await _emit(session, character, expedition, snapshot)
+
+    # --- ветка осколков реликвий (как раньше) ---
     _, rows = await characters.list_inventory(session, character.id)
     shards = sum(r.qty for r in rows if r.code == "relic_shard")
     if shards <= 0:
         return None
-    factions = await _neutral_factions(session)
-    if not factions:
-        return None
-    faction = rng.choice(factions)
     price = rng.randint(100, 500)
     total = price * shards
     snapshot = {
