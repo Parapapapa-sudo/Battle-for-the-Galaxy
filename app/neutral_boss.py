@@ -160,6 +160,8 @@ async def _spawn(session: AsyncSession, faction: Faction) -> NeutralBoss:
     neutral = await _faction(session, boss.neutral_id)
     from app import announcements
 
+    if not await announcements.mark_posted(f"boss:{boss.cycle}:{faction.code}"):
+        return boss
     await announcements.post_wall(
         session,
         "⚔️ НАПАДЕНИЕ НА ФРАКЦИЮ\n\n"

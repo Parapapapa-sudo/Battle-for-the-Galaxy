@@ -13,12 +13,32 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import images
 from app.config import get_settings
 
 ANNOUNCEMENTS_DIR = "announcements"
+
+
+async def mark_posted(event_key: str) -> bool:
+    """Отметить анонс отправленным. True — первый раз (постим), иначе False.
+
+    Отдельная короткая транзакция: метка переживает откат игровой команды,
+    поэтому повторный спавн после отката не постит снова.
+    """
+    from app.db import session_factory, transactional
+
+    async with session_factory() as session, transactional(session):
+        row = await session.execute(
+            sa.text(
+                "INSERT INTO announcement_log (event_key) VALUES (:key) "
+                "ON CONFLICT (event_key) DO NOTHING RETURNING event_key"
+            ),
+            {"key": event_key},
+        )
+        return row.first() is not None
 
 
 def announcement_image(event_code: str) -> Path | None:

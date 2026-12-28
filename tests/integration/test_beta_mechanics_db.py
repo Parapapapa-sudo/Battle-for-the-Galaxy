@@ -121,7 +121,11 @@ async def test_boss_energy_recharge_kill_and_relations(session, seeded, monkeypa
         posts.append(str(args[1]))
         return True
 
+    async def _fake_mark(event_key: str) -> bool:
+        return True  # метка живёт отдельной транзакцией — в тесте глушим
+
     monkeypatch.setattr(announcements, "post_wall", _fake_post)
+    monkeypatch.setattr(announcements, "mark_posted", _fake_mark)
 
     await session.execute(
         sa.text("UPDATE config_params SET value='5'::jsonb WHERE key='nboss.energy_max'")

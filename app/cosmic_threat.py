@@ -159,6 +159,8 @@ async def _spawn(
     await session.flush()
     from app import announcements
 
+    if not await announcements.mark_posted(f"threat:{week}:{faction.code}"):
+        return threat
     await announcements.post_wall(
         session,
         "☄️ УГРОЗА ИЗ КОСМОСА\n\n"
