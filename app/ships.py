@@ -177,6 +177,7 @@ async def systems_info(session: AsyncSession, character: Character) -> dict[str,
             entry["next"] = {
                 **cost,
                 "faction_name": faction.name if faction else spec["faction"],
+                "mat_name": await characters.item_name(session, cost["mat_code"]),
                 "rep_current": rep,
                 "rep_ok": rep >= cost["rep_required"],
             }

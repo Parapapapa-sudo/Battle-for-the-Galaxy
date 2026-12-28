@@ -420,7 +420,7 @@ async function viewEquipment() {
       : `<span style="color:#e05c5c">нужна реп. ${n.rep_required} «${n.faction_name}» (у вас ${n.rep_current})</span>`;
     return `<div class="quest"><div class="qn">${s.name} <span class="qp">ур. ${s.level}/${s.max_level}</span></div>
       <div class="qp">${s.effect}</div>
-      <div class="qp">Следующий: ${n.cores} 🔧 + ${n.mat_qty}× ${n.mat_code} · ${repLine} · ${n.minutes} мин</div>
+      <div class="qp">Следующий: ${n.cores} 🔧 + ${n.mat_qty}× ${n.mat_name || n.mat_code} · ${repLine} · ${n.minutes} мин</div>
       <button class="btn ghost" onclick="upgradeShip('${track}')" ${n.rep_ok ? "" : "disabled"}>Улучшить</button></div>`;
   };
   const rushBtn = su.pending
