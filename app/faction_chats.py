@@ -72,6 +72,12 @@ async def invite_for(
 async def sweep(session: AsyncSession, api: Any) -> dict[str, int]:
     """Сверка участников чатов с фракциями: чужаки исключаются. Раз в час."""
     results: dict[str, int] = {}
+    # модераторы (vk id через запятую) — не исключаются из чатов
+    mods = {
+        v.strip()
+        for v in str(await stores.get_param(session, "chat.moderators", "") or "").split(",")
+        if v.strip()
+    }
     for code, peer in (await configured_chats(session)).items():
         kicked = 0
         try:
@@ -85,7 +91,7 @@ async def sweep(session: AsyncSession, api: Any) -> dict[str, int]:
                 member_faction = await faction_of_vk_user(session, member_id)
             except Exception:  # noqa: BLE001 — не мешаем чистке остальных
                 continue
-            if member_faction == code:
+            if member_faction == code or str(member_id) in mods:
                 continue
             try:
                 await api.remove_chat_user(peer - PEER_OFFSET, member_id)
