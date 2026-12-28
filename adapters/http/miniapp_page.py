@@ -175,7 +175,6 @@ const SECTIONS = [
   ["events", "🗓️", "События"],
   ["journal", "📜", "Журнал"],
   ["help", "❓", "Справка"],
-  ["stats", "📊", "Статистика"],
 ];
 const HELP_TABS = [["help", "Справка"], ["lore", "История"]];
 const EVENT_TABS = [["war", "Война"], ["boss", "Босс"], ["threat", "Космоугроза"]];
@@ -184,7 +183,7 @@ const ICONS = { resource: "⛏️", consumable: "💊", module: "🔩", repair_k
 const RAR = { common: "обычный", rare: "редкий", epic: "эпический", legendary: "легендарный", unique: "уникальный" };
 const VK_HASH = (location.hash || "").replace(/^#/, "") || new URLSearchParams(LP).get("vk_hash") || "";
 let SECTION = "ship", SHIP_TAB = "info", HELP_TAB = "help", CRAFT_TAB = 0, SHOP_TAB = "offers", EVENT_TAB = "war", TOAST = "", ME = null;
-if (["craft", "shop", "journal", "stats", "events"].includes(VK_HASH)) SECTION = VK_HASH;
+if (["craft", "shop", "journal", "events"].includes(VK_HASH)) SECTION = VK_HASH;
 else if (["war", "boss", "threat"].includes(VK_HASH)) { SECTION = "events"; EVENT_TAB = VK_HASH; }
 else if (["inv", "equip", "info"].includes(VK_HASH)) { SECTION = "ship"; SHIP_TAB = VK_HASH; }
 
@@ -306,10 +305,36 @@ async function doExchange() {
 }
 
 // --- Корабль: общая информация -------------------------------------------------
+async function titlePicker() {
+  const t = await api("/api/titles");
+  if (!t.owned.length) {
+    return card("🎖 Титул", `<div class="note">Титулов нет. Эпические титулы — в магазине,
+      за достижения — в игре (война, первые победы).</div>`);
+  }
+  const opts = [`<option value="">Без титула</option>`]
+    .concat(t.owned.map(o => `<option value="${o.code}" ${o.code === t.active ? "selected" : ""}>${o.name}</option>`));
+  return card("🎖 Титул (виден в PvP и событиях)",
+    row("Сейчас", t.display) +
+    `<div class="formrow"><select id="titleSelect">${opts.join("")}</select>
+      <button class="btn" onclick="saveTitle()">Сохранить</button></div>`);
+}
+async function saveTitle() {
+  const code = document.getElementById("titleSelect").value || null;
+  try {
+    const r = await api("/api/titles/equip", { method: "POST", body: JSON.stringify({ code }) });
+    TOAST = r.message;
+  } catch (e) { TOAST = "Ошибка: " + e.message; }
+  render();
+}
+
 async function viewShipInfo() {
   const me = await loadMe();
+  const s = await api("/api/stats");
+  const winrate = s.battles_total ? Math.round(100 * s.battles_won / s.battles_total) + "%" : "—";
   let html = await walletBar();
-  html += card("👤 Капитан", row("Ник", me.name));
+  html += card("👤 Капитан",
+    row("Ник", me.name) + row("Фракция", me.faction || "—") + row("В игре с", me.created_at || "—"));
+  html += await titlePicker();  // выбор титула — под блоком «Капитан»
   if (me.ship) {
     const s = me.ship;
     const status = { dock: "космопорт", expedition: "экспедиция", returning: "возвращение", battle: "бой" }[s.status] || s.status;
@@ -332,6 +357,9 @@ async function viewShipInfo() {
       row("🏅 Боевой потенциал", c.potential) + buffsHtml);
   }
   html += card("✨ Прогресс", row("🍀 Удача", me.luck) + row("Инвентарь (слотов)", me.inventory_size));
+  html += card("📊 Показатели",
+    row("Боёв", s.battles_total) + row("Побед", s.battles_won + " (" + winrate + ")") +
+    row("Экспедиций", s.expeditions_total) + row("Заданий выполнено", s.quests_completed));
   return html;
 }
 
@@ -973,42 +1001,7 @@ function viewHelp() {
 }
 
 // --- Статистика -------------------------------------------------------------------
-async function viewTitleManager() {
-  const t = await api("/api/titles");
-  if (!t.owned.length) {
-    return card("🎖 Титул", `<div class="note">Титулов нет. Эпические титулы — в магазине,
-      за достижения — в игре (война, первые победы).</div>`);
-  }
-  const rows = t.owned.map(o => {
-    const active = o.code === t.active;
-    return `<div class="quest"><div class="qn">${active ? "✅ " : ""}${o.name}
-      <button class="btn ${active ? "ghost" : ""}" style="margin-left:8px"
-        onclick="equipTitle('${o.code}')">${active ? "Снять" : "Надеть"}</button></div></div>`;
-  }).join("");
-  const none = t.active
-    ? `<button class="btn ghost" onclick="equipTitle('none')">Без титула</button>` : "";
-  return card("🎖 Титул (виден в PvP и событиях)",
-    row("Сейчас", t.display) + rows + none);
-}
-async function equipTitle(code) {
-  try {
-    const r = await api("/api/titles/equip", { method: "POST", body: JSON.stringify({ code: code === "none" ? null : code }) });
-    TOAST = r.message;
-  } catch (e) { TOAST = "Ошибка: " + e.message; }
-  render();
-}
 
-async function viewStats() {
-  const s = await api("/api/stats");
-  const winrate = s.battles_total ? Math.round(100 * s.battles_won / s.battles_total) + "%" : "—";
-  return card("👤 Капитан",
-      row("Имя", s.name) + row("Фракция", s.faction) + row("В игре с", s.created_at))
-    + await viewTitleManager()
-    + card("📊 Показатели",
-      row("Боёв", s.battles_total) + row("Побед", s.battles_won + " (" + winrate + ")") +
-      row("Экспедиций", s.expeditions_total) + row("Заданий выполнено", s.quests_completed))
-    + card("💰 Кошельки", row("💎 Эоны", s.eon) + row("🪙 Кванты", s.quant));
-}
 
 // --- роутер ----------------------------------------------------------------------
 async function render() {
@@ -1041,7 +1034,7 @@ async function render() {
     }
     else if (SECTION === "journal") html += await viewJournal();
     else if (SECTION === "exchange") html += await viewExchange();
-    else html += await viewStats();
+    else { SECTION = "ship"; html += await viewShipInfo(); }
     $c().innerHTML = html;
   } catch (e) {
     $c().innerHTML = card("Ошибка", `<div class="err">${e.message}</div>

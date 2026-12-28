@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import battles, characters, crafting, modules
 from app.config import Settings
 from app.db import session_factory, transactional
-from app.models_game import Battle, Character, Expedition, Ship
+from app.models_game import Battle, Character, Expedition, Faction, Ship
 
 router = APIRouter(prefix="/api", tags=["miniapp"])
 
@@ -80,6 +80,13 @@ async def current_character(  # noqa: B008 — Depends в аргументах (
     return character
 
 
+async def _faction_name(session: AsyncSession, character: Character) -> str | None:
+    if character.faction_id is None:
+        return None
+    faction = await session.get(Faction, character.faction_id)
+    return faction.name if faction else None
+
+
 @router.get("/me")
 async def me(
     character: Character = Depends(current_character),
@@ -111,6 +118,8 @@ async def me(
             buffs_list = await buffs_app.active_buffs(session, character)
         return {
             "name": character.name,
+            "faction": await _faction_name(session, character),
+            "created_at": character.created_at.date().isoformat(),
             "app_bg": icon_url("ui", "app_bg"),
             "eon": eon_wallet.balance,
             "quant": quant_wallet.balance,

@@ -1456,7 +1456,6 @@ EVENTS += [
                         "message": "Вы швартуетесь у станции.",
                         "wait": {
                             "duration_sec": 1200,
-                            "kits": [1, 2],
                             "quant": [200, 400],
                             "drops": True,
                             "pending_text": (

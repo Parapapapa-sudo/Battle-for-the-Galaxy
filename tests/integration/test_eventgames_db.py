@@ -83,7 +83,7 @@ async def _fire(session, bus, timer_type: str) -> None:
 
 @requires_db
 async def test_wait_full_cycle_rewards(session, seeded, bus):
-    """Ожидание (ТЗ): 20 мин → награда (киты, кванты); выборы заблокированы."""
+    """Ожидание (ТЗ): 20 мин → награда (кванты); выборы заблокированы."""
     character = await _character(session, seeded)
     event = await _forced_event(session, character, "radar_station_wait")
     await expeditions.resolve_choice(session, character, "1", rng=random.Random(1))
@@ -103,7 +103,7 @@ async def test_wait_full_cycle_rewards(session, seeded, bus):
     assert (event.resolution or {}).get("game_result") == "wait_done"
     _, rows = await characters.list_inventory(session, character.id)
     kits = sum(r.qty for r in rows if r.code == "repair_kit")
-    assert 5 + 1 <= kits <= 5 + 2  # старт 5 + награда 1-2
+    assert kits == 5  # старт 5; ремкомплекты из событий не выпадают (ТЗ)
     wallet_after = (await economy.get_wallet(session, character.id, economy.QUANT)).balance
     assert 200 <= wallet_after - wallet_before <= 400  # дельта: туториал мог начислить своё
 
