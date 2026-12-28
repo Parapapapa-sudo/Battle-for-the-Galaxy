@@ -32,7 +32,6 @@ from app.models_game import (
     ItemTemplate,
     Reputation,
     Ship,
-    ShipTemplate,
 )
 from core.errors import DomainError
 from core.expeditions import QueueEntry, danger_label, pick_variant, roll_queue
@@ -1683,10 +1682,11 @@ async def _resource_vein_code(session: AsyncSession, rng: random.Random) -> str 
 
 
 async def _fuel_capacity(session: AsyncSession, character: Character) -> int:
-    """Максимальный запас топлива из шаблона корабля (не путать с fuel_at_start)."""
+    """Максимальный запас топлива: класс корпуса + прокачка двигателя (0095)."""
     ship = await get_ship(session, character.id)
-    template = await session.get(ShipTemplate, ship.template_id)
-    return int((template.base_stats or {}).get("fuel_capacity", 100)) if template else 100
+    from app.ships import ship_base_stats
+
+    return (await ship_base_stats(session, ship))["fuel_capacity"]
 
 
 async def describe_travel(

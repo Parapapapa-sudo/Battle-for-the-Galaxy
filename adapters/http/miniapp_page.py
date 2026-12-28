@@ -409,13 +409,28 @@ async function viewEquipment() {
   const passiveFree = Math.max(0, (eq.passive_slots_total || 0) - eq.passive_modules.length);
   const activeFree = Math.max(0, (eq.active_slots_total || 0) - eq.active_modules.length);
   const su = eq.ship_upgrades || {};
-  const upgBtn = (stat, label, lvl, cost) =>
-    `<button class="btn ghost" onclick="upgradeShip('${stat}')">${label} +1 (${cost} 🔧)</button>`;
-  const shipCard = card("🚀 Корпус корабля",
-    `<div class="note">Мощь: <b>+${su.might_upgrades || 0}</b> · Прочность: <b>+${su.hull_upgrades || 0}</b> · Ядра: <b>${eq.cores || 0}</b> 🔧</div>
-     <div class="formrow">${upgBtn("might", "⚔️ Мощь", su.might_upgrades, su.next_might_cost)}
-     ${upgBtn("hull", "🛡 Прочность", su.hull_upgrades, su.next_hull_cost)}</div>
-     <div class="note">Каждая прокачка +1 к характеристике; цена в модульных ядрах растёт в 2 раза (5 → 10 → 20…).</div>`);
+  const sysRow = (track, s) => {
+    if (!s) return "";
+    if (s.level >= s.max_level) {
+      return `<div class="quest"><div class="qn">${s.name} <span class="qp">ур. ${s.level} (макс.)</span></div></div>`;
+    }
+    const n = s.next;
+    const repLine = n.rep_ok
+      ? `реп. ${n.rep_current}/${n.rep_required} «${n.faction_name}»`
+      : `<span style="color:#e05c5c">нужна реп. ${n.rep_required} «${n.faction_name}» (у вас ${n.rep_current})</span>`;
+    return `<div class="quest"><div class="qn">${s.name} <span class="qp">ур. ${s.level}/${s.max_level}</span></div>
+      <div class="qp">${s.effect}</div>
+      <div class="qp">Следующий: ${n.cores} 🔧 + ${n.mat_qty}× ${n.mat_code} · ${repLine} · ${n.minutes} мин</div>
+      <button class="btn ghost" onclick="upgradeShip('${track}')" ${n.rep_ok ? "" : "disabled"}>Улучшить</button></div>`;
+  };
+  const rushBtn = su.pending
+    ? `<button class="btn" onclick="rushShip()">⚡ Ускорить текущее улучшение</button>` : "";
+  const shipCard = card("🚀 Корпус: " + (su.class_name || "Разведчик"),
+    `<div class="note">Системы корабля прокачиваются крафтом: ядра + ресурсы.
+      Рецепты открывает репутация с фракциями-специалистами (подсказка в названии системы).
+      Смена облика — по мере прокачки.</div>`
+    + (su.systems ? Object.keys(su.systems).map(t => sysRow(t, su.systems[t])).join("") : "")
+    + rushBtn);
   return await walletBar()
     + card("🔧 Модульные ядра", `<div class="note">В наличии: <b>${eq.cores}</b> 🔧 — падают с PvE-противников и в наградах за задания. Тапните модуль, чтобы улучшить его.</div>`)
     + shipCard
@@ -1044,9 +1059,17 @@ async function render() {
 render();
 
 
+async function rushShip() {
+  try {
+    const r = await api("/api/ship/systems/rush", { method: "POST", body: "{}" });
+    TOAST = r.message;
+  } catch (e) { TOAST = "Ошибка: " + e.message; }
+  ME = null;
+  render();
+}
 async function upgradeShip(stat) {
   try {
-    const r = await api("/api/action", { method: "POST", body: JSON.stringify({ cmd: `upgrade ${stat}` }) });
+    const r = await api("/api/ship/systems/upgrade", { method: "POST", body: JSON.stringify({ track: stat }) });
     TOAST = r.message;
   } catch (e) { TOAST = "Ошибка: " + e.message; }
   ME = null;

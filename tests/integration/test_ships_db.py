@@ -1,11 +1,11 @@
-"""Покупка кораблей (ТЗ): каталог с гейтом репутации, замена корпуса."""
+"""Корабли (0095): классы корпуса + системные улучшения вместо витрины шаблонов."""
 import uuid
 
 import pytest
 import sqlalchemy as sa
 
-from app import characters, economy, modules, ships
-from app.models_game import Character, Faction, Reputation, Ship, ShipTemplate
+from app import characters, economy, ships
+from app.models_game import Character, Faction, Reputation, Ship
 from core.errors import DomainError
 from tests.conftest import requires_db
 
@@ -35,191 +35,132 @@ async def _set_rep(session, character, faction_code: str, value: int) -> None:
 
 
 @requires_db
-async def test_ship_catalog_locks_by_reputation(session, seeded):
-    """Витрина (ТЗ): корабли всех фракций; замок по репутации с фракцией."""
+async def test_class_showcase_and_purchase(session, seeded):
+    """Витрина классов: все, кроме текущего; покупка меняет корпус, системы сохраняются."""
     character = await _character(session, seeded)
-    catalog = []
-    for template in await ships.purchasable_ships(session, character):
-        catalog.append(await ships.ship_offer(session, character, template))
-    assert len(catalog) == 3  # витрина: свой тир (0089) + 2 корабля фракции
-    by_code = {s["code"]: s for s in catalog}
+    await economy.credit(session, character, economy.QUANT, 100000, reason="test")
 
-    # своя фракция, стартовая репутация 0 < 5000 — закрыто
-    assert by_code["azimuth_courier"]["locked"] is True
-    assert by_code["azimuth_courier"]["min_reputation"] == 5000
-    assert by_code["azimuth_galleon"]["locked"] is True
-    assert "Особенность" in by_code["azimuth_galleon"]["description"]
+    showcase = await ships.purchasable_classes(session, character)
+    codes = [s["code"] for s in showcase]
+    assert "scout" not in codes and "corvette" in codes and "cruiser" in codes
 
-    # репутация открывает покупку
-    await _set_rep(session, character, "azimuth", 5000)
-    offer = await ships.ship_offer(
-        session, character,
-        await session.scalar(sa.select(ShipTemplate).where(ShipTemplate.code == "azimuth_courier")),
-    )
-    assert offer["locked"] is False
-
-
-@requires_db
-async def test_buy_ship_swaps_hull_keeps_modules(session, seeded):
-    """Покупка (ТЗ): деньги списаны, корпус заменён, модули и опыт сохранены."""
-    character = await _character(session, seeded)
-    await _set_rep(session, character, "helion", 5000)
-    await economy.credit(session, character, economy.QUANT, 6000, reason="test")
-    character.hall = "workshop"
-    await characters.grant_items(session, character, code="module_core", qty=50, allow_loss=True)
-    await modules.grant_module(session, character, "fortuna_nav")
-    await modules.upgrade_module(session, character, "fortuna_nav")
+    # докупаем уровни систем до покупки — должны сохраниться
+    ship = await session.get(Ship, character.id)
+    ship.might_upgrades = 2
     await session.flush()
 
-    message = await ships.buy_ship(session, character, "helion_frigate")
-    assert "Фрегат Конкордата" in message
-
+    text = await ships.buy_class(session, character, "frigate")
+    assert "Фрегат" in text
     ship = await session.get(Ship, character.id)
-    template = await session.scalar(
-        sa.select(ShipTemplate).where(ShipTemplate.code == "helion_frigate")
-    )
-    assert ship.template_id == template.id
-    assert ship.base_max_hull == 150 and ship.current_hull == 150
-    assert ship.fuel == 100 and ship.malfunctions == 0
-    wallet = await economy.get_wallet(session, character.id, economy.QUANT)
-    assert wallet.balance == 1000  # 6000 − 5000
+    assert ship.class_code == "frigate"
+    assert int(ship.might_upgrades) == 2  # прокачка систем сохранена
+    base = await ships.ship_base_stats(session, ship)
+    assert base["attack"] == 9 + 2 * 2  # класс + системы
+    assert base["max_hull"] == 170
+    assert base["module_slots"] == 5
 
-    # модуль и вложенные ядра на месте
-    mods = await modules.list_modules(session, character)
-    fort = next(m for m in mods if m["code"] == "fortuna_nav")
-    assert fort["cores_invested"] == 10
+    # свой класс и неизвестный — отказ
+    with pytest.raises(DomainError) as exc_info:
+        await ships.buy_class(session, character, "frigate")
+    assert exc_info.value.code == "already_owned"
+    with pytest.raises(DomainError) as exc_info:
+        await ships.buy_class(session, character, "dreadnought")
+    assert exc_info.value.code == "unknown_class"
 
 
 @requires_db
-async def test_buy_ship_errors(session, seeded):
+async def test_system_upgrade_full_cycle(session, seeded, bus):
+    """Улучшение системы: оплата ядрами+ресурсами, гейт репутации, таймер, эффект."""
+    from app.characters import grant_items, list_inventory
+
     character = await _character(session, seeded)
-    # репутации нет
+    ship = await session.get(Ship, character.id)
+    base_attack = (await ships.ship_base_stats(session, ship))["attack"]
+
+    # без репутации Предела (старт −1000 у чужих фракций) — отказ
+    character.inventory_size = 200  # место под стаки материалов
+    await session.flush()
+    await grant_items(session, character, code="module_core", qty=50, allow_loss=True)
+    await grant_items(session, character, code="scrap_metal", qty=100, allow_loss=True)
+    _, inv = await list_inventory(session, character.id)
+    granted: dict[str, int] = {}
+    for r in inv:
+        granted[r.code] = granted.get(r.code, 0) + int(r.qty)  # стаки суммируем
+    scrap_before = granted.get("scrap_metal", 0)
+    cores_before = granted.get("module_core", 0)
     with pytest.raises(DomainError) as exc_info:
-        await ships.buy_ship(session, character, "helion_frigate")
+        await ships.start_system_upgrade(session, character, "weapons")
     assert exc_info.value.code == "rep_locked"
 
-    # репутация есть, денег нет
-    await _set_rep(session, character, "helion", 5000)
+    # нейтральность (0) открывает 1-й уровень; 2-й уровень потребует 3000
+    await _set_rep(session, character, "cinder", 0)
+    r1 = await ships.start_system_upgrade(session, character, "weapons")
+    assert r1["level"] == 1 and r1["cost"]["cores"] == 2
+
+    # одновременно второе улучшение нельзя
     with pytest.raises(DomainError) as exc_info:
-        await ships.buy_ship(session, character, "helion_frigate")
-    assert exc_info.value.code == "insufficient_funds"
+        await ships.start_system_upgrade(session, character, "armor")
+    assert exc_info.value.code == "upgrade_busy"
 
-    # стартовый корабль не продаётся
-    with pytest.raises(DomainError) as exc_info:
-        await ships.buy_ship(session, character, "azimuth_probe")
-    assert exc_info.value.code == "unknown_ship"
+    # досрочное завершение таймера — уровень применился
+    from tests.integration.test_eventgames_db import _fire
 
-
-@requires_db
-async def test_ship_stat_upgrades_cost_double_and_apply(session, seeded):
-    """Прокачка корабля: +1 за уровень, оплата ядрами 5 → 10 → 20 (ТЗ заказчика)."""
-    from app import ships as ships_app
-    from app.characters import grant_items, list_inventory
-    from app.modules import effective_attack, effective_max_hull
-
-    character = await _character(session, seeded)
-    await grant_items(session, character, code="module_core", qty=20, allow_loss=True)
-
-    base_attack = await effective_attack(session, character)
-    base_hull = await effective_max_hull(session, character)
-
-    r1 = await ships_app.upgrade_ship_stat(session, character, "might")
-    assert r1 == {"stat": "might", "level": 1, "cost": 5}
-    assert await effective_attack(session, character) == base_attack + 1
-
-    r2 = await ships_app.upgrade_ship_stat(session, character, "might")
-    assert r2["cost"] == 10  # ×2
-    assert await effective_attack(session, character) == base_attack + 2
-
-    _, inv = await list_inventory(session, character.id)
-    cores = sum(int(r.qty) for r in inv if r.code == "module_core")
-    assert cores == 20 - 5 - 10
-
-    # прочность: +1 к максимуму и к текущей
+    await _fire(session, bus, "ship_system")
     ship = await session.get(Ship, character.id)
-    hull_before = ship.current_hull
-    r3 = await ships_app.upgrade_ship_stat(session, character, "hull")
-    assert r3["cost"] == 5  # своя шкала цен
-    await session.refresh(ship)
-    assert await effective_max_hull(session, character) == base_hull + 1
-    assert ship.current_hull == hull_before + 1
+    assert int(ship.might_upgrades) == 1
+    assert (await ships.ship_base_stats(session, ship))["attack"] == base_attack + 2
 
-    # ядер не хватает — отказ (осталось 0, следующее улучшение 20)
-    with pytest.raises(DomainError) as exc_info:
-        await ships_app.upgrade_ship_stat(session, character, "might")
-    assert exc_info.value.code == "insufficient_funds"
+    # ядра и материалы списаны
+    _, inv = await list_inventory(session, character.id)
+    owned: dict[str, int] = {}
+    for r in inv:
+        owned[r.code] = owned.get(r.code, 0) + int(r.qty)
+    assert owned["module_core"] == cores_before - 2
+    assert owned["scrap_metal"] == scrap_before - 6  # 6×1 за уровень
 
+    # ускорение за Эоны: второй уровень (реп. 3000 набрана)
+    from app.models import Timer
 
-@requires_db
-async def test_shop_shows_own_faction_only(session, seeded):
-    """Витрина: своя фракция видна, чужие основные — скрыты (ТЗ заказчика)."""
-    from app import ships as ships_app
-
-    char_az = await _character(session, seeded, faction="azimuth")
-    codes_az = {t.code for t in await ships_app.purchasable_ships(session, char_az)}
-    assert "azimuth_courier" in codes_az and "azimuth_galleon" in codes_az
-    assert "helion_frigate" not in codes_az
-    assert "cinder_cutter" not in codes_az and "lumen_seeker" not in codes_az
-
-    char_he = await _character(session, seeded, faction="helion")
-    codes_he = {t.code for t in await ships_app.purchasable_ships(session, char_he)}
-    assert "helion_frigate" in codes_he and "helion_dreadnought" in codes_he
-    assert "azimuth_courier" not in codes_he
-
-
-@requires_db
-async def test_shop_neutral_ships_gated_by_reputation(session, seeded):
-    """Корабли нейтральных фракций видны только при достаточной репутации (ТЗ)."""
-    from app import ships as ships_app
-    from app.models_game import Faction, ShipTemplate
-
-    char = await _character(session, seeded, faction="azimuth")
-    pirates = await session.scalar(sa.select(Faction).where(Faction.code == "pirates"))
-    session.add(
-        ShipTemplate(
-            code="pirate_brig",
-            name="Пиратский бриг",
-            description="тест",
-            base_stats={"max_hull": 100, "attack": 5},
-            module_slots=3,
-            price_quant=8000,
-            min_reputation=3000,
-            faction_id=pirates.id,
+    await session.execute(
+        sa.delete(Timer).where(
+            Timer.type == "ship_system", Timer.character_id == character.id
         )
     )
-    await session.flush()
-
-    codes = {t.code for t in await ships_app.purchasable_ships(session, char)}
-    assert "pirate_brig" not in codes  # репутации нет — скрыт
-
-    await _set_rep(session, char, "pirates", 5000)
-    codes = {t.code for t in await ships_app.purchasable_ships(session, char)}
-    assert "pirate_brig" in codes  # репутации хватает — виден
+    await _set_rep(session, character, "cinder", 3000)
+    await economy.credit(session, character, economy.EON, 100, reason="test")
+    await ships.start_system_upgrade(session, character, "weapons")
+    r2 = await ships.rush_system_upgrade(session, character)
+    assert r2["level"] == 2 and r2["rush_eon"] == 10
+    ship = await session.get(Ship, character.id)
+    assert int(ship.might_upgrades) == 2
 
 
 @requires_db
-async def test_mid_tier_ship_purchasable(session, seeded):
-    """0089: промежуточный корабль фракции — 1800 квантов, 1000 репутации."""
-    character = await _character(session, seeded)  # azimuth
-    await economy.credit(session, character, economy.QUANT, 5000, reason="test")
-    from app.models_game import Faction, Reputation
-
-    az = await session.scalar(sa.select(Faction.id).where(Faction.code == "azimuth"))
-    rep = await session.get(Reputation, (character.id, az))
-    if rep is None:
-        session.add(Reputation(character_id=character.id, faction_id=az, value=1000))
-    else:
-        rep.value = 1000
-    await session.flush()
-
-    result = await ships.buy_ship(session, character, "azimuth_lieutenant")
-    assert result is not None
+async def test_visual_tier_grows_with_systems(session, seeded):
+    """Облик корпуса: тир = суммарная прокачка // 3 (меняется по мере улучшений)."""
+    character = await _character(session, seeded)
     ship = await session.get(Ship, character.id)
-    assert ship is not None and ship.template_id == result.template_id if hasattr(result, "template_id") else True
-    wallet = await economy.get_wallet(session, character.id, economy.QUANT)
-    assert wallet.balance == 5000 - 1800
-    # повторная покупка запрещена
-    from core.errors import DomainError
+    assert ships.visual_tier(ship) == 0
+    ship.might_upgrades = 2
+    ship.hull_upgrades = 1
+    assert ships.visual_tier(ship) == 1
+    ship.engine_upgrades = 8
+    ship.nav_upgrades = 1
+    assert ships.visual_tier(ship) == 3  # сумма 12 → 12//3, тир ограничен тройкой
 
-    with pytest.raises(DomainError):
-        await ships.buy_ship(session, character, "helion_legionnaire")
+
+@requires_db
+async def test_fuel_and_hull_include_systems(session, seeded):
+    """Топливо и прочность считаются от класса + систем (modules/expeditions видят эффект)."""
+    from app.expeditions import _fuel_capacity
+    from app.modules import effective_max_hull
+
+    character = await _character(session, seeded)
+    ship = await session.get(Ship, character.id)
+    fuel0 = await _fuel_capacity(session, character)
+    hull0 = await effective_max_hull(session, character)
+    ship.engine_upgrades = 2
+    ship.hull_upgrades = 2
+    await session.flush()
+    assert await _fuel_capacity(session, character) == fuel0 + 16
+    assert await effective_max_hull(session, character) == hull0 + 8

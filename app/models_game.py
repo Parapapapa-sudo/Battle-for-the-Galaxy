@@ -271,6 +271,11 @@ class Ship(Base, TimestampMixin):
     # прокачка за кванты (ТЗ заказчика): +1 к характеристике за уровень, цена ×2
     might_upgrades: Mapped[int] = mapped_column(nullable=False, default=0)
     hull_upgrades: Mapped[int] = mapped_column(nullable=False, default=0)
+    # класс корпуса + системы (0095): корпуса классов вместо витрины шаблонов,
+    # уровни систем — might/weapons, hull/armor + engine/nav
+    class_code: Mapped[str] = mapped_column(String(16), nullable=False, default="scout")
+    engine_upgrades: Mapped[int] = mapped_column(nullable=False, default=0)
+    nav_upgrades: Mapped[int] = mapped_column(nullable=False, default=0)
 
 
 class ItemTemplate(Base, TimestampMixin):

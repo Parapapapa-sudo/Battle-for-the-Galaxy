@@ -1,218 +1,385 @@
-"""Покупка кораблей в магазине (ТЗ).
+"""Корабли (0095): классы корпуса + системные улучшения вместо витрины шаблонов.
 
-Все фракционные корабли доступны любому игроку, но каждый требует репутации
-с фракцией-производителем (min_reputation шаблона). Покупка заменяет текущий
-корабль: корпус/топливо обновляются под новый шаблон, поломки снимаются,
-модули и вложенный в них опыт сохраняются (модули не привязаны к корпусу).
+Корпус = один из классов (разведчик → линейный крейсер). Каждый корабль
+прокачивается по 4 системам: орудия (мощь/крит), бронирование (прочность),
+двигатель (топливо), навигация (точность/уклонение). Улучшение системы —
+крафт: модульные ядра + ресурсы фракции-специалиста; рецепты (уровни)
+открываются репутацией с этой фракцией. Внешний вид корпуса меняется
+по тирам суммарной прокачки (assets/images/ships/<класс>/).
 """
+import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import economy
-from app.models_game import Character, Faction, Ship, ShipTemplate
+from app import characters, economy, stores
+from app.models import Timer
+from app.models_game import Character, Faction, Reputation, Ship
 from core.errors import DomainError
 
+# --- Классы корпуса ---------------------------------------------------------------
 
-async def purchasable_ships(
-    session: AsyncSession, character: Character
-) -> list[ShipTemplate]:
-    """Корабли для витрины магазина (ТЗ заказчика):
+SHIP_CLASSES: dict[str, dict[str, Any]] = {
+    "scout": {
+        "name": "Разведчик",
+        "hull": 100, "fuel": 100, "attack": 5,
+        "accuracy": 0, "evasion": 0, "crit_chance": 0,
+        "slots": 3, "price_quant": 0,
+        "desc": "Стартовый корпус. Быстрый и дешёвый в обслуживании.",
+    },
+    "corvette": {
+        "name": "Корвет",
+        "hull": 130, "fuel": 130, "attack": 7,
+        "accuracy": 1, "evasion": 1, "crit_chance": 2,
+        "slots": 4, "price_quant": 2000,
+        "desc": "Лёгкий боевой корпус. Золотая середина новичка.",
+    },
+    "frigate": {
+        "name": "Фрегат",
+        "hull": 170, "fuel": 150, "attack": 9,
+        "accuracy": 2, "evasion": 0, "crit_chance": 4,
+        "slots": 5, "price_quant": 7000,
+        "desc": "Тяжёлый фрегат для уверенных капитанов.",
+    },
+    "cruiser": {
+        "name": "Линейный крейсер",
+        "hull": 220, "fuel": 180, "attack": 12,
+        "accuracy": 2, "evasion": 0, "crit_chance": 6,
+        "slots": 6, "price_quant": 20000,
+        "desc": "Гордость флота. Максимум слотов и прочности.",
+    },
+}
 
-    - без требования репутации — всегда видны;
-    - своей фракции — всегда видны;
-    - нейтральных фракций — только если репутации хватает для покупки;
-    - чужих ОСНОВНЫХ фракций — не показываются (корабли врагов скрыты).
-    """
-    ships = list(
-        (
-            await session.scalars(
-                sa.select(ShipTemplate)
-                .where(
-                    (ShipTemplate.price_quant > 0) | (ShipTemplate.price_eon > 0)
-                )
-                .order_by(ShipTemplate.price_quant, ShipTemplate.code)
-            )
-        ).all()
-    )
-    visible: list[ShipTemplate] = []
-    for template in ships:
-        if template.faction_id is None or template.min_reputation <= 0:
-            visible.append(template)
-            continue
-        faction = await session.get(Faction, template.faction_id)
-        if faction is None or faction.id == character.faction_id:
-            visible.append(template)
-            continue
-        if faction.kind == "neutral":
-            rep = await reputation_with(session, character, faction.id)
-            if rep >= template.min_reputation:
-                visible.append(template)
-        # чужие основные фракции — скрыты
-    return visible
+CLASS_ORDER = ("scout", "corvette", "frigate", "cruiser")
+
+# --- Системы -----------------------------------------------------------------------
+
+SHIP_SYSTEMS: dict[str, dict[str, Any]] = {
+    "weapons": {
+        "name": "Орудийная система",
+        "faction": "cinder",  # Пепельный Предел — вооружение
+        "effect": "+2 мощи и +1% крит. шанса за уровень",
+        "mats": ["scrap_metal", "durastal", "titanostal"],
+    },
+    "armor": {
+        "name": "Бронирование",
+        "faction": "helion",  # Конкордат — броня
+        "effect": "+4 к макс. прочности за уровень",
+        "mats": ["scrap_metal", "durastal", "titanostal"],
+    },
+    "engine": {
+        "name": "Двигатель",
+        "faction": "azimuth",  # Вольная Лига — двигатели
+        "effect": "+8 к ёмкости топливных баков за уровень",
+        "mats": ["ion_gas", "cobalt_ore", "osmium_ore"],
+    },
+    "nav": {
+        "name": "Навигация",
+        "faction": "lumen",  # Синод Эонов — сенсоры
+        "effect": "+1 точности и +1 уклонения за уровень",
+        "mats": ["microchips", "energy_crystal", "psi_crystal"],
+    },
+}
+
+SYS_MAX_LEVEL = 8
 
 
-async def reputation_with(
-    session: AsyncSession, character: Character, faction_id: Any
-) -> int:
-    from app.models_game import Reputation
-
-    if faction_id is None:
-        return 0
-    row = await session.get(Reputation, (character.id, faction_id))
-    return int(row.value) if row else 0
-
-
-async def ship_offer(
-    session: AsyncSession, character: Character, template: ShipTemplate
-) -> dict[str, Any]:
-    """Карточка корабля для магазина: статы, цена, гейт репутации (ТЗ)."""
-    from app import reputation as reputation_app
-
-    faction = (
-        await session.get(Faction, template.faction_id) if template.faction_id else None
-    )
-    rep = await reputation_with(session, character, template.faction_id)
-    current = await session.get(Ship, character.id)
-    stats = template.base_stats or {}
+def _levels(ship: Ship) -> dict[str, int]:
     return {
-        "code": template.code,
-        "name": template.name,
-        "description": template.description,
-        "faction": faction.name if faction else "?",
-        "faction_code": faction.code if faction else None,
-        "stats": {
-            "max_hull": int(stats.get("max_hull", 100)),
-            "fuel_capacity": int(stats.get("fuel_capacity", 100)),
-            "attack": int(stats.get("attack", 5)),
-            "accuracy": int(stats.get("accuracy", 0)),
-            "evasion": int(stats.get("evasion", 0)),
-            "crit_chance": int(stats.get("crit_chance", 0)),
-            "module_slots": template.module_slots,
-        },
-        "price_quant": template.price_quant,
-        "price_eon": template.price_eon,
-        "min_reputation": template.min_reputation,
-        "min_reputation_stage": (
-            await reputation_app.stage_label(session, template.min_reputation, character.lang)
-            if template.min_reputation > 0
-            else None
-        ),
-        "my_reputation": rep,
-        "locked": rep < template.min_reputation,
-        "owned": current is not None and current.template_id == template.id,
+        "weapons": int(ship.might_upgrades),
+        "armor": int(ship.hull_upgrades),
+        "engine": int(ship.engine_upgrades),
+        "nav": int(ship.nav_upgrades),
     }
 
 
-async def buy_ship(session: AsyncSession, character: Character, ship_code: str) -> str:
-    """Купить корабль: гейт репутации + цена; заменяет текущий корпус (ТЗ)."""
-    from app.expeditions import get_ship
+def class_of(ship: Ship) -> dict[str, Any]:
+    return SHIP_CLASSES.get(ship.class_code, SHIP_CLASSES["scout"])
 
-    template = await session.scalar(
-        sa.select(ShipTemplate).where(ShipTemplate.code == ship_code)
+
+async def _ship(session: AsyncSession, character: Character) -> Ship:
+    ship = await session.get(Ship, character.id)
+    if ship is None:
+        raise DomainError("no_ship", "Корабль не найден.")
+    return ship
+
+
+async def ship_base_stats(session: AsyncSession, ship: Ship) -> dict[str, int]:
+    """База корабля: класс корпуса (колонка base_max_hull) + уровни систем.
+
+    max_hull берём из колонки корпуса — она задаётся классом при покупке/миграции
+    и позволяет отдельные подстройки; прочность систем = +4 за уровень брони.
+    """
+    cls = class_of(ship)
+    lv = _levels(ship)
+    return {
+        "attack": int(cls["attack"]) + 2 * lv["weapons"],
+        "crit_chance": int(cls["crit_chance"]) + lv["weapons"],
+        "accuracy": int(cls["accuracy"]) + lv["nav"],
+        "evasion": int(cls["evasion"]) + lv["nav"],
+        "max_hull": int(ship.base_max_hull) + 4 * lv["armor"],
+        "fuel_capacity": int(cls["fuel"]) + 8 * lv["engine"],
+        "module_slots": int(cls["slots"]),
+    }
+
+
+def visual_tier(ship: Ship) -> int:
+    """Визуальный тир корпуса: суммарная прокачка // 3 (0..3) — картинки ships/<класс>/."""
+    return min(3, sum(_levels(ship).values()) // 3)
+
+
+async def system_cost(session: AsyncSession, track: str, next_level: int) -> dict[str, Any]:
+    """Стоимость улучшения системы до next_level: ядра + материалы + репутация."""
+    spec = SHIP_SYSTEMS[track]
+    lvl = next_level
+    cores = 2 * lvl
+    if lvl <= 3:
+        mat_code, mat_qty = spec["mats"][0], 6 * lvl
+    elif lvl <= 6:
+        mat_code, mat_qty = spec["mats"][1], 5 * lvl
+    else:
+        mat_code, mat_qty = spec["mats"][2], 4 * lvl
+    rep_per = int(await stores.get_param(session, "shipsys.rep_per_level", 3000))
+    minutes = int(await stores.get_param(session, "shipsys.minutes_per_level", 20)) * lvl
+    return {
+        "cores": cores,
+        "mat_code": mat_code,
+        "mat_qty": mat_qty,
+        "rep_required": (lvl - 1) * rep_per,
+        "faction_code": spec["faction"],
+        "minutes": minutes,
+        "rush_eon": int(await stores.get_param(session, "shipsys.rush_eon_per_level", 5)) * lvl,
+    }
+
+
+async def systems_info(session: AsyncSession, character: Character) -> dict[str, Any]:
+    ship = await _ship(session, character)
+    lv = _levels(ship)
+    out: dict[str, Any] = {}
+    for track, spec in SHIP_SYSTEMS.items():
+        entry: dict[str, Any] = {
+            "name": spec["name"],
+            "effect": spec["effect"],
+            "level": lv[track],
+            "max_level": SYS_MAX_LEVEL,
+        }
+        if lv[track] < SYS_MAX_LEVEL:
+            cost = await system_cost(session, track, lv[track] + 1)
+            faction = await session.scalar(
+                sa.select(Faction).where(Faction.code == spec["faction"])
+            )
+            rep = 0
+            if faction is not None:
+                row = await session.get(Reputation, (character.id, faction.id))
+                rep = int(row.value) if row else 0
+            entry["next"] = {
+                **cost,
+                "faction_name": faction.name if faction else spec["faction"],
+                "rep_current": rep,
+                "rep_ok": rep >= cost["rep_required"],
+            }
+        out[track] = entry
+    return {"ship": ship, "class": class_of(ship), "systems": out}
+
+
+async def _has_pending_upgrade(session: AsyncSession, character: Character) -> bool:
+    row = await session.scalar(
+        sa.select(Timer).where(
+            Timer.type == "ship_system", Timer.character_id == character.id
+        )
     )
-    if template is None or (template.price_quant <= 0 and template.price_eon <= 0):
-        raise DomainError("unknown_ship", f"Корабль «{ship_code}» не продаётся.")
-    ship = await get_ship(session, character.id)
+    return row is not None
+
+
+async def start_system_upgrade(
+    session: AsyncSession, character: Character, track: str
+) -> dict[str, Any]:
+    """Оплата (ядра + материалы) → таймер крафта; репутация фракции-специалиста."""
+    if track not in SHIP_SYSTEMS:
+        raise DomainError("bad_track", "Система: weapons, armor, engine или nav.")
+    ship = await _ship(session, character)
     if ship.status != "dock":
-        raise DomainError(
-            "ship_not_in_port", "Покупка корабля доступна только в космопорту."
-        )
-    if ship.template_id == template.id:
-        raise DomainError("already_owned", "Этот корабль уже у вас.")
+        raise DomainError("ship_not_in_port", "Модернизация доступна только в космопорту.")
+    if await _has_pending_upgrade(session, character):
+        raise DomainError("upgrade_busy", "Улучшение уже идёт — дождитесь завершения (или ускорьте за Эоны).")
+    lv = _levels(ship)[track]
+    if lv >= SYS_MAX_LEVEL:
+        raise DomainError("sys_maxed", "Система улучшена до максимума.")
+    cost = await system_cost(session, track, lv + 1)
 
-    rep = await reputation_with(session, character, template.faction_id)
-    if rep < template.min_reputation:
-        from app import reputation as reputation_app
-
-        stage = await reputation_app.stage_label(
-            session, template.min_reputation, character.lang
-        )
+    faction = await session.scalar(
+        sa.select(Faction).where(Faction.code == SHIP_SYSTEMS[track]["faction"])
+    )
+    rep = 0
+    if faction is not None:
+        row = await session.get(Reputation, (character.id, faction.id))
+        rep = int(row.value) if row else 0
+    if rep < cost["rep_required"]:
+        faction_name = faction.name if faction is not None else SHIP_SYSTEMS[track]["faction"]
         raise DomainError(
             "rep_locked",
-            f"Фракция не продаёт вам этот корабль: нужна репутация «{stage}» "
-            f"({template.min_reputation}), у вас {rep}.",
-        )
-    if template.price_quant > 0:
-        await economy.debit(
-            session, character, economy.QUANT, template.price_quant,
-            reason="ship_purchase", ref_id=template.code,
-        )
-    if template.price_eon > 0:
-        await economy.debit(
-            session, character, economy.EON, template.price_eon,
-            reason="ship_purchase", ref_id=template.code,
+            f"Нужна репутация {cost['rep_required']} с «{faction_name}», "
+            f"у вас {rep}. Репутация растёт в событиях экспедиции.",
         )
 
-    # замена корпуса: прочность/топливо под новый шаблон, поломки сняты (ТЗ)
-    stats = template.base_stats or {}
-    ship.template_id = template.id
-    ship.base_max_hull = int(stats.get("max_hull", 100))
-    ship.current_hull = ship.base_max_hull
-    ship.fuel = int(stats.get("fuel_capacity", 100))
+    _, inv = await characters.list_inventory(session, character.id)
+    owned = {r.code: int(r.qty) for r in inv}
+    missing: list[str] = []
+    if owned.get("module_core", 0) < cost["cores"]:
+        missing.append(f"🔧 ядер {cost['cores']} (есть {owned.get('module_core', 0)})")
+    if owned.get(cost["mat_code"], 0) < cost["mat_qty"]:
+        missing.append(f"{cost['mat_code']} ×{cost['mat_qty']} (есть {owned.get(cost['mat_code'], 0)})")
+    if missing:
+        raise DomainError("insufficient_funds", "Не хватает: " + ", ".join(missing))
+    await characters.remove_items(session, character, code="module_core", qty=cost["cores"])
+    await characters.remove_items(session, character, code=cost["mat_code"], qty=cost["mat_qty"])
+
+    fires_at = datetime.now(UTC) + timedelta(minutes=cost["minutes"])
+    session.add(
+        Timer(
+            type="ship_system",
+            character_id=character.id,
+            payload={"character_id": str(character.id), "track": track},
+            fires_at=fires_at,
+        )
+    )
+    await session.flush()
+    return {"track": track, "level": lv + 1, "cost": cost, "fires_at": fires_at}
+
+
+async def complete_system_upgrade(session: AsyncSession, payload: dict[str, Any]) -> None:
+    """Таймер ship_system: уровень +1, уведомление (смена тира — новый облик)."""
+    character = await session.get(Character, uuid.UUID(str(payload["character_id"])))
+    if character is None:
+        return
+    track = str(payload.get("track", ""))
+    ship = await session.get(Ship, character.id)
+    if ship is None or track not in SHIP_SYSTEMS:
+        return
+    before_tier = visual_tier(ship)
+    if track == "weapons":
+        ship.might_upgrades = int(ship.might_upgrades) + 1
+    elif track == "armor":
+        ship.hull_upgrades = int(ship.hull_upgrades) + 1
+        ship.current_hull += 4
+    elif track == "engine":
+        ship.engine_upgrades = int(ship.engine_upgrades) + 1
+    else:
+        ship.nav_upgrades = int(ship.nav_upgrades) + 1
+    spec = SHIP_SYSTEMS[track]
+    tier_line = ""
+    if visual_tier(ship) > before_tier:
+        tier_line = "\n✨ Корпус изменился — новый облик корабля!"
+    await stores.add_outbox(
+        session,
+        character_id=character.id,
+        text=(
+            f"🔩 «{spec['name']}» улучшена до ур. {_levels(ship)[track]}!{tier_line}\n"
+            f"{spec['effect']}"
+        ),
+    )
+    await session.flush()
+
+
+async def rush_system_upgrade(session: AsyncSession, character: Character) -> dict[str, Any]:
+    """Ускорение за Эоны: текущее улучшение завершается немедленно."""
+    timer = await session.scalar(
+        sa.select(Timer).where(
+            Timer.type == "ship_system", Timer.character_id == character.id
+        )
+    )
+    if timer is None:
+        raise DomainError("no_upgrade", "Нет активного улучшения.")
+    track = str((timer.payload or {}).get("track", ""))
+    ship = await _ship(session, character)
+    lvl = _levels(ship).get(track, 0) + 1
+    cost = int(await stores.get_param(session, "shipsys.rush_eon_per_level", 5)) * lvl
+    await economy.debit(session, character, economy.EON, cost, reason="ship_rush")
+    await session.delete(timer)
+    await complete_system_upgrade(session, dict(timer.payload or {}))
+    await session.flush()
+    return {"track": track, "level": lvl, "rush_eon": cost}
+
+
+# --- Магазин корпусов (вместо витрины шаблонов) -------------------------------------
+
+
+async def purchasable_classes(session: AsyncSession, character: Character) -> list[dict[str, Any]]:
+    """Корпуса на витрине: все классы, кроме текущего (цена в квантах)."""
+    ship = await session.get(Ship, character.id)
+    current = ship.class_code if ship else "scout"
+    out = []
+    for code in CLASS_ORDER:
+        if code == current:
+            continue
+        cls = SHIP_CLASSES[code]
+        out.append({**cls, "code": code})
+    return out
+
+
+async def buy_class(session: AsyncSession, character: Character, class_code: str) -> str:
+    """Покупка корпуса класса: заменяет корпус, модули и прокачка систем сохраняются."""
+    if class_code not in SHIP_CLASSES or class_code == "scout":
+        raise DomainError("unknown_class", "Такой корпус не продаётся.")
+    cls = SHIP_CLASSES[class_code]
+    ship = await _ship(session, character)
+    if ship.status != "dock":
+        raise DomainError("ship_not_in_port", "Покупка корпуса доступна только в космопорту.")
+    if ship.class_code == class_code:
+        raise DomainError("already_owned", "Этот корпус уже установлен.")
+    await economy.debit(
+        session, character, economy.QUANT, int(cls["price_quant"]),
+        reason="ship_class_purchase", ref_id=class_code,
+    )
+    ship.class_code = class_code
+    ship.base_max_hull = int(cls["hull"])
+    ship.current_hull = (await ship_base_stats(session, ship))["max_hull"]
+    ship.fuel = (await ship_base_stats(session, ship))["fuel_capacity"]
     ship.malfunctions = 0
     await session.flush()
     return (
-        f"🚀 Новый корабль: «{template.name}»!\n\n"
+        f"🚀 Новый корпус: «{cls['name']}»!\n\n"
         f"Прочность: {ship.current_hull} · Топливо: {ship.fuel} · "
-        f"Слотов модулей: {template.module_slots}.\n"
-        "Модули и их прокачка сохранены."
+        f"Слотов модулей: {cls['slots']}.\nСистемы и модули сохранены."
     )
 
 
-# --- Прокачка корабля за кванты (ТЗ заказчика) ---------------------------------
-
-SHIP_STATS = ("might", "hull")
+# --- Совместимость со старым интерфейсом прокачки (заменено системами) --------------
 
 
 async def ship_upgrade_info(session: AsyncSession, character: Character) -> dict[str, Any]:
-    """Состояние прокачки корабля: уровни и стоимость следующих улучшений (ядра)."""
-    from app import stores
-    from core.progression import ship_upgrade_cost
-
-    ship = await session.get(Ship, character.id)
-    assert ship is not None
-    base = int(await stores.get_param(session, "ship.upgrade_cost_base", 5))
-    growth = int(await stores.get_param(session, "ship.upgrade_cost_growth", 2))
+    """Информация по системам (мини-апп «Оснащение»)."""
+    info = await systems_info(session, character)
+    systems = info["systems"]
     return {
-        "might_upgrades": int(ship.might_upgrades),
-        "hull_upgrades": int(ship.hull_upgrades),
-        "might_bonus": int(ship.might_upgrades),  # +1 к мощи за уровень
-        "hull_bonus": int(ship.hull_upgrades),  # +1 к макс. прочности за уровень
-        "next_might_cost": ship_upgrade_cost(base, growth, int(ship.might_upgrades)),
-        "next_hull_cost": ship_upgrade_cost(base, growth, int(ship.hull_upgrades)),
+        "class_code": info["ship"].class_code,
+        "class_name": info["class"]["name"],
+        "systems": systems,
+        "pending": await _has_pending_upgrade(session, character),
+        "visual_tier": visual_tier(info["ship"]),
     }
 
 
 async def upgrade_ship_stat(
     session: AsyncSession, character: Character, stat: str
 ) -> dict[str, Any]:
-    """+1 к мощи или прочности корабля за модульные ядра: 5, 10, 20… (цена ×2)."""
-    from app import characters, stores
-    from core.progression import ship_upgrade_cost
+    """Старое имя: 'might'/'hull' → запуск улучшения системы (таймер)."""
+    track = {"might": "weapons", "hull": "armor"}.get(stat, stat)
+    result = await start_system_upgrade(session, character, track)
+    return {"stat": stat, "level": result["level"], "cost": result["cost"]}
 
-    if stat not in SHIP_STATS:
-        raise DomainError("bad_stat", "Характеристика: might (мощь) или hull (прочность).")
-    ship = await session.get(Ship, character.id)
-    assert ship is not None
-    base = int(await stores.get_param(session, "ship.upgrade_cost_base", 5))
-    growth = int(await stores.get_param(session, "ship.upgrade_cost_growth", 2))
-    done = int(ship.might_upgrades if stat == "might" else ship.hull_upgrades)
-    cost = ship_upgrade_cost(base, growth, done)
-    _, inv = await characters.list_inventory(session, character.id)
-    owned = sum(int(r.qty) for r in inv if r.code == "module_core")
-    if owned < cost:
-        raise DomainError(
-            "insufficient_funds",
-            f"Нужно {cost} модульных ядер, есть {owned}.",
-        )
-    await characters.remove_items(session, character, code="module_core", qty=cost)
-    if stat == "might":
-        ship.might_upgrades = done + 1
-    else:
-        ship.hull_upgrades = done + 1
-        # прочность выросла — текущую тоже поднимаем на +1 (не выше максимума)
-        ship.current_hull += 1
-    await session.flush()
-    return {"stat": stat, "level": done + 1, "cost": cost}
+
+# --- Легаси: шаблоны остаются только как источник стартового корабля -----------------
+
+
+async def reputation_with(
+    session: AsyncSession, character: Character, faction_id: Any
+) -> int:
+    from app.models_game import Reputation as _Rep
+
+    if faction_id is None:
+        return 0
+    row = await session.get(_Rep, (character.id, faction_id))
+    return int(row.value) if row else 0

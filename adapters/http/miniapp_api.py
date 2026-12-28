@@ -254,10 +254,9 @@ async def equipment(character: Character = Depends(current_character)) -> dict[s
         ship = await session.get(Ship, character.id)
         passive_slots_total = 0
         if ship is not None:
-            from app.models_game import ShipTemplate
+            from app.ships import ship_base_stats
 
-            template = await session.get(ShipTemplate, ship.template_id)
-            passive_slots_total = template.module_slots if template else 0
+            passive_slots_total = (await ship_base_stats(session, ship))["module_slots"]
         from app import economy, stores
         from app.ships import ship_upgrade_info
         active_slots_total = int(await stores.get_param(session, "modules.active_slots", 2))
@@ -331,14 +330,30 @@ async def shop(character: Character = Depends(current_character)) -> dict[str, A
                     "payload": o.payload if o.kind == "upgrade" else None,
                 }
             )
-        # корабли фракций (ТЗ): гейт по репутации с фракцией-производителем
+        # корпуса классов (0095): цена в квантах, репутация открывает рецепты систем
         from app import ships as ships_app
 
         ships_out = []
-        for template in await ships_app.purchasable_ships(session, character):
-            offer = await ships_app.ship_offer(session, character, template)
-            offer["icon"] = icon_url("ships", template.code)
-            ships_out.append(offer)
+        for cls in await ships_app.purchasable_classes(session, character):
+            ships_out.append({
+                "code": cls["code"],
+                "name": cls["name"],
+                "description": cls["desc"],
+                "price_quant": cls["price_quant"],
+                "price_eon": 0,
+                "min_reputation": 0,
+                "min_reputation_stage": None,
+                "my_reputation": 0,
+                "locked": False,
+                "owned": False,
+                "stats": {
+                    "max_hull": cls["hull"], "fuel_capacity": cls["fuel"],
+                    "attack": cls["attack"], "accuracy": cls["accuracy"],
+                    "evasion": cls["evasion"], "crit_chance": cls["crit_chance"],
+                    "module_slots": cls["slots"],
+                },
+                "icon": icon_url("ships", cls["code"]),
+            })
         return {
             "eon_rate": rate,
             "eon_balance": wallet.balance,
@@ -403,10 +418,53 @@ async def shop_buy_ship(
         character = await session.get(Character, character.id)  # type: ignore[assignment]
         assert character is not None
         try:
-            message = await ships_app.buy_ship(session, character, code)
+            message = await ships_app.buy_class(session, character, code)
         except DomainError as exc:
             raise HTTPException(status_code=400, detail=exc.message) from exc
         return {"message": message}
+
+
+@router.post("/ship/systems/upgrade")
+async def ship_systems_upgrade(
+    body: dict[str, Any], character: Character = Depends(current_character)
+) -> dict[str, Any]:
+    """Запуск улучшения системы корабля: {"track": weapons|armor|engine|nav}."""
+    from app import ships as ships_app
+    from core.errors import DomainError
+
+    track = str(body.get("track", "")).strip()
+    async with session_factory() as session, transactional(session):
+        character = await session.get(Character, character.id)  # type: ignore[assignment]
+        assert character is not None
+        try:
+            result = await ships_app.start_system_upgrade(session, character, track)
+        except DomainError as exc:
+            raise HTTPException(status_code=400, detail=exc.message) from exc
+        return {"message": (
+            f"🔩 «{ships_app.SHIP_SYSTEMS[track]['name']}»: улучшение до ур. "
+            f"{result['level']} займёт {result['cost']['minutes']} мин."
+        )}
+
+
+@router.post("/ship/systems/rush")
+async def ship_systems_rush(
+    character: Character = Depends(current_character),
+) -> dict[str, Any]:
+    """Ускорить текущее улучшение за Эоны."""
+    from app import ships as ships_app
+    from core.errors import DomainError
+
+    async with session_factory() as session, transactional(session):
+        character = await session.get(Character, character.id)  # type: ignore[assignment]
+        assert character is not None
+        try:
+            result = await ships_app.rush_system_upgrade(session, character)
+        except DomainError as exc:
+            raise HTTPException(status_code=400, detail=exc.message) from exc
+        return {"message": (
+            f"⚡ Ускорение за {result['rush_eon']} Эонов: "
+            f"«{ships_app.SHIP_SYSTEMS[result['track']]['name']}» — ур. {result['level']}!"
+        )}
 
 
 @router.post("/market/buy-lot")

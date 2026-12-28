@@ -16,7 +16,7 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import stores
-from app.models_game import Character, ModuleInstance, ModuleTemplate, ShipTemplate
+from app.models_game import Character, ModuleInstance, ModuleTemplate
 from core.battle import (
     DEFAULT_CRIT_CHANCE_PCT,
     DEFAULT_CRIT_DAMAGE_PCT,
@@ -154,9 +154,9 @@ async def effective_combat_stats(
     from app.expeditions import get_ship
 
     ship = await get_ship(session, character.id)
-    template = await session.get(ShipTemplate, ship.template_id)
-    assert template is not None
-    base = template.base_stats or {}
+    from app.ships import ship_base_stats
+
+    base = await ship_base_stats(session, ship)
     crit_chance_base = int(
         await stores.get_param(session, "combat.crit_chance_base", DEFAULT_CRIT_CHANCE_PCT)
     )
@@ -164,12 +164,12 @@ async def effective_combat_stats(
         await stores.get_param(session, "combat.crit_damage_base", DEFAULT_CRIT_DAMAGE_PCT)
     )
     stats = {
-        "might": int(base.get("attack", 5)) + int(ship.might_upgrades),  # прокачка за кванты (ТЗ)
-        "crit_chance_pct": int(base.get("crit_chance", crit_chance_base)),
-        "crit_damage_pct": int(base.get("crit_damage", crit_damage_base)),
-        "accuracy": int(base.get("accuracy", 0)),
-        "evasion": int(base.get("evasion", 0)),
-        "hull_bonus": int(base.get("hull_bonus", 0)),
+        "might": int(base["attack"]),
+        "crit_chance_pct": crit_chance_base + int(base["crit_chance"]),
+        "crit_damage_pct": crit_damage_base,
+        "accuracy": int(base["accuracy"]),
+        "evasion": int(base["evasion"]),
+        "hull_bonus": 0,
     }
     base_qty, pct, _rare, _epic, _legendary = await _upgrade_cfg(session)
     for instance, mod_template in await _instances(session, character.id):
@@ -196,7 +196,9 @@ async def effective_max_hull(session: AsyncSession, character: Character) -> int
 
     ship = await get_ship(session, character.id)
     stats = await effective_combat_stats(session, character)
-    return max_hull(ship.base_max_hull + int(ship.hull_upgrades) + stats["hull_bonus"])
+    from app.ships import ship_base_stats
+
+    return max_hull((await ship_base_stats(session, ship))["max_hull"] + stats["hull_bonus"])
 
 
 async def character_combat_potential(session: AsyncSession, character: Character) -> int:

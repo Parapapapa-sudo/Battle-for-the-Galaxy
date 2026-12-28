@@ -639,19 +639,38 @@ async def cmd_uninstall(session: AsyncSession, ctx: CommandContext, args: dict[s
 
 
 async def cmd_upgrade(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
-    """Апгрейд: модуль на +1 уровень (ядра) ИЛИ характеристика корабля за кванты."""
+    """Апгрейд: модуль на +1 уровень (ядра) ИЛИ система корабля (крафт по таймеру)."""
     character = await _load(session, ctx)
     code = str(args.get("code", "")).strip()
     if not code:
         raise DomainError("bad_args", t("train_bad", character.lang))
-    if code.lower() in ("might", "hull", "мощь", "прочность"):
+    aliases = {
+        "might": "weapons", "hull": "armor", "мощь": "weapons", "прочность": "armor",
+        "орудия": "weapons", "броня": "armor", "двигатель": "engine", "навигация": "nav",
+    }
+    track = aliases.get(code.lower(), code.lower())
+    if track in ("weapons", "armor", "engine", "nav"):
         from app import ships as ships_app
 
-        stat = "might" if code.lower() in ("might", "мощь") else "hull"
-        result = await ships_app.upgrade_ship_stat(session, character, stat)
-        label = "Мощь" if stat == "might" else "Прочность"
+        result = await ships_app.start_system_upgrade(session, character, track)
+        spec = ships_app.SHIP_SYSTEMS[track]
         return CommandResult(
-            message=t("ship_upgrade_ok", character.lang, stat=label, level=result["level"], cost=result["cost"])
+            message=(
+                f"🔩 «{spec['name']}»: улучшение до ур. {result['level']} запущено "
+                f"({result['cost']['minutes']} мин). Материалы и ядра списаны. "
+                f"Команда «улучшить ускорить» — завершить сразу за Эоны."
+            )
+        )
+    if code.lower() in ("ускорить", "rush"):
+        from app import ships as ships_app
+
+        result = await ships_app.rush_system_upgrade(session, character)
+        spec = ships_app.SHIP_SYSTEMS[result["track"]]
+        return CommandResult(
+            message=(
+                f"⚡ Ускорение за {result['rush_eon']} Эонов: "
+                f"«{spec['name']}» — ур. {result['level']}!"
+            )
         )
     result = await modules.upgrade_module(session, character, code)
     res_line = ""
