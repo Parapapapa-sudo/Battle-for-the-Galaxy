@@ -78,6 +78,31 @@ async def run_bot() -> None:
     handlers = await build_timer_handlers()
     pump = asyncio.create_task(pump_outbox(dispatcher, stop, bus=bus, handlers=handlers))
     log.info("vk_bot_started", group=settings.vk_group_id)
+    # first faction-chat sweep timer (handler re-arms itself hourly)
+    import sqlalchemy as _sa
+
+    from app.models import Timer as _Timer
+
+    async with db.session_factory() as _s, db.transactional(_s):
+        _has = await _s.scalar(
+            _sa.select(_Timer.id).where(
+                _Timer.type == "faction_chat_sweep", _Timer.status == "pending"
+            )
+        )
+        if _has is None:
+            from datetime import UTC as _UTC
+            from datetime import datetime as _dt
+            from datetime import timedelta as _td
+
+            _s.add(
+                _Timer(
+                    type="faction_chat_sweep",
+                    payload={},
+                    fires_at=_dt.now(_UTC) + _td(hours=1),
+                )
+            )
+            await _s.flush()
+
 
     lp = await api.get_long_poll_server(settings.vk_group_id)
     server, key, ts = lp["server"], lp["key"], lp["ts"]

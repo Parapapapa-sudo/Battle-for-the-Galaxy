@@ -1519,6 +1519,10 @@ CONFIG_SECTIONS: dict[str, tuple[str, list[tuple[str, str, str, float | None, fl
         ("bounty.top_n", "Охота за меткой: топ-N рейтинга носит метку", "int", 3, 50),
         ("bounty.bonus_quant", "Охота за меткой: бонус за победу, квантов", "int", 0, 10000),
         ("season.length_weeks", "Сезон PvP: длительность, недель", "int", 1, 12),
+        ("chat.azimuth", "Чат Вольной Лиги: peer_id VK (2000000000+N)", "str", None, None),
+        ("chat.helion", "Чат Конкордата: peer_id VK (2000000000+N)", "str", None, None),
+        ("chat.cinder", "Чат Пепельного Предела: peer_id VK (2000000000+N)", "str", None, None),
+        ("chat.lumen", "Чат Синода Эонов: peer_id VK (2000000000+N)", "str", None, None),
     ]),
     "weekly": ("Недельный цикл (босс и мутаторы)", [
         ("boss.max_rounds", "Босс: лимит раундов в бою", "int", 3, 50),

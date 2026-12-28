@@ -134,6 +134,11 @@ async def build_timer_handlers() -> TimerHandlers:
 
         await complete_system_upgrade(session, payload)
 
+    async def faction_chat_sweep(session: AsyncSession, payload: stores.Params) -> None:
+        from app import faction_chats
+
+        await faction_chats.sweep_once(session)
+
     return {
         "ping": ping,
         "exp_return_arrival": exp_return_arrival,
@@ -159,6 +164,7 @@ async def build_timer_handlers() -> TimerHandlers:
         "mutators_week": mutators_week,
         "station_shift": station_shift,
         "ship_system": ship_system,
+        "faction_chat_sweep": faction_chat_sweep,
     }
 
 

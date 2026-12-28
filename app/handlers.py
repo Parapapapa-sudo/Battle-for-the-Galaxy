@@ -1340,6 +1340,34 @@ async def cmd_threat(session: AsyncSession, ctx: CommandContext, args: dict[str,
     return CommandResult(message=cosmic_threat.format_status(data))
 
 
+async def cmd_chat(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
+    """Чат фракции (0097): invite-ссылка в мультичат только для своей фракции."""
+    from adapters.vk.api import VkApi
+    from app import faction_chats
+    from app.config import get_settings
+
+    character = await _load(session, ctx)
+    settings = get_settings()
+    token = settings.vk_bot_token or settings.vk_upload_token
+    api = VkApi(token=token) if token else None
+    if api is None:
+        raise DomainError("vk_not_configured", "VK-бот не настроен.")
+    link, faction_name = await faction_chats.invite_for(session, character, api)
+    if link is None:
+        return CommandResult(
+            message=(
+                f"💬 Чат фракции «{faction_name}» скоро откроется — "
+                "администрация настраивает его."
+            )
+        )
+    return CommandResult(
+        message=(
+            f"💬 Чат фракции «{faction_name}» (только для своих):\n{link}\n\n"
+            "Бот следит за составом: чужаков исключает автоматически."
+        )
+    )
+
+
 async def cmd_ref(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
     """Рефералка: «реф» — мой код и ссылка, «реф КОД» — принять приглашение."""
     from app import referral as referral_app
@@ -1823,6 +1851,8 @@ CHARACTER_COMMANDS: dict[str, Any] = {
     "boss": cmd_boss,
     "босс": cmd_boss,
     "threat": cmd_threat,
+    "chat": cmd_chat,
+    "чат": cmd_chat,
     "угроза": cmd_threat,
     "космоугроза": cmd_threat,
     # реферальная программа

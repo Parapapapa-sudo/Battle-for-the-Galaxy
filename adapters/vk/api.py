@@ -177,6 +177,21 @@ class VkApi:
         return f"photo{photo['owner_id']}_{photo['id']}"
 
 
+    async def get_chat_invite_link(self, peer_id: int) -> str:
+        """Invite-ссылка мультичата (бот — участник чата)."""
+        response = await self.call("messages.getInviteLink", peer_id=peer_id, reset=0)
+        return str(response["link"])
+
+    async def chat_member_ids(self, peer_id: int) -> list[int]:
+        """Участники мультичата (member_id из items; профили могут быть закрыты)."""
+        response = await self.call("messages.getConversationMembers", peer_id=peer_id)
+        return [int(item["member_id"]) for item in response.get("items", [])]
+
+    async def remove_chat_user(self, chat_id: int, user_id: int) -> None:
+        """Исключить пользователя из мультичата (бот — админ чата)."""
+        await self.call("messages.removeChatUser", chat_id=chat_id, user_id=user_id)
+
+
 class VkSender:
     """Отправитель outbox: персонаж → его VK-привязки → messages.send."""
 
