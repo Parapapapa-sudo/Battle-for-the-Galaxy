@@ -154,6 +154,9 @@ async def test_boss_energy_recharge_kill_and_relations(session, seeded, monkeypa
     boss = await neutral_boss.current_boss(session, character.faction_id)
     assert boss is not None
     assert boss.hp_total == 50
+    # анонс — только планировщиком/явным вызовом (спавн строки молчит)
+    assert posts == []
+    assert await neutral_boss.announce_boss(session, boss) is True
     assert posts and "НАПАДЕНИЕ" in posts[0] and "«Босс»" in posts[0]  # анонс в группу
     neutral = await session.get(Faction, boss.neutral_id)
     assert neutral.code == "dark_cartel"  # наихудшие отношения

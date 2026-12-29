@@ -157,20 +157,28 @@ async def _spawn(
     )
     session.add(threat)
     await session.flush()
+    return threat
+
+
+async def announce_threat(session: AsyncSession, threat: CosmicThreat) -> bool:
+    """Анонс угрозы в группу ВК (ровно один раз — метка в announcement_log)."""
     from app import announcements
 
-    if not await announcements.mark_posted(f"threat:{week}:{faction.code}"):
-        return threat
+    faction = await session.get(Faction, threat.faction_id)
+    if faction is None:
+        return False
+    if not await announcements.mark_posted(f"threat:{threat.week}:{faction.code}"):
+        return False
     await announcements.post_wall(
         session,
         "☄️ УГРОЗА ИЗ КОСМОСА\n\n"
         f"К фракции «{faction.name}» приближается "
-        f"{TYPES[type_code]['name'].lower()} — победить его можно только "
+        f"{TYPES[threat.type_code]['name'].lower()} — победить его можно только "
         "объединив усилия всей фракции!\n\n"
         "Чтобы вступить в сражение: Космопорт → «Операции» → «Космоугроза».",
         announcements.announcement_image("threat"),
     )
-    return threat
+    return True
 
 
 # --- сессии и резолв ---------------------------------------------------------------

@@ -157,11 +157,19 @@ async def _spawn(session: AsyncSession, faction: Faction) -> NeutralBoss:
     )
     session.add(boss)
     await session.flush()
-    neutral = await _faction(session, boss.neutral_id)
+    return boss
+
+
+async def announce_boss(session: AsyncSession, boss: NeutralBoss) -> bool:
+    """Анонс спавна в группу ВК (ровно один раз — метка в announcement_log)."""
     from app import announcements
 
+    faction = await _faction(session, boss.faction_id)
+    neutral = await _faction(session, boss.neutral_id)
+    if faction is None:
+        return False
     if not await announcements.mark_posted(f"boss:{boss.cycle}:{faction.code}"):
-        return boss
+        return False
     await announcements.post_wall(
         session,
         "⚔️ НАПАДЕНИЕ НА ФРАКЦИЮ\n\n"
@@ -170,7 +178,7 @@ async def _spawn(session: AsyncSession, faction: Faction) -> NeutralBoss:
         "Чтобы вступить в сражение: Космопорт → «Операции» → «Босс».",
         announcements.announcement_image("boss"),
     )
-    return boss
+    return True
 
 
 async def current_boss(session: AsyncSession, faction_id: Any) -> NeutralBoss | None:

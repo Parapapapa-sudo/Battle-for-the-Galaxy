@@ -389,7 +389,8 @@ async def keyboard_for_character(
             hq_rows = [
                 ["quests"],
                 [("sidejob", t("kb_sidejob", lang)), ("war", t("kb_war", lang))],
-                [("top", t("kb_rating", lang))],  # рейтинг капитанов — в Штаб (ТЗ)
+                [("top", t("kb_rating", lang))],  # рейтинг капитанов — в Штаб (ТЗ)
+                [("chat", t("kb_chat", lang))],
             ]
         # доступное задание цепочки — кнопка «Принять» прямо в Штабе
         if (character.tutorial_state or {}).get("quest_accept_next"):

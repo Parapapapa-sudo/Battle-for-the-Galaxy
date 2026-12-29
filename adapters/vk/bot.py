@@ -84,24 +84,25 @@ async def run_bot() -> None:
     from app.models import Timer as _Timer
 
     async with db.session_factory() as _s, db.transactional(_s):
-        _has = await _s.scalar(
-            _sa.select(_Timer.id).where(
-                _Timer.type == "faction_chat_sweep", _Timer.status == "pending"
-            )
-        )
-        if _has is None:
-            from datetime import UTC as _UTC
-            from datetime import datetime as _dt
-            from datetime import timedelta as _td
+        from datetime import UTC as _UTC
+        from datetime import datetime as _dt
+        from datetime import timedelta as _td
 
-            _s.add(
-                _Timer(
-                    type="faction_chat_sweep",
-                    payload={},
-                    fires_at=_dt.now(_UTC) + _td(hours=1),
+        for _t in ("faction_chat_sweep", "scheduled_events"):
+            _exists = await _s.scalar(
+                _sa.select(_Timer.id).where(
+                    _Timer.type == _t, _Timer.status == "pending"
                 )
             )
-            await _s.flush()
+            if _exists is None:
+                _s.add(
+                    _Timer(
+                        type=_t,
+                        payload={},
+                        fires_at=_dt.now(_UTC) + _td(hours=1),
+                    )
+                )
+        await _s.flush()
 
 
     lp = await api.get_long_poll_server(settings.vk_group_id)

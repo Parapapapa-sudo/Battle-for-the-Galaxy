@@ -139,6 +139,11 @@ async def build_timer_handlers() -> TimerHandlers:
 
         await faction_chats.sweep_once(session)
 
+    async def scheduled_events(session: AsyncSession, payload: stores.Params) -> None:
+        from app import scheduled_events as se
+
+        await se.tick(session)
+
     return {
         "ping": ping,
         "exp_return_arrival": exp_return_arrival,
@@ -165,6 +170,7 @@ async def build_timer_handlers() -> TimerHandlers:
         "station_shift": station_shift,
         "ship_system": ship_system,
         "faction_chat_sweep": faction_chat_sweep,
+        "scheduled_events": scheduled_events,
     }
 
 
