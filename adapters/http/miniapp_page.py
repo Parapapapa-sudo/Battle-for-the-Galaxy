@@ -80,7 +80,6 @@ PAGE = """<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Battle for the Galaxy</title>
-<script src="/vendor/vkbridge.js" defer></script>
 <style>
 @font-face {
   font-family: "Exo 2";
@@ -213,6 +212,7 @@ window.addEventListener("error", function (e) {
   }
 });
 </script>
+<script src="/vendor/vkbridge.js"></script>
 <script>
 const LP = location.search.replace(/^[?]/, "");
 const H = { "X-VK-Launch-Params": LP, "Content-Type": "application/json" };

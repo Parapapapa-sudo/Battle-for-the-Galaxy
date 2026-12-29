@@ -3,6 +3,7 @@ import json
 import re
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -138,3 +139,59 @@ __MAIN_JS__
     res = subprocess.run(["node", str(script_path)], capture_output=True, text=True, timeout=30)
     assert res.returncode == 0, f"smoke failed: {res.stderr}\n{res.stdout}"
     assert "SMOKE_OK" in res.stdout
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node не установлен")
+def test_vkbridge_loaded_sync_before_main_and_sends_init_to_android(tmp_path):
+    """Нативный мост грузится синхронно ДО основного скрипта и шлёт VKWebAppInit в AndroidBridge."""
+    assert '<script src="/vendor/vkbridge.js" defer>' not in PAGE
+    tag = '<script src="/vendor/vkbridge.js"></script>'
+    assert tag in PAGE
+    bridge_pos = PAGE.index(tag)
+    main_marker = PAGE.index("const LP = location.search")
+    assert bridge_pos < main_marker
+
+    bridge_js = Path("assets/js/vkbridge.js").read_text(encoding="utf-8")
+    blocks = re.findall(r"<script[^>]*>([\s\S]*?)</script>", PAGE)
+    main_js = max(blocks, key=len)
+
+    harness = """
+const nativeMsgs = [];
+global.window = global;
+window.AndroidBridge = new Proxy({}, {
+  get(target, prop) {
+    if (prop in target) return target[prop];
+    return function(arg) { nativeMsgs.push(prop + "(" + String(arg) + ")"); };
+  }
+});
+global.location = { search: '?vk_app_id=54921050&vk_platform=mobile_android&vk_user_id=58984637', hash: '', pathname: '/app' };
+global.history = { replaceState(){} };
+const elems = {};
+function makeEl() { return { innerHTML: '', textContent: '', value: '', style: {}, select(){}, classList: { toggle(){}, add(){} } }; }
+global.document = {
+  getElementById(id) { return elems[id] || (elems[id] = makeEl()); },
+  createElement() { return makeEl(); },
+  body: { style: {}, appendChild(){}, removeChild(){} }
+};
+global.navigator = {};
+global.fetch = async (url) => ({ ok: false, json: async () => ({ detail: "stop after init" }) });
+__BRIDGE_JS__
+
+if (typeof window.vkBridge === "undefined") { console.error("vkBridge undefined after bridge script"); process.exit(3); }
+__MAIN_JS__
+
+setTimeout(() => {
+  const joined = nativeMsgs.join(" | ");
+  if (!joined.includes("VKWebAppInit")) {
+    console.error("VKWebAppInit NOT sent to AndroidBridge! native msgs:", joined.slice(0, 500));
+    process.exit(4);
+  }
+  console.log("HANDSHAKE_OK");
+}, 800);
+"""
+    harness = harness.replace("__BRIDGE_JS__", bridge_js).replace("__MAIN_JS__", main_js)
+    f = tmp_path / "handshake.js"
+    f.write_text(harness, encoding="utf-8")
+    res = subprocess.run(["node", str(f)], capture_output=True, text=True, timeout=20)
+    assert res.returncode == 0, f"handshake test failed: {res.stderr}\n{res.stdout}"
+    assert "HANDSHAKE_OK" in res.stdout
