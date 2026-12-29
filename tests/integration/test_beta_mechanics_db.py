@@ -341,3 +341,33 @@ async def test_miniapp_events_api_actions(session, seeded):
     assert "5" in res["message"]
     boss2 = await miniapp_api.api_boss(session=session, character=character)
     assert boss2["my_contrib"] == 5
+
+
+@requires_db
+async def test_miniapp_session_commits_writes(session, seeded):
+    """Мини-апп (Depends(_session)): выход из генератора коммитит записи в БД."""
+    import uuid as _uuid
+
+    import sqlalchemy as sa
+
+    from adapters.http import miniapp_api
+    from app.db import session_factory
+
+    key = f"test_commit_probe_{_uuid.uuid4().hex[:10]}"
+    gen = miniapp_api._session()
+    s1 = await gen.__anext__()
+    await s1.execute(
+        sa.text(f"INSERT INTO config_params (key, value) VALUES ('{key}', '1'::jsonb)")
+    )
+    import contextlib
+
+    with contextlib.suppress(StopAsyncIteration):
+        await gen.__anext__()
+
+    async with session_factory() as s2:
+        val = await s2.scalar(
+            sa.text(f"SELECT value FROM config_params WHERE key = '{key}'")
+        )
+        assert int(val) == 1  # дошло до БД настоящим коммитом, а не только flush
+        await s2.execute(sa.text(f"DELETE FROM config_params WHERE key = '{key}'"))
+        await s2.commit()

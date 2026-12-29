@@ -20,7 +20,8 @@ router = APIRouter(prefix="/api", tags=["miniapp"])
 
 
 async def _session() -> AsyncIterator[AsyncSession]:
-    async with session_factory() as session:
+    """Сессия с коммитом на выходе (иначе flush без commit откатывал записи мини-аппа)."""
+    async with session_factory() as session, transactional(session):
         yield session
 
 
@@ -1101,8 +1102,12 @@ async def api_titles_equip(
 ) -> dict[str, Any]:
     """Экипировать титул (code=null — снять)."""
     from app import titles as titles_mod
+    from core.errors import DomainError
 
     raw = body.get("code")
     code = None if raw in (None, "", "none") else str(raw)
-    message = await titles_mod.equip(session, character, code)
+    try:
+        message = await titles_mod.equip(session, character, code)
+    except DomainError as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
     return {"display": titles_mod.display_name(character), "message": message}
