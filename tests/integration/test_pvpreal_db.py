@@ -99,8 +99,11 @@ async def test_turn_timeout_is_forfeit(session, seeded, bus):
 
 
 @requires_db
-async def test_stake_transfer_on_finish(session, seeded):
+async def test_stake_transfer_on_finish(session, seeded, monkeypatch):
     """Ставка: проигравший теряет долю квантов, победитель получает (ТЗ)."""
+    from app import front_war
+
+    monkeypatch.setattr(front_war, "stage_now", lambda: front_war.STAGE_SCOUT)
     await session.execute(
         sa.text("UPDATE config_params SET value='0'::jsonb WHERE key='bounty.top_n'")
     )
@@ -119,7 +122,8 @@ async def test_stake_transfer_on_finish(session, seeded):
     a_wallet = await economy.get_wallet(session, a.id, economy.QUANT)
     b_wallet = await economy.get_wallet(session, b.id, economy.QUANT)
     assert a_wallet.balance == loser_balance - stake
-    assert b_wallet.balance == stake
+    # ставка + мгновенные кванты фронта за PvP-победу (30 сырых × 2)
+    assert b_wallet.balance == stake + 60
 
 
 @requires_db

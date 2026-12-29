@@ -852,23 +852,36 @@ async def api_quests(
     return {"quests": quests, "faction_events": faction_events}
 
 
-@router.get("/war")
-async def api_war(
+@router.get("/front_war")
+async def api_front_war(
     session: AsyncSession = Depends(_session),
     character: Character = Depends(current_character),
 ) -> dict[str, Any]:
-    """Цикл войны фракций (read-only; сдача ресурсов — через бота, команда «сдать»)."""
-    from app import war as war_mod
+    """Неделя фронта войны фракций: стадия, счёт пары, личный вклад, припасы."""
+    from app import front_war
 
-    status = await war_mod.war_status(session, character)
-    return {
-        "active": status["active"],
-        "goal": status.get("goal"),
-        "my_donation": status.get("my_donation"),
-        "my_operations": status.get("my_operations"),
-        "war": status.get("war"),
-        "summary": await war_mod.war_summary_text(session, character),
-    }
+    data = await front_war.status(session, character)
+    if data is None:
+        return {"active": False, "summary": await front_war.status_text(session, character)}
+    return {"active": True, **data}
+
+
+@router.post("/front_war/deliver")
+async def api_front_war_deliver(
+    body: dict[str, Any],
+    session: AsyncSession = Depends(_session),
+    character: Character = Depends(current_character),
+) -> dict[str, Any]:
+    """Сдача военных припасов на фронт: {"code": "war_ration"|"war_ammo"|"war_fuel"|"all"}."""
+    from app import front_war
+    from core.errors import DomainError
+
+    code = str(body.get("code", "")).strip().lower()
+    try:
+        result = await front_war.deliver_supplies(session, character, code)
+    except DomainError as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
+    return result
 
 
 @router.get("/boss")
@@ -961,7 +974,6 @@ async def api_threat(
     if "calm" in data:
         return {"active": False, "calm": data["calm"]}
     threat = data["threat"]
-    kind_map = {"attack": "attack", "power": "power", "heal": "heal", "item": "item"}
     idx = data["session_idx"]
     act = await cosmic_threat.my_action(session, threat, character.id, idx)
     return {

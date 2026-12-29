@@ -235,6 +235,19 @@ ITEMS: list[dict[str, Any]] = [
     dict(code="quantum_processor", name="Квантовый процессор", category="component", rarity="rare",
          description="Редкий компонент для сложных корабельных модулей.",
          stack_limit=20, losable_on_defeat=True),
+    # военные припасы фронта (0100): сдача на войне фракций, торгуются на аукционе
+    dict(code="war_ration", name="Полевой паёк", category="consumable", rarity="common",
+         description="Военные припасы фронта: концентраты и вода на неделю. Сдаётся на "
+                     "войне фракций; можно продать на аукционе.",
+         stack_limit=50, losable_on_defeat=True),
+    dict(code="war_ammo", name="Патронный ящик", category="consumable", rarity="common",
+         description="Запечатанный ящик боеприпасов для фронтовых винтовок и турелей. "
+                     "Сдаётся на войне фракций; можно продать на аукционе.",
+         stack_limit=50, losable_on_defeat=True),
+    dict(code="war_fuel", name="Топливный контейнер", category="consumable", rarity="common",
+         description="Стандартизированная канистра реактивного топлива для фронтовой "
+                     "техники. Сдаётся на войне фракций; можно продать на аукционе.",
+         stack_limit=50, losable_on_defeat=True),
 ]
 
 # --- Фракции (лор заказчика, v1; абзацы через пустую строку) --------------------
@@ -461,6 +474,34 @@ FACTION_QUESTS: list[dict[str, Any]] = [
 
 
 RECIPES: list[dict[str, Any]] = [
+    # военные припасы фронта (0100): сдача на новой войне фракций
+    dict(
+        code="craft_war_ration",
+        name="Полевой паёк",
+        result_item_code="war_ration",
+        result_qty=1,
+        materials=[{"code": "scrap_metal", "qty": 6}, {"code": "ion_gas", "qty": 2}],
+        duration_sec=600,
+        cancel_return_pct=50,
+    ),
+    dict(
+        code="craft_war_ammo",
+        name="Патронный ящик",
+        result_item_code="war_ammo",
+        result_qty=1,
+        materials=[{"code": "scrap_metal", "qty": 5}, {"code": "microchips", "qty": 2}],
+        duration_sec=900,
+        cancel_return_pct=50,
+    ),
+    dict(
+        code="craft_war_fuel",
+        name="Топливный контейнер",
+        result_item_code="war_fuel",
+        result_qty=1,
+        materials=[{"code": "scrap_metal", "qty": 4}, {"code": "ion_gas", "qty": 4}],
+        duration_sec=600,
+        cancel_return_pct=50,
+    ),
     dict(
         code="craft_nano_patch",
         name="Нано-боты (малые)",

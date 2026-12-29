@@ -48,8 +48,11 @@ async def test_matchmaking_bp_spread_and_no_own_faction(session, seeded):
 
 
 @requires_db
-async def test_pvp_win_trophy_generated_defender_loses_nothing(session, seeded):
+async def test_pvp_win_trophy_generated_defender_loses_nothing(session, seeded, monkeypatch):
     """Победа (ТЗ): трофей ГЕНЕРИРУЕТСЯ (не крадётся) — офлайн-игрок ничего не теряет."""
+    from app import front_war
+
+    monkeypatch.setattr(front_war, "stage_now", lambda: front_war.STAGE_SCOUT)
     attacker = await _character(session, seeded, faction="azimuth")
     defender = await _character(session, seeded, faction="helion")
     await economy.credit(session, defender, economy.QUANT, 1000, reason="test")
@@ -66,7 +69,8 @@ async def test_pvp_win_trophy_generated_defender_loses_nothing(session, seeded):
     def_wallet = await economy.get_wallet(session, defender.id, economy.QUANT)
     assert def_wallet.balance == 1000  # защитник НИЧЕГО не потерял (ТЗ)
     att_wallet = await economy.get_wallet(session, attacker.id, economy.QUANT)
-    assert att_wallet.balance == min(500, 2 * int(enemy["bp"]))  # трофей = 2×БП
+    # трофей = 2×БП + кванты фронта недели за PvP-победу (30 сырых × 2)
+    assert att_wallet.balance == min(500, 2 * int(enemy["bp"])) + 60
     # рейтинг: атакующему +25, защитнику −15
     assert attacker.pvp_rating == 1025 and attacker.pvp_wins == 1
     assert defender.pvp_rating == 985 and defender.pvp_losses == 1
@@ -96,8 +100,11 @@ async def test_pvp_win_trophy_generated_defender_loses_nothing(session, seeded):
 
 
 @requires_db
-async def test_pvp_trophy_capped(session, seeded):
+async def test_pvp_trophy_capped(session, seeded, monkeypatch):
     """Трофей ограничен pvp.quant_steal_max даже при огромном БП соперника."""
+    from app import front_war
+
+    monkeypatch.setattr(front_war, "stage_now", lambda: front_war.STAGE_SCOUT)
     attacker = await _character(session, seeded, faction="azimuth")
     defender = await _character(session, seeded, faction="helion")
     enemy = await pvp.loadout_snapshot(session, defender)
@@ -106,7 +113,7 @@ async def test_pvp_trophy_capped(session, seeded):
     loadout = await battles._battle_loadout(session, battle)
     await battles._finish_win(session, attacker, battle, loadout, random.Random(1))
     att_wallet = await economy.get_wallet(session, attacker.id, economy.QUANT)
-    assert att_wallet.balance == 500  # кап
+    assert att_wallet.balance == 500 + 60  # кап + кванты фронта за PvP-победу
 
 
 @requires_db

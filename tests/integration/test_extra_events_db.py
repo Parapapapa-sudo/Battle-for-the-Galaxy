@@ -147,35 +147,3 @@ async def test_deep_vein_negative_grants_loot(session, seeded):
     _, rows = await characters_app.list_inventory(session, character.id)
     loot = sum(int(r.qty) for r in rows if r.code == "scrap_metal")
     assert loot > 0, "лут глубокой разведки не выдан (полярность глушила grants)"
-
-
-@requires_db
-async def test_convoy_war_points_on_wait_completion(session, seeded):
-    from app import war as war_app
-    from app.eventgames import complete_wait
-    from app.models import Timer
-
-    character = await _character(session, seeded, "azimuth")
-    expedition = await expeditions.launch_expedition(session, character)
-    # запускаем цикл войны azimuth–helion и доводим до стадии войны
-    from app import reputation
-    from app.models_game import Faction
-
-    az = await session.scalar(sa.select(Faction.id).where(Faction.code == "azimuth"))
-    he = await session.scalar(sa.select(Faction.id).where(Faction.code == "helion"))
-    await reputation.adjust_relation(session, az, he, -50000)
-    war = await war_app.start_cycle(session)
-    await war_app.phase_tick(session, {"war_id": str(war.id)})  # prep
-    await war_app.phase_tick(session, {"war_id": str(war.id)})  # war
-    event = await events_extra.offer_convoy(session, character, expedition, random.Random(1), war)
-    assert event is not None and event.snapshot["code"] == "war_convoy"
-    await expeditions.resolve_choice(session, character, "1", rng=random.Random(1))
-    # ожидание завершаем принудительно
-    session.add(Timer(
-        type="event_wait", character_id=character.id,
-        payload={"event_id": str(event.id)},
-        fires_at=event.created_at,
-    ))
-    await session.flush()
-    await complete_wait(session, {"event_id": str(event.id)})
-    assert war.score_a > 0  # очки конвоя начислены фракции игрока

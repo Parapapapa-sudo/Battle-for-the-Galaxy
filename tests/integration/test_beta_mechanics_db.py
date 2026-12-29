@@ -5,7 +5,7 @@ import uuid
 import pytest
 import sqlalchemy as sa
 
-from app import economy, events_extra, expeditions, mutators, neutral_boss, rating, seasons, war
+from app import economy, events_extra, expeditions, mutators, neutral_boss, rating, seasons
 from tests.conftest import requires_db
 
 
@@ -255,64 +255,6 @@ async def test_bounty_bonus_on_marked_win(session, seeded):
         sa.select(Outbox).where(Outbox.character_id == me.id)
     )).all()]
     assert any("Метка снята" in t for t in texts)
-
-
-@requires_db
-async def test_patrol_on_tension_stage(session, seeded):
-    """Патруль границы: доступен на стадии напряжения, кулдаун после выхода."""
-    from app import battles
-    from app import reputation as reputation
-    from app import war as war_app
-
-    character = await _character(session, seeded, "Патрульный")
-    from app.models_game import Faction
-
-    az = await session.scalar(sa.select(Faction.id).where(Faction.code == "azimuth"))
-    he = await session.scalar(sa.select(Faction.id).where(Faction.code == "helion"))
-    await reputation.adjust_relation(session, az, he, -50000)
-    await war_app.start_cycle(session)
-    await war_app.phase_tick(session, {"war_id": uuid.uuid4().hex})  # чужой id — без эффекта
-    war = await war_app.active_war(session)
-    assert war is not None and war.stage == war_app.STAGE_TENSION
-
-    assert await war_app.patrol_available(session, character)
-    text = await war_app.patrol(session, character, random.Random(1))
-    assert "Патруль" in text
-    # бой мог начаться — завершаем его принудительно (или нет)
-    fight = await battles.get_active_battle(session, character.id)
-    if fight is not None:
-        fight.status = "won"
-        await session.flush()
-    assert not await war_app.patrol_available(session, character)  # кулдаун
-    from core.errors import DomainError
-
-    with pytest.raises(DomainError):
-        await war_app.patrol(session, character, random.Random(1))
-
-
-@requires_db
-async def test_donate_grants_own_faction_reputation(session, seeded):
-    """Сдача ресурсов на войне даёт репутацию с собственной фракцией."""
-    from app import characters as characters_app
-
-    character = await _character(session, seeded, "Снабженец")
-    from app import reputation as reputation
-    from app.models_game import Faction
-
-    az = await session.scalar(sa.select(Faction.id).where(Faction.code == "azimuth"))
-    he = await session.scalar(sa.select(Faction.id).where(Faction.code == "helion"))
-    await reputation.adjust_relation(session, az, he, -50000)
-    w = await war.start_cycle(session)
-    await war.phase_tick(session, {"war_id": str(w.id)})  # prep
-    await characters_app.grant_items(session, character, code="scrap_metal", qty=50, allow_loss=True)
-    result = await war.donate(session, character, "scrap_metal", 50)
-    rep_gain = result["points"] // 50
-    assert rep_gain > 0
-    from app.models_game import Faction, Reputation
-
-    az = await session.scalar(sa.select(Faction.id).where(Faction.code == "azimuth"))
-    rep = await session.get(Reputation, (character.id, az))
-    assert rep is not None and int(rep.value) >= rep_gain
 
 
 @requires_db

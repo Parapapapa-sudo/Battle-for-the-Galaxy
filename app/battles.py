@@ -546,6 +546,16 @@ async def _finish_win(
             enemy_code=loadout.code,
             category=loadout.category,
         )
+        if battle.state.get("war_pve"):
+            # неделя фронта (0100): победа над патрулем противника из пары
+            from app import front_war
+
+            await front_war.on_pve_victory(session, character)
+    else:
+        # неделя фронта (0100): PvP-победа (симуляционный перехват) — вклад
+        from app import front_war
+
+        await front_war.on_pvp_victory(session, character)
     await _write_turn(
         session, battle, actor="player", action={"kind": "victory"},
         summary=summary, log=["награды начислены атомарно с победой"],

@@ -70,9 +70,30 @@ async def route_text_command(
 
             # смена на стройке (0083): только «Прервать смену» — остальные
             # команды (залы, экспедиция, бой, магазин…) заблокированы
+            # подработка — отдельное состояние: только выход (без награды)
+            from app import sidejob as sidejob_app
             from app import station as station_app
 
+            if sidejob_app.is_active(character) and cmd != "ui":
+                rest_raw = str(args.get("rest", "")).strip().lower()
+                is_abort = cmd == "sidejob" and rest_raw in ("abort", "отмена", "прервать")
+                if not is_abort:
+                    return CommandResult(
+                        message=(
+                            "💼 Вы на подработке. Доступна только кнопка «✖ Выйти» — "
+                            "она прерывает смену без награды. По окончании времени "
+                            "награда выдаётся автоматически."
+                        )
+                    )
+            # сюжет временно скрыт: мягко снимаем старый режим (прогресс сохранён)
+            from app import story as story_app
+
+            if story_app.in_story(character):
+                st = dict(character.story_state or {})
+                st.pop("mode", None)
+                character.story_state = st
             if station_app.is_working(character) and cmd not in ("build", "ui"):
+
                 return CommandResult(
                     message=(
                         "🏗 Вы на смене стройки станции. До конца смены доступна "

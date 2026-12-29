@@ -114,12 +114,38 @@ async def sweep_once(session: AsyncSession) -> dict[str, int]:
     if token:
         api = VkApi(token=token)
         results = await sweep(session, api)
-    session.add(
-        Timer(
-            type="faction_chat_sweep",
-            payload={},
-            fires_at=datetime.now(UTC) + timedelta(hours=1),
+    # гигиена: удаляем отработанные/отменённые таймеры старше 14 дней
+    await session.execute(
+        sa.delete(Timer).where(
+            Timer.status.in_(("fired", "cancelled")),
+            Timer.fires_at < datetime.now(UTC) - timedelta(days=14),
         )
     )
+    # дублей не плодим: схлопываем лишние pending, при отсутствии ставим ровно один
+    from sqlalchemy import func as _func
+
+    await session.execute(
+        sa.text(
+            "UPDATE timers SET status='cancelled' WHERE type='faction_chat_sweep' "
+            "AND status='pending' AND id NOT IN ("
+            "SELECT id FROM timers WHERE type='faction_chat_sweep' AND status='pending' "
+            "ORDER BY fires_at LIMIT 1)"
+        )
+    )
+    pending_now = await session.scalar(
+        sa.select(_func.count()).select_from(Timer).where(
+            Timer.type == "faction_chat_sweep", Timer.status == "pending"
+        )
+    )
+    if not pending_now:
+        now = datetime.now(UTC)
+        next_hour = (now + timedelta(hours=1)).replace(minute=0, second=0, microsecond=0)
+        session.add(
+            Timer(
+                type="faction_chat_sweep",
+                payload={},
+                fires_at=next_hour,
+            )
+        )
     await session.flush()
     return results

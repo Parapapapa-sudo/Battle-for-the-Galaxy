@@ -1000,6 +1000,43 @@ class FactionEvent(Base, TimestampMixin):
     created_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
+class FrontWar(Base):
+    """Неделя фронта войны фракций (0100): календарная неделя (пн 00:00 МСК),
+    стадии по дате (supply/scout/fire), пары фракций по балансу силы.
+
+    Пары — две стороны по 2 фракции: [[fa, fb], [fc, fd]] (JSONB, id строками).
+    Вклад игроков — в event_contributions (движок вклада):
+    личный ключ "war2:<неделя>", фракционный "war2:<неделя>:<faction_id>".
+    """
+
+    __tablename__ = "front_wars"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=new_uuid)
+    week: Mapped[str] = mapped_column(String(10), unique=True)  # ГГГГ-Www (ISO, МСК)
+    pairs: Mapped[list[Any]] = mapped_column(MutList, default=list)
+    status: Mapped[str] = mapped_column(String(16), default="active")  # active|finished
+    rewards_given: Mapped[bool] = mapped_column(nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC)
+    )
+
+
+class FrontDailyContrib(Base):
+    """Сырой дневной вклад игрока во фронт (0100): идемпотентный учёт для
+    ступенчатого дневного потолка (первые cap очков ×1, дальше ×0.5, свыше ×0.25)
+    и одноразовой дневной планки. day — дата Europe/Moscow."""
+
+    __tablename__ = "front_daily_contrib"
+
+    week: Mapped[str] = mapped_column(String(10), primary_key=True)  # ГГГГ-Www
+    character_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("characters.id", ondelete="CASCADE"), primary_key=True
+    )
+    day: Mapped[str] = mapped_column(String(10), primary_key=True)  # YYYY-MM-DD (МСК)
+    raw_points: Mapped[int] = mapped_column(nullable=False, default=0)
+    bonus_given: Mapped[bool] = mapped_column(nullable=False, default=False)
+
+
 class FactionEventParticipant(Base):
     __tablename__ = "faction_event_participants"
 
@@ -1030,51 +1067,6 @@ class StoryStep(Base, TimestampMixin):
     description: Mapped[str] = mapped_column(Text, default="")
     script: Mapped[dict[str, Any]] = mapped_column(MutDict, default=dict)
     status: Mapped[str] = mapped_column(String(16), default="published")
-
-
-class FactionBoss(Base):
-    """Еженедельный босс фракции (0080): общий пул HP, урон всей фракцией."""
-
-    __tablename__ = "faction_bosses"
-
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=new_uuid)
-    faction_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("factions.id", ondelete="CASCADE"), nullable=False
-    )
-    week: Mapped[str] = mapped_column(String(10), nullable=False)  # ГГГГ-Www
-    hp_total: Mapped[int] = mapped_column(nullable=False)
-    hp_left: Mapped[int] = mapped_column(nullable=False)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=lambda: datetime.now(UTC)
-    )
-
-
-class FactionBossHit(Base):
-    """Энергия и счётчик атак капитана на босса недели.
-
-    Урон/вехи хранятся в event_contributions (движок вклада, 0091) —
-    event_key = "boss:<неделя>:<фракция>".
-    """
-
-    __tablename__ = "faction_boss_hits"
-
-    boss_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("faction_bosses.id", ondelete="CASCADE"), primary_key=True
-    )
-    character_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("characters.id", ondelete="CASCADE"), primary_key=True
-    )
-    hits: Mapped[int] = mapped_column(nullable=False, default=0)
-    damage: Mapped[int] = mapped_column(nullable=False, default=0)
-    claimed: Mapped[list[Any]] = mapped_column(MutList, default=list)
-    last_attempt_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
-    # энергия атак (0091): запас boss.energy_max, восстановление boss.energy_recharge_sec
-    energy: Mapped[int] = mapped_column(nullable=False, default=5)
-    energy_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
 
 
 class EventContribution(Base):
@@ -1405,6 +1397,8 @@ __all__ = [
     "FactionEvent",
     "FactionEventParticipant",
     "FactionNeutralRelation",
+    "FrontDailyContrib",
+    "FrontWar",
     "NeutralBoss",
     "NeutralBossPlayer",
     "Purchase",

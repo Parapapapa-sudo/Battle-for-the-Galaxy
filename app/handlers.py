@@ -1115,6 +1115,8 @@ HALL_TITLES = {
     "boss_contrib": "hall_boss_contrib",
     "threat": "hall_threat",
     "threat_act": "hall_threat_act",
+    "war": "hall_war",
+    "war_supply": "hall_war_supply",
 }
 
 
@@ -1155,6 +1157,16 @@ async def cmd_hall(session: AsyncSession, ctx: CommandContext, args: dict[str, A
 
         data = await cosmic_threat.threat_status(session, character)
         message = cosmic_threat.format_status(data) + "\n\nВыберите действие на сессию:"
+        image_pack = "port_ops"
+    elif hall == "war":
+        from app import front_war
+
+        message = await front_war.status_text(session, character)
+        image_pack = "port_ops"
+    elif hall == "war_supply":
+        from app import front_war
+
+        message = await front_war.supply_menu_text(session, character)
         image_pack = "port_ops"
     return CommandResult(message=message, image_pack=image_pack)
 
@@ -1223,11 +1235,35 @@ async def cmd_patch(session: AsyncSession, ctx: CommandContext, args: dict[str, 
 
 
 async def cmd_war(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
-    """Сводка цикла войны фракций."""
-    from app import war as war_app
+    """Война фракций — неделя фронта: «война» — статус, «война припасы [код]» —
+    меню/сдача припасов."""
+    from app import front_war
 
     character = await _load(session, ctx)
-    return CommandResult(message=await war_app.war_summary_text(session, character))
+    rest = str(args.get("rest", "")).strip().lower()
+    if rest:
+        tokens = rest.split()
+        if tokens[0] in ("припасы", "supply", "сдать"):
+            if len(tokens) > 1:
+                return await _war_deliver(session, character, tokens[1])
+            return CommandResult(
+                message=await front_war.supply_menu_text(session, character)
+            )
+    return CommandResult(message=await front_war.status_text(session, character))
+
+
+async def _war_deliver(
+    session: AsyncSession, character: Any, code: str
+) -> CommandResult:
+    from app import front_war
+
+    result = await front_war.deliver_supplies(session, character, code)
+    lines = [
+        f"⚔️ Припасы сданы (стадия «{front_war.STAGE_NAMES[result['stage']]}»).",
+        f"Итого: +{result['points']} очков фронта, +{result['quants']} квантов.",
+    ]
+    lines.extend(result["lines"])
+    return CommandResult(message="\n".join(lines))
 
 
 async def cmd_top(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
@@ -1454,38 +1490,24 @@ async def cmd_box(session: AsyncSession, ctx: CommandContext, args: dict[str, An
 
 
 async def cmd_story(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
-    """Сюжет: «сюжет» — текущий шаг, «сюжет N» — выбор."""
-    import random as _random
-
-    from app import story as story_app
-
-    character = await _load(session, ctx)
-    key = str(args.get("rest", "")).strip()
-    if key.lower() in ("выход", "exit"):
-        return CommandResult(message=await story_app.exit_story(session, character))
-    if key:
-        return CommandResult(
-            message=await story_app.choose(session, character, key, _random.Random())
-        )
-    try:
-        data = await story_app.show(session, character)
-    except DomainError as exc:
-        return CommandResult(message=exc.message)
-    lines = [data.get("header", "📖 Сюжет"), str(data.get("text", ""))]
-    if not data.get("choices"):
-        lines.append("Выборы появятся позже — следите за обновлениями.")
+    """Сюжет временно скрыт до бета-запуска (прогресс в БД сохранён)."""
+    await _load(session, ctx)
     return CommandResult(
-        message=chr(10).join(lines), image_pack=str(data.get("image") or "") or None
+        message="📖 Раздел «Сюжет» временно закрыт — история выходит после бета-запуска. Загляните позже!"
     )
 
 
 async def cmd_patrol(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
-    """Пограничный патруль (стадия напряжения войны, раз в ~20 часов)."""
+    """Пограничный патруль — дело старого цикла войны (выведен из игры)."""
     import random as _random
 
     from app import war as war_app
 
     character = await _load(session, ctx)
+    if not await war_app.legacy_enabled(session):
+        return CommandResult(
+            message="🛡 Пограничный патруль недоступен: старый цикл войны выведен из игры. Вклад приносит фронт недели — команда «война»."
+        )
     return CommandResult(
         message=await war_app.patrol(session, character, _random.Random())
     )
@@ -1504,31 +1526,17 @@ async def cmd_title(session: AsyncSession, ctx: CommandContext, args: dict[str, 
 
 
 async def cmd_donate(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
-    """Сдача ресурсов фракции на стадии подготовки к войне: сдать <код> [N|all]."""
-    from app import war as war_app
+    """Сдача военных припасов на фронт недели: сдать <код|all>.
 
-    character = await _load(session, ctx)
+    Старый цикл войны выведен из игры — «сдать» переведена на сдачу припасов
+    фронта (app/front_war)."""
     code = str(args.get("code", "")).strip()
     if not code:
-        return CommandResult(message="Укажите предмет: сдать <код> [количество|all].")
-    qty_raw = str(args.get("qty", "1"))
-    if qty_raw == "all":
-        _, rows = await characters.list_inventory(session, character.id)
-        qty = sum(int(r.qty) for r in rows if r.code == code)
-        if qty <= 0:
-            return CommandResult(
-                message=f"У вас нет «{await characters.item_name(session, code)}»."
-            )
-    else:
-        qty = int(qty_raw)
-    result = await war_app.donate(session, character, code, qty)
-    name = await characters.item_name(session, code)
-    return CommandResult(
-        message=(
-            f"⚔️ Сдано {result['qty']}× {name}: +{result['points']} очков снабжения.\n"
-            f"Прогресс вашей фракции: {result['progress']}/{result['goal']}."
+        return CommandResult(
+            message="Укажите припасы: сдать <war_ration|war_ammo|war_fuel|all>."
         )
-    )
+    character = await _load(session, ctx)
+    return await _war_deliver(session, character, code)
 
 
 async def cmd_sync(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:

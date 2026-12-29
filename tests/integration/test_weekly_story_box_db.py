@@ -161,8 +161,7 @@ async def test_story_exit_hides_choice_buttons_in_port(session, seeded):
         for b in row
         if b["action"].get("type") == "text"
     ]
-    assert not any(cmd.startswith("story ") for cmd in commands)  # выборов шага нет
-    assert "story" in commands  # кнопка входа «📖 Сюжет» на месте
+    assert not any(cmd.startswith("story") for cmd in commands)  # сюжет временно скрыт до беты
 
     # возврат в сюжет — кнопки снова на месте
     await story.show(session, character)

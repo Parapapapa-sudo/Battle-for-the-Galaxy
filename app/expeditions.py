@@ -443,42 +443,56 @@ async def arrive_event(
         if offered is not None:
             return
 
-    # цикл войны фракций: провокации (напряжение) / флагман противника (война)
+    # старый цикл войны фракций (tension/prep/war) выведен из игры флагом
+    # war.legacy_enabled; новая неделя фронта — инъекция ниже (app/front_war)
     from app import war as war_app
     from app import war_events
 
-    war = await war_app.active_war(session)
-    if war is not None and war_app.side_of(war, character.faction_id) is not None:
-        if war.stage == war_app.STAGE_TENSION:
-            prov_chance = float(
-                await stores.get_param(session, "war.provocation_chance_pct", 3)
-            )
-            if prov_chance and rng.random() * 100 < prov_chance:
-                offered = await war_events.offer_provocation(
-                    session, character, expedition, rng, war
+    if await war_app.legacy_enabled(session):
+        war = await war_app.active_war(session)
+        if war is not None and war_app.side_of(war, character.faction_id) is not None:
+            if war.stage == war_app.STAGE_TENSION:
+                prov_chance = float(
+                    await stores.get_param(session, "war.provocation_chance_pct", 3)
                 )
-                if offered is not None:
-                    return
-        elif war.stage == war_app.STAGE_WAR:
-            from app import events_extra
+                if prov_chance and rng.random() * 100 < prov_chance:
+                    offered = await war_events.offer_provocation(
+                        session, character, expedition, rng, war
+                    )
+                    if offered is not None:
+                        return
+            elif war.stage == war_app.STAGE_WAR:
+                from app import events_extra
 
-            convoy_chance = float(
-                await stores.get_param(session, "war.convoy_chance_pct", 3)
+                convoy_chance = float(
+                    await stores.get_param(session, "war.convoy_chance_pct", 3)
+                )
+                if convoy_chance and rng.random() * 100 < convoy_chance:
+                    offered = await events_extra.offer_convoy(
+                        session, character, expedition, rng, war
+                    )
+                    if offered is not None:
+                        return
+                if await war_app.flagship_pending(session, character):
+                    offered = await war_events.offer_flagship(
+                        session, character, expedition, rng, war
+                    )
+                    if offered is not None:
+                        side = war_app.side_of(war, character.faction_id) or war_app._SIDE_A
+                        await war_app.mark_flagship_done(session, war, side)
+                        return
+
+    # неделя фронта (0100): «Прорыв военного патруля противника» в scout/fire
+    from app import front_war
+
+    if await front_war.pve_event_available(session, character):
+        pve_chance = float(await stores.get_param(session, "war2.pve_inject_pct", 8))
+        if pve_chance and rng.random() * 100 < pve_chance:
+            offered = await front_war.offer_pve_event(
+                session, character, expedition, rng
             )
-            if convoy_chance and rng.random() * 100 < convoy_chance:
-                offered = await events_extra.offer_convoy(
-                    session, character, expedition, rng, war
-                )
-                if offered is not None:
-                    return
-            if await war_app.flagship_pending(session, character):
-                offered = await war_events.offer_flagship(
-                    session, character, expedition, rng, war
-                )
-                if offered is not None:
-                    side = war_app.side_of(war, character.faction_id) or war_app._SIDE_A
-                    await war_app.mark_flagship_done(session, war, side)
-                    return
+            if offered is not None:
+                return
 
     # разнообразные PvE-события (app/events_extra)
     from app import events_extra
@@ -1194,6 +1208,9 @@ async def _apply_outcome(
             enemy_code=enemy_code,
             expedition=expedition if expedition.status == "active" else None,
         )
+        if outcome.get("war_pve"):
+            # бой фронта недели: победа начислит очки вклада (app/front_war)
+            battle.state["war_pve"] = True
         from app.battles import describe_battle_intro
 
         enemy_name = str(battle.enemy_snapshot.get("name", "?"))

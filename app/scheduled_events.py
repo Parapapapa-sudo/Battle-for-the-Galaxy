@@ -44,11 +44,14 @@ async def tick(session: AsyncSession) -> dict[str, int]:
         ):
             posted_threat += 1
 
+    # ровный час следующего тика: посты выходят в начале часа (босс — в 00:0x МСК среды)
+    now = datetime.now(UTC)
+    next_hour = (now + timedelta(hours=1)).replace(minute=0, second=0, microsecond=0)
     session.add(
         Timer(
             type="scheduled_events",
             payload={},
-            fires_at=datetime.now(UTC) + timedelta(hours=1),
+            fires_at=next_hour,
         )
     )
     await session.flush()

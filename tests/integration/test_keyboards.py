@@ -114,7 +114,7 @@ async def test_port_halls_navigation(session, seeded):
     assert rows == [
         ["🚀 Экспедиция"],
         ["🔧 Мастерская", "🎖 Штаб"],
-        ["📖 Сюжет", "🎯 Операции"],
+        ["🎯 Операции"],  # сюжет временно скрыт до беты,
         ["🚀 Осмотреть корабль"],  # нижняя строка (open_app — максимум 2 в ряду)
     ]
     inspect = kb["buttons"][-1][0]["action"]
@@ -234,7 +234,7 @@ async def test_next_quest_accept_button_in_main_hall(session, seeded):
         ["🚀 Экспедиция"],
         ["🔧 Мастерская", "🎖 Штаб"],
         ["✅ Принять «Среди звёзд»"],
-        ["📖 Сюжет", "🎯 Операции"],
+        ["🎯 Операции"],  # сюжет временно скрыт до беты,
         ["🚀 Осмотреть корабль"],
     ]
 
@@ -397,7 +397,7 @@ async def test_battle_event_has_no_duplicate_escape_button(session, seeded):
             "'extra.black_market_chance_pct','extra.deep_vein_chance_pct',"
             "'extra.refugee_chance_pct','extra.ghost_ship_chance_pct',"
             "'extra.casino_chance_pct','extra.jettison_chance_pct','extra.prism_chance_pct',"
-            "'war.convoy_chance_pct','war.provocation_chance_pct')"
+            "'war.convoy_chance_pct','war.provocation_chance_pct','war2.pve_inject_pct')"
         )
     )
     expedition = await expeditions.launch_expedition(session, character)
@@ -413,3 +413,50 @@ async def test_battle_event_has_no_duplicate_escape_button(session, seeded):
     labels = [b["action"]["label"] for row in kb["buttons"] for b in row]
     assert labels.count("Проскочить") == 1
     assert "⏭ Пропустить" not in labels and "💨 Проскочить" not in labels
+
+
+@requires_db
+async def test_sidejob_isolation_and_hq_row_budget(session, seeded, sessions):
+    """Подработка — отдельное состояние (только «✖ Выйти»); Штаб ≤10 рядов."""
+    from app.bus import CommandBus
+    from app.keyboards import keyboard_for_character
+    from app.router import route_text_command
+
+    bus = CommandBus()
+    user = f"user-{uuid.uuid4().hex[:8]}"
+
+    async def send(text: str):
+        return await route_text_command(
+            bus, sessions, platform="console", platform_user_id=user,
+            text=text, idempotency_key=f"k-{uuid.uuid4().hex[:8]}",
+        )
+
+    await send("start ТестПодработки azimuth")
+    await send("hall hq")
+    await send("sidejob")
+    character = await _character_by_vk(session, user)
+    kb = await keyboard_for_character(session, character.id)
+    assert kb is not None
+    assert len(kb["buttons"]) == 1
+    assert kb["buttons"][0][0]["action"]["label"] == "✖ Выйти"
+
+    blocked = await send("hall main")
+    assert "Выйти" in blocked.message and "без награды" in blocked.message
+    await send("ui")
+
+    # Штаб в худшем сочетании (accept_next, quests_viewed, переводы нет) — ≤ 10 рядов
+    from app import sidejob as sidejob_app
+
+    await sidejob_app.abort(session, character)
+    character.hall = "hq"
+    character.tutorial_state = {**(character.tutorial_state or {}), "quest_accept_next": True, "quests_viewed": True}
+    await session.flush()
+    kb = await keyboard_for_character(session, character.id)
+    assert kb is not None and len(kb["buttons"]) <= 10
+
+
+async def _character_by_vk(session, user: str):
+    from app import characters as ch
+
+    account, _ = await ch.get_or_create_account(session, platform="console", platform_user_id=user)
+    return await ch.get_active_character(session, account.id)

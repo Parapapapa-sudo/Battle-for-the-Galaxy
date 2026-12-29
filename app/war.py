@@ -39,7 +39,15 @@ _SIDE_B = "b"
 # --- чтение состояния -----------------------------------------------------------
 
 
+async def legacy_enabled(session: AsyncSession) -> bool:
+    """Старый цикл tension/prep/war выведен из активной игры (0100):
+    флаг war.legacy_enabled, по умолчанию выключен. Неделя фронта — в front_war."""
+    return bool(await stores.get_param(session, "war.legacy_enabled", False))
+
+
 async def active_war(session: AsyncSession) -> FactionWar | None:
+    if not await legacy_enabled(session):
+        return None
     return await session.scalar(
         sa.select(FactionWar).where(FactionWar.stage != STAGE_FINISHED)
         .order_by(FactionWar.cycle_no.desc()).limit(1)
@@ -138,6 +146,8 @@ async def _faction_names(session: AsyncSession, war: FactionWar) -> tuple[str, s
 
 async def start_cycle(session: AsyncSession, *, rng: random.Random | None = None) -> FactionWar:
     """Начать новый цикл: пара основных фракций с наихудшими отношениями."""
+    if not await legacy_enabled(session):
+        raise DomainError("legacy_disabled", "Старый цикл войны выведен из игры.")
     if await active_war(session) is not None:
         raise DomainError("war_active", "Цикл войны уже идёт.")
     from app import reputation as reputation_app
@@ -260,7 +270,11 @@ async def _finish(session: AsyncSession, war: FactionWar) -> None:
 
 
 async def phase_tick(session: AsyncSession, payload: dict[str, Any]) -> None:
-    """Таймер смены стадии (+ старт цикла по расписанию, + дрейф отношений)."""
+    """Таймер смены стадии (+ старт цикла по расписанию, + дрейф отношений).
+
+    Старый цикл выключен флагом war.legacy_enabled — таймер гасится без ошибок."""
+    if not await legacy_enabled(session):
+        return
     war_id = payload.get("war_id")
     war = None
     if war_id:

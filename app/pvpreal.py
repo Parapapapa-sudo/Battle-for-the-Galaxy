@@ -415,6 +415,11 @@ async def _finish(
 
     await apply_rating(session, winner, loser)
 
+    # неделя фронта (0100): PvP-победа (арена, вызов, перехват) — вклад фронта
+    from app import front_war
+
+    await front_war.on_pvp_victory(session, winner)
+
     # перехват: победа ухудшает отношения фракций сторон (ТЗ заказчика);
     # арена и личный вызов — тренировочные режимы, отношения не трогаем
     relation_line = ""

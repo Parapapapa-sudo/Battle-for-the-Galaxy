@@ -881,31 +881,37 @@ async function viewJournal() {
     + card("🤝 Отношения «" + (j.own_faction || "?") + "» с фракциями", rel);
 }
 
-// --- Война ------------------------------------------------------------------------
+// --- Война: неделя фронта (0100) ----------------------------------------------------
 async function viewWar() {
-  const w = await api("/api/war");
+  const w = await api("/api/front_war");
   if (!w.active) {
     return card("⚔️ Война фракций", `<div class="note">${w.summary}</div>`);
   }
-  const war = w.war;
-  const stageNames = { tension: "напряжение", prep: "подготовка", war: "война", finished: "завершена" };
-  let body = row("Цикл", "№" + war.cycle_no)
-    + row("Стадия", stageNames[war.stage] || war.stage);
-  if (war.stage === "prep") {
-    body += row(war.faction_a, war.prep_a + " / " + w.goal)
-      + row(war.faction_b, war.prep_b + " / " + w.goal)
-      + `<div class="note">Сдача ресурсов — командой «сдать» в чате бота.</div>`;
-  } else if (war.stage === "war") {
-    body += row("Счёт", war.faction_a + " " + war.score_a + " : " + war.score_b + " " + war.faction_b)
-      + row("Усиление", "+" + Math.round(war.buff_a) + "% / +" + Math.round(war.buff_b) + "%");
-  } else if (war.stage === "tension") {
-    body += `<div class="note">Отношения фракций катятся к войне. Провокации на границах приближают её начало.</div>`;
-  }
-  if (w.my_donation || w.my_operations) {
-    body += row("Мой вклад (снабжение)", w.my_donation || 0)
-      + row("Мой вклад (операции)", w.my_operations || 0);
-  }
-  return card("⚔️ Война фракций", body);
+  const scoreA = w.scores && w.scores.length ? w.scores[0] : 0;
+  const scoreB = w.scores && w.scores.length > 1 ? w.scores[1] : 0;
+  let body = row("Неделя", w.week)
+    + row("Стадия", w.stage_name)
+    + row("Ваша пара", (w.my_side || []).join(" + "))
+    + row("Противник", (w.enemy_side || []).join(" + "))
+    + row("Счёт сторон", scoreA + " : " + scoreB)
+    + row("Ваш вклад за неделю", w.my_week_points + " очков")
+    + row("Сегодня (сырое/в зачёт)", w.today_raw + " / " + w.today_points)
+    + row("До дневной планки", w.daily_left > 0 ? w.daily_left + " сырых очков" : "закрыта 🎖");
+  const supplies = w.supplies && w.supplies.length
+    ? w.supplies.map(s =>
+        `<button class="btn" onclick="warDeliver('${s.code}')">Сдать: ${s.name} ×${s.qty}</button>`).join("")
+        + `<button class="btn ghost" onclick="warDeliver('all')">Сдать всё</button>`
+    : `<div class="note">Припасов фронта нет — скрафтите «Полевой паёк», «Патронный ящик» или «Топливный контейнер» в Мастерской.</div>`;
+  body += `<div class="note">Сдача припасов идёт в зачёт вашей пары (очки после дневного потолка), кванты — мгновенно:</div>` + supplies;
+  return card("⚔️ Война фракций — фронт недели", body);
+}
+async function warDeliver(code) {
+  try {
+    const r = await api("/api/front_war/deliver", { method: "POST", body: JSON.stringify({ code }) });
+    TOAST = "Сдано: +" + r.points + " очков фронта, +" + r.quants + " квантов.";
+    ME = null;
+  } catch (e) { TOAST = "Ошибка: " + e.message; }
+  render();
 }
 
 // --- Босс ---------------------------------------------------------------------------

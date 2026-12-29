@@ -139,7 +139,7 @@ async def test_seeds_idempotent(session):
     from app.seeds import ensure_seeds
 
     first = await ensure_seeds(session)
-    assert first["factions"] == 9 and first["items"] in (25, 26, 28, 29)
+    assert first["factions"] == 9 and first["items"] in (28, 29, 31, 32)  # 0100: +3 припаса фронта
     # корабли: 12 сидами, 16 если test_admin_http до этого truncate'нул таблицы (миграционные +4 тоже пересоздадутся сидами)
     assert first["ships"] in (12, 16)
     # итог, а не счётчик созданных: fuel_cache могла вставить миграция 0037
@@ -163,7 +163,7 @@ async def test_seeds_idempotent(session):
     # итог, а не счётчик: часть контента могла вставить миграция 0044
     total_modules = await session.scalar(sa.select(sa.func.count()).select_from(ModuleTemplate))
     total_recipes = await session.scalar(sa.select(sa.func.count()).select_from(RecipeTemplate))
-    assert total_modules == 26 and total_recipes == 28  # 0081: +12 модулей, ловушки
+    assert total_modules == 26 and total_recipes == 31  # 0081: +12 модулей, ловушки; 0100: +3 рецепта припасов фронта
     assert first["shop_offers"] == 15  # 0086: +2 набора, +6 титулов (7 прежних)
     assert first["quests"] == 4
     second = await ensure_seeds(session)
