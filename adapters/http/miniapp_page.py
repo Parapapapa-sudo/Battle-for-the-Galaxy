@@ -11,6 +11,21 @@ from fastapi.responses import FileResponse, HTMLResponse
 router = APIRouter(tags=["miniapp-frontend"])
 
 
+@router.get("/vendor/vkbridge.js")
+def vkbridge_js() -> FileResponse:
+    """Локальная копия vk-bridge: никакого блокирующего CDN в <head> мини-аппа."""
+    from pathlib import Path
+
+    path = Path("assets/js/vkbridge.js")
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="not found")
+    return FileResponse(
+        path,
+        media_type="application/javascript",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
+
+
 @router.get("/fonts/{filename}")
 async def font_file(filename: str) -> FileResponse:
     """Шрифты мини-аппа (assets/fonts/Arounder.woff2|.ttf)."""
@@ -65,7 +80,7 @@ PAGE = """<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Battle for the Galaxy</title>
-<script src="https://unpkg.com/@vkontakte/vk-bridge/dist/browser.min.js"></script>
+<script src="/vendor/vkbridge.js" defer></script>
 <style>
 @font-face {
   font-family: "Exo 2";
@@ -171,6 +186,7 @@ main { padding: 14px; max-width: 640px; margin: 0 auto; }
 .craftcard .cn { font-size: 12px; font-weight: 700; text-align: center; }
 .craftcard .cd { font-size: 11px; color: #8b96ad; text-align: center; }
 .craftcard .btn { padding: 9px; font-size: 13px; margin-top: 4px; }
+.refinput { width: 100%; padding: 8px 10px; border-radius: 8px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.14); color: #e7ecf5; font-size: 12px; margin-top: 6px; }
 .btn.sm { display: inline-block; width: auto; padding: 6px 11px; font-size: 13px; margin: 6px 6px 0 0; }
 .box { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 10px 11px; margin-top: 8px; }
 .boxhead { display: flex; justify-content: space-between; align-items: center; font-weight: 600; font-size: 14px; }
@@ -187,6 +203,16 @@ main { padding: 14px; max-width: 640px; margin: 0 auto; }
 </header>
 <main id="content"><div class="card">Загрузка…</div></main>
 
+<script>
+window.addEventListener("error", function (e) {
+  var c = document.getElementById("content");
+  if (c && c.textContent.indexOf("Загрузка") !== -1) {
+    c.innerHTML = '<div class="card"><h2>Не удалось открыть приложение</h2><div class="err">'
+      + String((e && e.message) || "ошибка скрипта")
+      + '</div><button class="btn ghost" onclick="location.reload()">Обновить</button></div>';
+  }
+});
+</script>
 <script>
 const LP = location.search.replace(/^[?]/, "");
 const H = { "X-VK-Launch-Params": LP, "Content-Type": "application/json" };
@@ -226,15 +252,19 @@ async function loadMe() {
   }
   return ME;
 }
-// рефералка: ссылка-приглашение vk.com/appXXX#ref=КОД — принимаем код автоматически
+// рефералка: ссылка-приглашение vk.com/appXXX#ref=КОД — VK кладёт hash в параметр vk_hash
 async function claimRefFromHash() {
-  const m = (location.hash || "").match(/ref=([A-Za-z0-9]+)/);
+  const vkHash = new URLSearchParams(LP).get("vk_hash") || "";
+  const m = ((location.hash || "") + " " + vkHash).match(/ref=([A-Za-z0-9]+)/);
   if (!m) return;
   try {
     const r = await api("/api/ref/claim", { method: "POST", body: JSON.stringify({ code: m[1] }) });
     TOAST = "🎁 Приглашение капитана " + r.inviter + " принято: 7 дней подписки!";
   } catch (e) {
-    TOAST = "Рефералка: " + e.message;
+    const msg = String(e.message || "");
+    TOAST = msg.indexOf("уже участвовал") !== -1
+      ? "🎁 Этот аккаунт уже принимал приглашение — повторная награда не положена."
+      : "Рефералка: " + msg;
   }
   history.replaceState(null, "", location.pathname + location.search);
 }
@@ -359,6 +389,22 @@ async function viewShipInfo() {
   html += card("👤 Капитан",
     row("Ник", me.name) + row("Фракция", me.faction || "—") + row("В игре с", me.created_at || "—"));
   html += await titlePicker();  // выбор титула — под блоком «Капитан»
+  try {
+    const r = await api("/api/ref");
+    let rb = `<div class="note">Позовите друга: <b>оба получите по 7 дней подписки</b>. Друг открывает вашу ссылку до создания персонажа (или вводит ваш код) — награда приходит автоматически. Лимит: ${r.max_invites} друзей.</div>`;
+    rb += row("Приглашено друзей", `${r.invites} / ${r.max_invites}`)
+      + row("Подписка за друзей", `${r.invites * 7} дн.`)
+      + row("Ваш код приглашения", `<b>${r.short_code || r.code.slice(0, 8)}</b>`);
+    if (r.link) {
+      rb += `<input class="refinput" value="${r.link}" readonly>`
+        + `<div><button class="btn sm" onclick="copyRefLink('${r.link}')">📋 Копировать ссылку</button>`
+        + `<button class="btn sm" onclick="shareRefVk('${r.link}')">📨 Поделиться в VK</button></div>`;
+    }
+    rb += r.invited
+      ? `<div class="note" style="margin-top:6px">✅ Вы уже принимали приглашение — бонусная подписка получена.</div>`
+      : `<div class="note" style="margin-top:6px">Вас пригласил друг? Введите его код:</div><input id="refCodeInput" class="refinput" placeholder="Код друга (8 знаков)"><button class="btn sm" onclick="refClaimManual()">Применить код</button>`;
+    html += card("🎁 Друзья: +7 дней подписки обоим", rb);
+  } catch (e) {}
   if (me.ship) {
     const s = me.ship;
     const status = { dock: "космопорт", expedition: "экспедиция", returning: "возвращение", battle: "бой" }[s.status] || s.status;
@@ -388,6 +434,46 @@ async function viewShipInfo() {
     row("Боёв", s.battles_total) + row("Побед", s.battles_won + " (" + winrate + ")") +
     row("Экспедиций", s.expeditions_total) + row("Заданий выполнено", s.quests_completed));
   return html;
+}
+
+async function copyRefLink(link) {
+  let ok = false;
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(link);
+      ok = true;
+    }
+  } catch (e) {}
+  if (!ok) {
+    const inp = document.createElement("input");
+    inp.value = link;
+    document.body.appendChild(inp);
+    inp.select();
+    try { document.execCommand("copy"); ok = true; } catch (e) {}
+    document.body.removeChild(inp);
+  }
+  TOAST = ok ? "✅ Ссылка скопирована — отправьте её другу!" : ("Ваша ссылка: " + link);
+  render();
+}
+async function shareRefVk(link) {
+  try {
+    if (typeof vkBridge !== "undefined" && vkBridge.send) {
+      await vkBridge.send("VKWebAppShare", { link });
+      return;
+    }
+  } catch (e) {}
+  await copyRefLink(link);
+}
+async function refClaimManual() {
+  const el = document.getElementById("refCodeInput");
+  const code = el ? el.value.trim() : "";
+  if (!code) { TOAST = "Введите код приглашения друга."; render(); return; }
+  try {
+    const r = await api("/api/ref/claim", { method: "POST", body: JSON.stringify({ code }) });
+    TOAST = "🎁 Приглашение капитана «" + r.inviter + "» принято! Вам начислено 7 дней подписки.";
+  } catch (e) { TOAST = "Ошибка: " + e.message; }
+  ME = null;
+  render();
 }
 
 // --- Корабль: инвентарь (слоты) -------------------------------------------------

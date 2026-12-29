@@ -389,10 +389,11 @@ async def keyboard_for_character(
             lang,
         )
     if hall == "war":
-        # ⚔️ Война — неделя фронта (0100): припасы / в основной зал.
+        # ⚔️ Война — неделя фронта: припасы, PvP-арена, экспедиция (патрули), обновить.
         return vk_keyboard(
             [
-                [("hall war_supply", t("kb_war_supply", lang))],
+                [("hall war_supply", t("kb_war_supply", lang)), ("hall war", t("kb_boss_refresh", lang))],
+                [("arena", t("kb_arena", lang)), ("launch", t("kb_launch", lang))],
                 [("hall main", t("kb_hall_main", lang))],
             ],
             lang,
@@ -414,8 +415,12 @@ async def keyboard_for_character(
             name = await characters_app.item_name(session, code)
             supply_rows.append([(f"war supply {code}", f"{name} ×{qty}")])
         if supply_rows:
-            supply_rows.append([("war supply all", t("kb_all", lang))])
-        supply_rows.append([("hall war", t("kb_war_back", lang))])
+            supply_rows.append([("war supply all", t("kb_supply_all", lang))])
+        else:
+            supply_rows.append([("recipes", t("kb_recipes", lang))])
+        supply_rows.append(
+            [("hall war", t("kb_war_back", lang)), ("hall main", t("kb_hall_main", lang))]
+        )
         return vk_keyboard(supply_rows, lang)
     if hall == "boss_contrib":
         # 🏗 Вклад: объекты по строкам; при выбранном объекте — шаги количества.
@@ -435,7 +440,7 @@ async def keyboard_for_character(
     if hall == "hq":
         # Штаб (подработка — ранний выход выше): строго ≤10 рядов в любом состоянии
         fixed_rows: list[list[Any]] = [
-            ["quests"],
+            ["quests", ("ref", t("kb_ref", lang))],
             [("sidejob", t("kb_sidejob", lang)), ("war", t("kb_war", lang))],
             [("top", t("kb_rating", lang)), ("chat", t("kb_chat", lang))],
         ]

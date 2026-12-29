@@ -1111,8 +1111,12 @@ async def api_ref_claim(
 ) -> dict[str, Any]:
     """Принять код приглашения (открытие мини-аппа по ссылке с #ref=КОД)."""
     from app import referral as referral_mod
+    from core.errors import DomainError
 
-    result = await referral_mod.claim(session, character, str(body.get("code", "")))
+    try:
+        result = await referral_mod.claim(session, character, str(body.get("code", "")))
+    except DomainError as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
     return {"inviter": result["inviter"]}
 
 

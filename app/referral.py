@@ -23,6 +23,11 @@ def invite_code(character: Character) -> str:
     return character.id.hex.upper()
 
 
+def short_code(character: Character) -> str:
+    """Короткий код для ручного ввода (8 знаков hex)."""
+    return invite_code(character)[:8]
+
+
 async def my_link(session: AsyncSession, character: Character) -> str | None:
     """Ссылка-приглашение в мини-апп (нужен vk_app_id)."""
     from app.config import get_settings
@@ -48,28 +53,44 @@ async def claim(session: AsyncSession, character: Character, code: str) -> dict[
     """Привязать реферала: обе стороны получают 7 дней подписки."""
     if str(await stores.get_param(session, "referral.enabled", "true")).lower() != "true":
         raise DomainError("referral_off", "Реферальная программа сейчас недоступна.")
-    code = code.strip().upper()
-    if code == invite_code(character):
-        raise DomainError("self_ref", "Нельзя пригласить самого себя.")
+    code = "".join(str(code).upper().split())
+    if len(code) not in (32,) and not (6 <= len(code) < 32):
+        raise DomainError("bad_code", "Код приглашения — 8 знаков (из ссылки друга) или ссылка целиком.")
     account = await session.get(Account, character.account_id)
     assert account is not None
     if (account.referral or {}).get("rewarded"):
         raise DomainError("already_referred", "Этот аккаунт уже участвовал в рефералке.")
 
-    # пригласивший: ищем персонажа по коду
-    try:
-        inviter_char_id = uuid.UUID(hex=code.lower())
-    except ValueError:
-        inviter_char_id = None
-    inviter = (
-        await session.get(Character, inviter_char_id)
-        if inviter_char_id is not None
-        else None
-    )
+    # пригласивший: ищем персонажа по полному или короткому hex-коду
+    inviter = None
+    if len(code) == 32:
+        try:
+            inviter_char_id = uuid.UUID(hex=code.lower())
+        except ValueError:
+            inviter_char_id = None
+        inviter = (
+            await session.get(Character, inviter_char_id)
+            if inviter_char_id is not None
+            else None
+        )
+    else:
+        norm_id = sa.func.replace(sa.cast(Character.id, sa.String), "-", "")
+        candidates = (
+            await session.scalars(
+                sa.select(Character).where(norm_id.like(code.lower() + "%")).limit(2)
+            )
+        ).all()
+        if len(candidates) == 1:
+            inviter = candidates[0]
+        elif len(candidates) > 1:
+            raise DomainError(
+                "bad_code", "Код слишком короткий — откройте друга по ссылке приглашения."
+            )
     if inviter is None or inviter.account_id == character.account_id:
         raise DomainError("bad_code", "Код приглашения не найден.")
+    canon_code = invite_code(inviter)
     max_invites = int(await stores.get_param(session, "referral.max_invites", 20))
-    if await _invites_count(session, code) >= max_invites:
+    if await _invites_count(session, canon_code) >= max_invites:
         raise DomainError("limit", "У этого кода исчерпан лимит приглашений.")
 
     # награды: подписка 7 дней обеим сторонам (продление, если активна)
@@ -78,7 +99,7 @@ async def claim(session: AsyncSession, character: Character, code: str) -> dict[
     await market_app.grant_subscription(session, inviter, REWARD_KIND, extend=True)
     await market_app.grant_subscription(session, character, REWARD_KIND, extend=True)
 
-    account.referral = {"invited_by": code, "rewarded": True}
+    account.referral = {"invited_by": canon_code, "rewarded": True}
     await stores.add_outbox(
         session,
         character_id=character.id,
@@ -102,10 +123,12 @@ async def claim(session: AsyncSession, character: Character, code: str) -> dict[
 async def status(session: AsyncSession, character: Character) -> dict[str, Any]:
     code = invite_code(character)
     account = await session.get(Account, character.account_id)
+    invites = await _invites_count(session, code)
     return {
         "code": code,
+        "short_code": short_code(character),
         "link": await my_link(session, character),
         "invited": bool((account.referral or {}).get("rewarded")) if account else False,
-        "invites": await _invites_count(session, code),
+        "invites": invites,
         "max_invites": int(await stores.get_param(session, "referral.max_invites", 20)),
     }

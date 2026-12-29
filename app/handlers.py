@@ -1289,11 +1289,23 @@ async def cmd_war(session: AsyncSession, ctx: CommandContext, args: dict[str, An
         tokens = rest.split()
         if tokens[0] in ("припасы", "supply", "сдать"):
             if len(tokens) > 1:
+                character.hall = "war_supply"
+                await session.flush()
                 return await _war_deliver(session, character, tokens[1])
+            character.hall = "war_supply"
+            character.hall_page = 0
+            await session.flush()
             return CommandResult(
-                message=await front_war.supply_menu_text(session, character)
+                message=await front_war.supply_menu_text(session, character),
+                image_pack="port_ops",
             )
-    return CommandResult(message=await front_war.status_text(session, character))
+    character.hall = "war"
+    character.hall_page = 0
+    await session.flush()
+    return CommandResult(
+        message=await front_war.status_text(session, character),
+        image_pack="port_ops",
+    )
 
 
 async def _war_deliver(
@@ -1307,7 +1319,8 @@ async def _war_deliver(
         f"Итого: +{result['points']} очков фронта, +{result['quants']} квантов.",
     ]
     lines.extend(result["lines"])
-    return CommandResult(message="\n".join(lines))
+    lines.append("\nОставшиеся припасы можно сдать кнопками ниже. Статус фронта — «война».")
+    return CommandResult(message="\n".join(lines), image_pack="port_ops")
 
 
 async def cmd_top(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
@@ -1459,16 +1472,25 @@ async def cmd_ref(session: AsyncSession, ctx: CommandContext, args: dict[str, An
     if code:
         result = await referral_app.claim(session, character, code)
         return CommandResult(
-            message=f"🎁 Приглашение принято! Капитан {result['inviter']} — ваша ссылка. Обе стороны получили 7 дней подписки."
+            message=(
+                f"🎁 Вы приняли приглашение капитана «{result['inviter']}»! "
+                "Обоим начислено по 7 дней подписки (продлена, если уже активна)."
+            )
         )
     data = await referral_app.status(session, character)
     lines = [
-        "🎁 Реферальная программа: пригласите друга — оба получите 7 дней подписки.",
-        f"Ваш код: {data['code']}",
+        "🎁 Реферальная программа: пригласите друга — вы оба получите по 7 дней подписки.",
+        f"Ваш короткий код: {data['short_code']}",
     ]
     if data.get("link"):
-        lines.append(f"Ссылка: {data['link']}")
-    lines.append(f"Приглашено: {data['invites']}/{data['max_invites']}. Принять чужой код: «реф КОД».")
+        lines.append(f"Ссылка для друга: {data['link']}")
+        lines.append("Друг открывает ссылку и заходит в мини-апп (или вводит код командой «реф КОД») до получения бонуса.")
+    else:
+        lines.append("Передайте другу ваш код: «реф " + data["short_code"] + "» в боте.")
+    lines.append(
+        f"Приглашено: {data['invites']}/{data['max_invites']} (лимит на одного пригласившего). "
+        "Принять чужой код: «реф КОД»."
+    )
     return CommandResult(message="\n".join(lines))
 
 
@@ -1579,7 +1601,7 @@ async def cmd_donate(session: AsyncSession, ctx: CommandContext, args: dict[str,
     code = str(args.get("code", "")).strip()
     if not code:
         return CommandResult(
-            message="Укажите припасы: сдать <war_ration|war_ammo|war_fuel|all>."
+            message="Укажите, что сдать: «сдать all» (всё) или откройте «война припасы» для выбора кнопками."
         )
     character = await _load(session, ctx)
     return await _war_deliver(session, character, code)

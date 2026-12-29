@@ -103,7 +103,7 @@ async def test_onboarding_keyboards(session, seeded):
 
 
 @requires_db
-async def test_port_halls_navigation(session, seeded):
+async def test_port_halls_navigation(session, seeded, monkeypatch):
     """Залы космопорта: основной (вход после экспедиции), мастерская, штаб."""
     character = await _character(session, seeded)
 
@@ -144,7 +144,7 @@ async def test_port_halls_navigation(session, seeded):
     kb = await keyboard_for_character(session, character.id)
     assert kb is not None
     rows = [[b["action"]["label"] for b in row] for row in kb["buttons"]]
-    assert rows[0] == ["📜 Задания"]
+    assert rows[0] == ["📜 Задания", "🎁 Друзья"]
     assert rows[1] == ["💼 Подработать", "⚔ Война"]
     # первое задание уже активно и отслеживается — «Принять» показывать нечего
     assert not any("Принять" in label for row in rows for label in row)
@@ -179,7 +179,13 @@ async def test_port_halls_navigation(session, seeded):
     assert rows[1] == ["⚔️ Арена", "☄️ Космоугроза"]
     assert rows[-1] == ["🏢 В основной зал"]
 
-    # зал босса (0092): сражение / вклад / в порт
+    # зал босса (0092): сражение / вклад / в порт — фиксируем активного босса, не от календаря
+    from app import neutral_boss
+
+    async def _active_boss(*_args, **_kw):
+        return {"active": True}
+
+    monkeypatch.setattr(neutral_boss, "boss_status", _active_boss)
     character.hall = "boss"
     await session.flush()
     kb = await keyboard_for_character(session, character.id)
@@ -197,6 +203,20 @@ async def test_port_halls_navigation(session, seeded):
     rows = [[b["action"]["label"] for b in row] for row in kb["buttons"]]
     assert len(rows) == 5  # 4 объекта + «К боссу»
     assert rows[-1] == ["👹 К боссу"]
+    monkeypatch.undo()
+
+    # в покое босса — только обновление и выход в основной зал
+    async def _calm_boss(*_args, **_kw):
+        return {"calm": {"has_last": False}}
+
+    monkeypatch.setattr(neutral_boss, "boss_status", _calm_boss)
+    character.hall = "boss"
+    await session.flush()
+    kb = await keyboard_for_character(session, character.id)
+    assert kb is not None
+    rows = [[b["action"]["label"] for b in row] for row in kb["buttons"]]
+    assert rows == [["🔄 Обновить статус"], ["🏢 В основной зал"]]
+    monkeypatch.undo()
 
     # после просмотра списка поведение прежнее
     character.hall = "hq"

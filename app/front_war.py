@@ -356,6 +356,11 @@ async def deliver_supplies(session: AsyncSession, character: Character, code: st
     """Сдача военных припасов на фронт: все имеющиеся выбранного вида (или all).
     Сырой объём за единицу — war2.points.<вид>, вес стадии — на сырой объём."""
     code = code.strip().lower()
+    code = {
+        "1": "war_ration", "ration": "war_ration", "концентрат": "war_ration",
+        "2": "war_ammo", "ammo": "war_ammo", "кассета": "war_ammo",
+        "3": "war_fuel", "fuel": "war_fuel", "топливо": "war_fuel",
+    }.get(code, code)
     if code in ("all", "всё", "все"):
         targets = list(SUPPLY_ITEMS)
     elif code in SUPPLY_ITEMS:
@@ -437,7 +442,7 @@ async def supply_menu_text(session: AsyncSession, character: Character) -> str:
     for code in SUPPLY_ITEMS:
         name = await characters.item_name(session, code)
         lines.append(f"— {name}: {owned.get(code, 0)} шт.")
-    lines.append("Сдача: «сдать <код|all>» или кнопки зала «Война» → «Припасы».")
+    lines.append("Сдача — кнопками ниже (сдаётся весь запас выбранного вида) или командой «сдать all». Назад к статусу — «война».")
     return "\n".join(lines)
 
 
@@ -626,7 +631,7 @@ async def status_text(session: AsyncSession, character: Character) -> str:
     stage = data["stage"]
     if stage == STAGE_SUPPLY:
         lines.append(
-            "Снабжение: крафтите и сдавайте припасы (×1.5 к очкам) — «война припасы»."
+            "Снабжение: крафтите и сдавайте припасы (×1.5 к очкам) — кнопка «📦 Сдать припасы» ниже."
         )
     elif stage == STAGE_SCOUT:
         lines.append("Разведка: сдача припасов (×1.0), патрули противника в экспедициях, PvP.")
