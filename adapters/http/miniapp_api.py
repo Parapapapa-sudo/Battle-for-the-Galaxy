@@ -108,7 +108,11 @@ async def me(
         quant_wallet = await economy.get_wallet(session, character.id, economy.QUANT)
         combat_stats: dict[str, int] | None = None
         buffs_list: list[dict[str, Any]] = []
+        visual_tier = None
         if ship is not None:
+            from app.ships import visual_tier as _vt
+
+            visual_tier = _vt(ship)
             combat_stats = await modules_app.effective_combat_stats(session, character)
             combat_stats["potential"] = await modules_app.character_combat_potential(
                 session, character
@@ -133,6 +137,8 @@ async def me(
                     "malfunctions": ship.malfunctions,
                     "fuel": ship.fuel,
                     "status": ship.status,
+                    "class_code": ship.class_code,
+                    "visual_tier": visual_tier,
                 }
                 if ship
                 else None

@@ -41,6 +41,24 @@ async def icon_file(group: str, filename: str) -> FileResponse:
         raise HTTPException(status_code=404, detail="not found")
     return FileResponse(path, headers={"Cache-Control": "public, max-age=86400"})
 
+
+@router.get("/images/ships/{class_code}/{filename}")
+async def ship_image(class_code: str, filename: str) -> FileResponse:
+    """Obliques korablya: assets/images/ships/<class>/<tir>.jpg."""
+    import re
+
+    from app.images import BASE_DIR
+
+    if not re.fullmatch(r"[a-z_]+", class_code) or not re.fullmatch(
+        r"[1-4]\.jpg", filename
+    ):
+        raise HTTPException(status_code=404, detail="not found")
+    path = BASE_DIR / "ships" / class_code / filename
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="not found")
+    return FileResponse(path, headers={"Cache-Control": "public, max-age=86400"})
+
+
 PAGE = """<!doctype html>
 <html lang="ru">
 <head>
@@ -338,7 +356,10 @@ async function viewShipInfo() {
   if (me.ship) {
     const s = me.ship;
     const status = { dock: "космопорт", expedition: "экспедиция", returning: "возвращение", battle: "бой" }[s.status] || s.status;
-    html += card("🚀 Корабль",
+    const shipImg = s.class_code
+      ? `<img src="/images/ships/${s.class_code}/${(s.visual_tier || 0) + 1}.jpg" onerror="this.remove()" style="width:100%;border-radius:10px;margin-bottom:8px">`
+      : "";
+    html += card("🚀 Корабль", shipImg +
       row("Прочность", s.hull) + row("Поломки", s.malfunctions) +
       row("Топливо", s.fuel) + row("Статус", status));
   }
