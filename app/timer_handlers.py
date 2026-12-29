@@ -3,6 +3,7 @@
 Локально worker может быть не запущен — команда sync обрабатывает просроченные
 таймеры самого игрока, поэтому прогресс никогда не «зависает» без worker'а.
 """
+import uuid
 from typing import Any
 
 import structlog
@@ -114,6 +115,11 @@ async def build_timer_handlers() -> TimerHandlers:
 
         await challenge_timeout(session, payload)
 
+    async def arena_bot_match(session: AsyncSession, payload: stores.Params) -> None:
+        from app import arena_bot
+
+        await arena_bot.match_or_rearm(session, uuid.UUID(str(payload["character_id"])))
+
     async def war_phase(session: AsyncSession, payload: stores.Params) -> None:
         from app.war import phase_tick
 
@@ -165,6 +171,7 @@ async def build_timer_handlers() -> TimerHandlers:
         "event_dodge_expire": event_dodge_expire,
         "pvp_rt_turn": pvp_rt_turn,
         "pvp_rt_challenge": pvp_rt_challenge,
+        "arena_bot_match": arena_bot_match,
         "war_phase": war_phase,
         "mutators_week": mutators_week,
         "station_shift": station_shift,

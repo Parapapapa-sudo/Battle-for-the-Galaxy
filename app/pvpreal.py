@@ -507,6 +507,8 @@ async def arena_join(session: AsyncSession, character: Character) -> str:
     """Встать в очередь арены; сразу пытаемся подобрать пару из ждущих."""
     if await active_battle_for(session, character.id) is not None:
         raise DomainError("pvp_busy", "Сначала завершите текущий PvP-бой.")
+    if (await get_active_pve_battle(session, character.id)) is not None:
+        raise DomainError("pve_busy", "Сначала завершите текущий бой.")
     if character.arena_queued_at is not None:
         return await arena_status(session, character)
     character.arena_queued_at = datetime.now(UTC)
@@ -519,10 +521,20 @@ async def arena_join(session: AsyncSession, character: Character) -> str:
         return (
             f"⚔ Соперник найден: {partner.name}! Бой начался — ваш ход первый."
         )
+    wait_sec = int(await stores.get_param(session, "arena.bot_wait_sec", 60))
+    session.add(
+        Timer(
+            type="arena_bot_match",
+            character_id=character.id,
+            payload={"character_id": str(character.id)},
+            fires_at=datetime.now(UTC) + timedelta(seconds=wait_sec),
+        )
+    )
     await session.flush()
     return (
         "⚔ Вы в очереди арены. Как только найдётся соперник — бой начнётся "
-        "автоматически. Покинуть очередь: «Арена» ещё раз."
+        f"автоматически, или через {wait_sec} сек начнётся бой с ботом-капитаном "
+        "(двойником арены). Покинуть очередь: «Арена» ещё раз."
     )
 
 
@@ -530,6 +542,15 @@ async def arena_leave(session: AsyncSession, character: Character) -> str:
     if character.arena_queued_at is None:
         return "Вы не в очереди арены."
     character.arena_queued_at = None
+    await session.execute(
+        sa.update(Timer)
+        .where(
+            Timer.type == "arena_bot_match",
+            Timer.character_id == character.id,
+            Timer.status == "pending",
+        )
+        .values(status="cancelled")
+    )
     await session.flush()
     return "🚪 Вы покинули очередь арены."
 

@@ -190,7 +190,8 @@ async def _grant_completion_rewards(session: AsyncSession, station: FactionStati
 async def complete_shift(session: AsyncSession, payload: dict[str, Any]) -> None:
     """Таймер station_shift: смена отработана — полные часы, возврат в порт."""
     character = await session.get(Character, uuid.UUID(str(payload["character_id"])))
-    if character is None or not is_working(character):
+    # таймер срабатывает ПОСЛЕ ends_at — is_working там уже False; признак смены — запись construction
+    if character is None or not (character.construction or {}).get("ends_at"):
         return
     shift_sec = int((character.construction or {}).get("shift_sec", 0))
     hours = shift_sec / 3600.0

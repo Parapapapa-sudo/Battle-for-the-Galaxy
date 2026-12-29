@@ -430,6 +430,7 @@ async def _finish_win(
     from app import economy, stores
 
     pvp_battle = bool(battle.enemy_snapshot.get("pvp"))
+    arena_bot_battle = bool(battle.state.get("arena_bot"))
     if pvp_battle:
         from app import pvp as pvp_app
 
@@ -452,7 +453,7 @@ async def _finish_win(
         from app.quests import track
 
         await track(session, character, "pvp_won")
-    elif rng.random() * 100 < int(
+    elif not arena_bot_battle and rng.random() * 100 < int(
         await stores.get_param(session, "combat.eon_reward_chance_pct", 1)
     ):
         eon_min = int(await stores.get_param(session, "combat.eon_reward_min", 1))
@@ -563,6 +564,9 @@ async def _finish_win(
     from app import story as story_app
 
     await story_app.on_battle_end(session, character)
+    from app import arena_bot as arena_bot_app
+
+    await arena_bot_app.on_battle_finish(session, character, battle, won=True)
     await session.flush()
     return summary
 
@@ -624,6 +628,9 @@ async def _finish_loss(
     from app import story as story_app
 
     await story_app.on_battle_end(session, character)
+    from app import arena_bot as arena_bot_app
+
+    await arena_bot_app.on_battle_finish(session, character, battle, won=False)
     await session.flush()
     return summary
 

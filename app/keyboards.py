@@ -35,6 +35,7 @@ LABEL_KEY = {
     "recipes": "kb_recipes",
     "go": "kb_go",
     "exp": "kb_exp",
+    "refuel": "kb_refuel",
     "pvppeace": "kb_pvppeace",
     "pvpfight": "kb_pvpfight",
     "arena": "kb_arena",
@@ -110,7 +111,14 @@ def _event_choice_rows(snapshot: dict[str, Any], lang: str) -> list[list[Any]]:
     """
     choices = snapshot.get("script", {}).get("choices", [])
     rows: list[list[Any]] = [
-        [(f"choice {c.get('key')}", str(c.get("text", c.get("key")))) for c in choices[i : i + 2]]
+        [
+            (
+                f"choice {c.get('key')}",
+                ("⚠️ " if str((c.get("outcome") or {}).get("polarity")) == "negative" else "")
+                + str(c.get("text", c.get("key"))),
+            )
+            for c in choices[i : i + 2]
+        ]
         for i in range(0, len(choices), 2)
     ]
     has_own_escape = any(
@@ -302,6 +310,17 @@ async def keyboard_for_character(
             _dt.now(_UTC) - character.last_refuel_at
         ).total_seconds() < 3 * 3600:
             ws_rows.insert(1, [("refuel now", t("kb_refuel_now", lang))])
+        # чат-кнопки крафта для готовых рецептов — код в payload, игроку видно название
+        from app import crafting as crafting_app
+
+        ready = [r for r in await crafting_app.list_recipes(session, character) if r["can_craft"]][:4]
+        for i in range(0, len(ready), 2):
+            ws_rows.append(
+                [
+                    ("craft " + str(r["code"]), "🧪 " + str(r["name"])[:32])
+                    for r in ready[i : i + 2]
+                ]
+            )
         ws_rows += transfer_rows
         ws_rows.append([("hall main", t("kb_hall_main", lang))])
         return vk_keyboard(ws_rows, lang)
@@ -327,7 +346,18 @@ async def keyboard_for_character(
         ops_rows.append([("hall main", t("kb_hall_main", lang))])
         return vk_keyboard(ops_rows, lang)
     if hall == "boss":
-        # 👹 Меню нейтрального босса (0092): сражение / вклад / в порт.
+        # 👹 Меню босса: в покое — только обновить и в порт (никаких мёртвых кнопок)
+        from app import neutral_boss as nb_app
+
+        nb_st = await nb_app.boss_status(session, character)
+        if "calm" in nb_st:
+            return vk_keyboard(
+                [
+                    [("hall boss", t("kb_boss_refresh", lang))],
+                    [("hall main", t("kb_hall_main", lang))],
+                ],
+                lang,
+            )
         return vk_keyboard(
             [
                 [("boss attack", t("kb_boss_fight", lang))],
@@ -336,6 +366,18 @@ async def keyboard_for_character(
             ],
             lang,
         )
+    if hall in ("threat", "threat_act"):
+        from app import cosmic_threat as ct_app
+
+        ct_st = await ct_app.threat_status(session, character)
+        if "calm" in ct_st:
+            return vk_keyboard(
+                [
+                    [("hall threat", t("kb_boss_refresh", lang))],
+                    [("hall main", t("kb_hall_main", lang))],
+                ],
+                lang,
+            )
     if hall == "threat":
         # ☄️ Космоугроза (0093): выбор действия / в порт.
         return vk_keyboard(

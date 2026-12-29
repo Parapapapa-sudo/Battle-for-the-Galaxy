@@ -141,14 +141,14 @@ async def system_cost(session: AsyncSession, track: str, next_level: int) -> dic
         mat_code, mat_qty = spec["mats"][1], 5 * lvl
     else:
         mat_code, mat_qty = spec["mats"][2], 4 * lvl
-    rep_per = int(await stores.get_param(session, "shipsys.rep_per_level", 3000))
+    rep_per = int(await stores.get_param(session, "shipsys.rep_per_level", 1000))
     minutes = int(await stores.get_param(session, "shipsys.minutes_per_level", 20)) * lvl
     return {
         "cores": cores,
         "mat_code": mat_code,
         "mat_qty": mat_qty,
-        "rep_required": (lvl - 1) * rep_per,
-        "faction_code": spec["faction"],
+        "rep_required": max(0, lvl - 1) * rep_per,
+        "faction_code": None,  # гейт — своя фракция, проставляется вызывающим
         "minutes": minutes,
         "rush_eon": int(await stores.get_param(session, "shipsys.rush_eon_per_level", 5)) * lvl,
     }
@@ -167,8 +167,10 @@ async def systems_info(session: AsyncSession, character: Character) -> dict[str,
         }
         if lv[track] < SYS_MAX_LEVEL:
             cost = await system_cost(session, track, lv[track] + 1)
-            faction = await session.scalar(
-                sa.select(Faction).where(Faction.code == spec["faction"])
+            faction = (
+                await session.get(Faction, character.faction_id)
+                if character.faction_id
+                else None
             )
             rep = 0
             if faction is not None:
@@ -176,7 +178,7 @@ async def systems_info(session: AsyncSession, character: Character) -> dict[str,
                 rep = int(row.value) if row else 0
             entry["next"] = {
                 **cost,
-                "faction_name": faction.name if faction else spec["faction"],
+                "faction_name": faction.name if faction else "Своя фракция",
                 "mat_name": await characters.item_name(session, cost["mat_code"]),
                 "rep_current": rep,
                 "rep_ok": rep >= cost["rep_required"],
@@ -188,7 +190,9 @@ async def systems_info(session: AsyncSession, character: Character) -> dict[str,
 async def _has_pending_upgrade(session: AsyncSession, character: Character) -> bool:
     row = await session.scalar(
         sa.select(Timer).where(
-            Timer.type == "ship_system", Timer.character_id == character.id
+            Timer.type == "ship_system",
+            Timer.character_id == character.id,
+            Timer.status == "pending",
         )
     )
     return row is not None
@@ -210,19 +214,21 @@ async def start_system_upgrade(
         raise DomainError("sys_maxed", "Система улучшена до максимума.")
     cost = await system_cost(session, track, lv + 1)
 
-    faction = await session.scalar(
-        sa.select(Faction).where(Faction.code == SHIP_SYSTEMS[track]["faction"])
+    faction = (
+        await session.get(Faction, character.faction_id)
+        if character.faction_id
+        else None
     )
     rep = 0
     if faction is not None:
         row = await session.get(Reputation, (character.id, faction.id))
         rep = int(row.value) if row else 0
-    if rep < cost["rep_required"]:
+    if cost["rep_required"] > 0 and rep < cost["rep_required"]:
         faction_name = faction.name if faction is not None else SHIP_SYSTEMS[track]["faction"]
         raise DomainError(
             "rep_locked",
-            f"Нужна репутация {cost['rep_required']} с «{faction_name}», "
-            f"у вас {rep}. Репутация растёт в событиях экспедиции.",
+            f"Нужна репутация {cost['rep_required']} со своей фракцией «{faction_name}», "
+            f"у вас {rep}. Репутация растёт в заданиях и событиях фракции.",
         )
 
     _, inv = await characters.list_inventory(session, character.id)
@@ -288,7 +294,9 @@ async def rush_system_upgrade(session: AsyncSession, character: Character) -> di
     """Ускорение за Эоны: текущее улучшение завершается немедленно."""
     timer = await session.scalar(
         sa.select(Timer).where(
-            Timer.type == "ship_system", Timer.character_id == character.id
+            Timer.type == "ship_system",
+            Timer.character_id == character.id,
+            Timer.status == "pending",
         )
     )
     if timer is None:

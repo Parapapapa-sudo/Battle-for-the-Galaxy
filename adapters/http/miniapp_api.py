@@ -20,9 +20,15 @@ router = APIRouter(prefix="/api", tags=["miniapp"])
 
 
 async def _session() -> AsyncIterator[AsyncSession]:
-    """Сессия с коммитом на выходе (иначе flush без commit откатывал записи мини-аппа)."""
-    async with session_factory() as session, transactional(session):
-        yield session
+    """Сессия с коммитом на выходе; допускает точечный session.commit() внутри хендлера."""
+    async with session_factory() as session:
+        try:
+            yield session
+        except Exception:
+            await session.rollback()
+            raise
+        else:
+            await session.commit()
 
 
 async def current_character(  # noqa: B008 — Depends в аргументах (идиома FastAPI)
@@ -46,12 +52,13 @@ async def current_character(  # noqa: B008 — Depends в аргументах (
         # подпись валидна → пользователь настоящий: аккаунт создаём автоматически
         # (как бот при первом сообщении), иначе мини-апп требовал «привязки» вручную
         from app import characters as characters_app
-        from app.db import transactional
 
-        async with transactional(session):
-            account, _ = await characters_app.get_or_create_account(
-                session, platform="vk", platform_user_id=str(vk_user_id)
-            )
+        account, _ = await characters_app.get_or_create_account(
+            session, platform="vk", platform_user_id=str(vk_user_id)
+        )
+        # коммитим привязку ДО возможного HTTPException: зависимость _session
+        # откатывает транзакцию на любом исключении из эндпоинта (иначе 404 стирал аккаунт)
+        await session.commit()
         character = await session.scalar(
             sa.select(Character).where(
                 Character.account_id == account.id, Character.status == "active"
@@ -183,14 +190,68 @@ async def mods(character: Character = Depends(current_character)) -> dict[str, A
 @router.get("/items/{code}")
 async def item_detail(code: str, character: Character = Depends(current_character)) -> dict[str, Any]:
     """Карточка предмета: свойства, сколько у игрока, доступные действия."""
-    from app.models_game import ItemTemplate
+    from app.models_game import ItemTemplate, ModuleTemplate
 
     async with session_factory() as session, transactional(session):
         template = await session.scalar(
             sa.select(ItemTemplate).where(ItemTemplate.code == code)
         )
         if template is None:
-            raise HTTPException(status_code=404, detail="предмет не найден")
+            mod_tpl = await session.scalar(
+                sa.select(ModuleTemplate).where(ModuleTemplate.code == code)
+            )
+            if mod_tpl is None:
+                raise HTTPException(status_code=404, detail="предмет не найден")
+            my_mods = [
+                m for m in await modules.list_modules(session, character) if m["code"] == code
+            ]
+            m0 = my_mods[0] if my_mods else None
+            mod_actions: list[dict[str, str]] = []
+            if m0 is not None:
+                mod_actions.append(
+                    {"cmd": f"uninstall {code}", "label": "Снять с корабля"}
+                    if m0["installed"]
+                    else {"cmd": f"install {code}", "label": "Установить на корабль"}
+                )
+                mod_actions.append({"cmd": f"upgrade {code}", "label": "Улучшить (ядра)"})
+            from app.modules import ability_effect_label, module_effect_text
+
+            eff = (
+                ability_effect_label(m0["ability"])
+                if m0 and m0.get("ability")
+                else module_effect_text({"kind": mod_tpl.kind, "params": mod_tpl.params or {}})
+            )
+            from app.images import icon_url
+
+            return {
+                "code": code,
+                "icon": icon_url("items", code),
+                "name": mod_tpl.name,
+                "description": mod_tpl.description or "",
+                "category": "module",
+                "rarity": "rare",
+                "is_unique": False,
+                "sellable": False,
+                "tradable": False,
+                "stack_limit": 1,
+                "owned": 1 if m0 else 0,
+                "module": (
+                    {
+                        "installed": m0["installed"],
+                        "level": m0["level"],
+                        "cores_invested": m0["cores_invested"],
+                        "next_level_cores": m0["next_level_cores"],
+                        "next_level_resources": m0["next_level_resources"],
+                        "owned_cores": m0["owned_cores"],
+                        "can_upgrade": m0["can_upgrade"],
+                        "effect": eff,
+                    }
+                    if m0
+                    else None
+                ),
+                "actions": mod_actions,
+                "market": None,
+            }
         owned = 0
         for kind in ("ship", "warehouse"):
             _, rows = await characters.list_inventory(session, character.id, kind=kind)
@@ -240,6 +301,11 @@ async def item_detail(code: str, character: Character = Depends(current_characte
                     "next_level_resources": mod["next_level_resources"],
                     "owned_cores": mod["owned_cores"],
                     "can_upgrade": mod["can_upgrade"],
+                    "effect": (
+                        modules.ability_effect_label(mod["ability"])
+                        if mod.get("ability")
+                        else ""
+                    ),
                 }
                 if mod
                 else None

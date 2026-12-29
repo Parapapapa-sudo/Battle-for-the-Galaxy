@@ -448,7 +448,7 @@ async function viewEquipment() {
     ? `<button class="btn" onclick="rushShip()">⚡ Ускорить текущее улучшение</button>` : "";
   const shipCard = card("🚀 Корпус: " + (su.class_name || "Разведчик"),
     `<div class="note">Системы корабля прокачиваются крафтом: ядра + ресурсы.
-      Рецепты открывает репутация с фракциями-специалистами (подсказка в названии системы).
+      Уровни открывает репутация с ВАШЕЙ фракцией (1-й уровень — сразу).
       Смена облика — по мере прокачки.</div>`
     + (su.systems ? Object.keys(su.systems).map(t => sysRow(t, su.systems[t])).join("") : "")
     + rushBtn);
@@ -519,6 +519,7 @@ async function openItem(code) {
     <div class="chips">${chips}</div>
     ${row("У вас", it.owned + " шт.")}
     ${it.module ? row("Состояние", it.module.installed ? "установлен" : "в инвентаре") : ""}
+    ${it.module && it.module.effect ? row("Эффект сейчас", it.module.effect) : ""}
   </div>`;
   if (it.module) html += trainCard(it.code, it.module);
   html += marketCard(it);
@@ -597,7 +598,7 @@ async function marketSell(code) {
 // --- Прокачка модулей ядрами (ТЗ) -------------------------------------------------
 function trainCard(code, m) {
   if (!m) return "";
-  const resLine = (m.next_level_resources || []).map(r => `${r.code} ×${r.qty}`).join(", ");
+  const resLine = (m.next_level_resources || []).map(r => `${r.name || r.code} ×${r.qty}`).join(", ");
   const costLine = `Следующий уровень: ${m.next_level_cores} 🔧 ядер` + (resLine ? ` + ${resLine}` : "");
   const btn = m.can_upgrade
     ? `<button class="btn" onclick="upgradeMod('${code}')">Улучшить до ур. ${m.level + 1}</button>`
@@ -773,7 +774,7 @@ function shipsSection(shop) {
   }).join("");
   return card("🚀 Корабли фракций",
     `<div class="grid" style="grid-template-columns:repeat(3,1fr)">${cells}</div>
-     <div class="note">Корабли фракций требуют репутации с фракцией-производителем. 🔒 — репутации не хватает.</div>`);
+     <div class="note">Классы корпуса покупаются за кванты без гейта репутации. Прокачка систем — в разделе «Оснащение».</div>`);
 }
 function openShip(code) {
   const sh = (window._shop.ships || []).find(x => x.code === code);
@@ -1069,8 +1070,8 @@ const HELP_HTML = `
 <p><b>Классы корпуса.</b> Разведчик (стартовый) → Корвет → Фрегат → Линейный крейсер.
 Покупка корпуса в магазине (кванты) сохраняет модули и прокачку систем.</p>
 <p><b>4 системы прокачки</b> (в «Оснащении», крафт по времени: ядра + ресурсы):
-Орудия (Пепельный Предел), Броня (Конкордат), Двигатель (Вольная Лига),
-Навигация (Синод Эонов). Уровни открываются репутацией с этими фракциями.
+Орудия, Бронирование, Двигатель, Навигация. Первый уровень открыт сразу,
+следующие — за репутацию со СВОЕЙ фракцией (набирается заданиями и вкладом).
 Прокачка меняет облик корабля по тирам. Ускорение — за Эоны.</p>
 <p><b>Модули</b> — пассивные (характеристики) и активные (способности в бою).
 Установка и прокачка ядрами — в «Оснащении» мастерской (мини-апп).</p>

@@ -92,12 +92,8 @@ async def test_system_upgrade_full_cycle(session, seeded, bus):
         granted[r.code] = granted.get(r.code, 0) + int(r.qty)  # стаки суммируем
     scrap_before = granted.get("scrap_metal", 0)
     cores_before = granted.get("module_core", 0)
-    with pytest.raises(DomainError) as exc_info:
-        await ships.start_system_upgrade(session, character, "weapons")
-    assert exc_info.value.code == "rep_locked"
-
-    # нейтральность (0) открывает 1-й уровень; 2-й уровень потребует 3000
-    await _set_rep(session, character, "cinder", 0)
+    # 1-й уровень открыт без репутации (даже при отрицательной репутации у чужих фракций)
+    await _set_rep(session, character, "cinder", -1000)
     r1 = await ships.start_system_upgrade(session, character, "weapons")
     assert r1["level"] == 1 and r1["cost"]["cores"] == 2
 
@@ -106,7 +102,7 @@ async def test_system_upgrade_full_cycle(session, seeded, bus):
         await ships.start_system_upgrade(session, character, "armor")
     assert exc_info.value.code == "upgrade_busy"
 
-    # досрочное завершение таймера — уровень применился
+    # досрочное завершение таймера — уровень применился, строка таймера остаётся в БД
     from tests.integration.test_eventgames_db import _fire
 
     await _fire(session, bus, "ship_system")
@@ -122,15 +118,22 @@ async def test_system_upgrade_full_cycle(session, seeded, bus):
     assert owned["module_core"] == cores_before - 2
     assert owned["scrap_metal"] == scrap_before - 6  # 6×1 за уровень
 
-    # ускорение за Эоны: второй уровень (реп. 3000 набрана)
-    from app.models import Timer
+    # 2-й уровень: гейт по репутации СВОЕЙ фракции, а старый fired-таймер не мешает
+    info = await ships.systems_info(session, character)
+    weapons_next = info["systems"]["weapons"]["next"]
+    own_faction = await session.get(Faction, character.faction_id)
+    assert weapons_next["rep_required"] > 0
+    assert weapons_next["faction_name"] == (own_faction.name if own_faction else "")
+    with pytest.raises(DomainError) as exc_info:
+        await ships.start_system_upgrade(session, character, "weapons")
+    assert exc_info.value.code == "rep_locked"
 
-    await session.execute(
-        sa.delete(Timer).where(
-            Timer.type == "ship_system", Timer.character_id == character.id
-        )
+    await _set_rep(session, character, "azimuth", int(weapons_next["rep_required"]))
+    await grant_items(session, character, code="module_core", qty=30, allow_loss=True)
+    await grant_items(
+        session, character, code=str(weapons_next["mat_code"]),
+        qty=int(weapons_next["mat_qty"]) + 20, allow_loss=True,
     )
-    await _set_rep(session, character, "cinder", 3000)
     await economy.credit(session, character, economy.EON, 100, reason="test")
     await ships.start_system_upgrade(session, character, "weapons")
     r2 = await ships.rush_system_upgrade(session, character)

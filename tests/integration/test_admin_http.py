@@ -288,12 +288,14 @@ async def test_miniapp_vk_launch_params_auto_account(http_seeded):
             )
             assert identity is not None
     finally:
+        from app.models_game import AccountIdentity as _AccountIdentity
+
         async with session_factory() as s, s.begin():
             await s.execute(
                 sa.delete(Account).where(
                     Account.id.in_(
-                        sa.select(AccountIdentity.account_id).where(
-                            AccountIdentity.platform_user_id == vk_user
+                        sa.select(_AccountIdentity.account_id).where(
+                            _AccountIdentity.platform_user_id == vk_user
                         )
                     )
                 )

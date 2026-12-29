@@ -212,7 +212,12 @@ async def cmd_inv(session: AsyncSession, ctx: CommandContext, args: dict[str, An
     if not rows:
         return CommandResult(message=t("inv_empty", lang))
     limit = inventory.size_limit if inventory.size_limit is not None else "∞"
-    lines = [t("inv_item", lang, qty=r.qty, name=r.name, code=r.code) for r in rows]
+    totals: dict[str, int] = {}
+    names: dict[str, str] = {}
+    for r in rows:
+        totals[r.code] = totals.get(r.code, 0) + int(r.qty)
+        names[r.code] = r.name
+    lines = [t("inv_item", lang, qty=q, name=names[c], code=c) for c, q in totals.items()]
     return CommandResult(
         message=t("inv_header", lang, kind=kind, used=len(rows), limit=limit) + "\n" + "\n".join(lines),
         data={"kind": kind, "items": [r.__dict__ for r in rows]},
@@ -602,11 +607,12 @@ async def cmd_mods(session: AsyncSession, ctx: CommandContext, args: dict[str, A
             extra = t("mods_extra_attack", lang, bonus=m["attack_bonus"])
         if m["ability"]:
             extra += t("mods_extra_ability", lang, cmd=m["ability"].get("combat_cmd"))
-        res = ", ".join(f"{r['code']}×{r['qty']}" for r in m["next_level_resources"])
+        res = ", ".join(f"{r.get('name', r['code'])}×{r['qty']}" for r in m["next_level_resources"])
         lines.append(
             t(
                 "mods_item",
                 lang,
+                code=m["code"],
                 kind=m["kind"],
                 name=m["name"],
                 level=m["level"],
@@ -685,6 +691,28 @@ async def cmd_upgrade(session: AsyncSession, ctx: CommandContext, args: dict[str
     )
 
 
+async def cmd_help(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
+    lang = (await _load(session, ctx)).lang
+    text = (
+        "🧭 Памятка капитана\n"
+        "— Все действия доступны кнопками меню; в мини-приложении — крафт, оснащение, склад и улучшение систем.\n"
+        "— Инвентарь: inv (склад в космопорте — inv warehouse).\n"
+        "— Модули: mods — список с кодами в скобках; install <код> / uninstall <код>; upgrade <код>.\n"
+        "— Рецепты: recipes (рядом с каждым рецептом указана команда крафта).\n"
+        "— Магазин: shop, покупка buy <код>. Подработка: sidejob. Рейтинг: топ.\n"
+        "— Если застряли: return — досрочный возврат из экспедиции (вне события).\n"
+        "Краткая версия команд на английском: help"
+    )
+    if lang == "en":
+        text = (
+            "🧭 Captain cheat sheet\n"
+            "— Use menu buttons or the mini app for crafting, modules and upgrades.\n"
+            "— Inventory: inv; modules: mods; recipes: recipes; shop: shop; buy <code>.\n"
+            "— Module install/remove: install <code> / uninstall <code>; upgrade <code>."
+        )
+    return CommandResult(message=text)
+
+
 async def cmd_resetbuild(session: AsyncSession, ctx: CommandContext, args: dict[str, Any]) -> CommandResult:
     character = await _load(session, ctx)
     returned = await modules.reset_build(session, character)
@@ -745,6 +773,7 @@ async def cmd_recipes(session: AsyncSession, ctx: CommandContext, args: dict[str
     jobs = await crafting.running_jobs(session, character)
     if jobs:
         blocks.append(t("recipes_slots", lang, used=len(jobs), total=character.craft_slots))
+    blocks.append(t("recipes_craft_hint", lang))
     return CommandResult(message="\n\n".join(blocks))
 
 
@@ -780,7 +809,14 @@ async def cmd_craft(session: AsyncSession, ctx: CommandContext, args: dict[str, 
     )
     name = recipe.name if recipe else code
     job = await crafting.start_craft(session, character, code, qty=qty)
-    if job is None:  # расходники крафтятся мгновенно
+    if job is None:  # расходники и баффы крафтятся мгновенно
+        if recipe is not None and recipe.result_buff:
+            return CommandResult(
+                message=(
+                    f"✨ Бонус применён к кораблю: «{name}» (×{qty}). "
+                    "Эффект уже действует — отдельного предмета в инвентаре нет."
+                )
+            )
         return CommandResult(message=t("craft_instant_ok", lang, name=name, qty=qty))
     return CommandResult(
         message=t(
@@ -1144,7 +1180,11 @@ async def cmd_hall(session: AsyncSession, ctx: CommandContext, args: dict[str, A
         from app import neutral_boss
 
         data = await neutral_boss.boss_status(session, character)
-        message = neutral_boss.format_contrib_menu(data["systems"], data, lang)
+        message = (
+            neutral_boss.format_status(data)
+            if "calm" in data
+            else neutral_boss.format_contrib_menu(data["systems"], data, lang)
+        )
         image_pack = "port_ops"
     elif hall == "threat":
         from app import cosmic_threat
@@ -1156,7 +1196,9 @@ async def cmd_hall(session: AsyncSession, ctx: CommandContext, args: dict[str, A
         from app import cosmic_threat
 
         data = await cosmic_threat.threat_status(session, character)
-        message = cosmic_threat.format_status(data) + "\n\nВыберите действие на сессию:"
+        message = cosmic_threat.format_status(data) + (
+            "" if "calm" in data else "\n\nВыберите действие на сессию:"
+        )
         image_pack = "port_ops"
     elif hall == "war":
         from app import front_war
@@ -1300,6 +1342,8 @@ async def cmd_boss(session: AsyncSession, ctx: CommandContext, args: dict[str, A
                 character.contrib_state = {}
                 await session.flush()
                 data = await neutral_boss.boss_status(session, character)
+                if "calm" in data:
+                    return CommandResult(message=neutral_boss.format_status(data))
                 return CommandResult(
                     message=neutral_boss.format_contrib_menu(data["systems"], data, character.lang)
                 )
@@ -1663,9 +1707,10 @@ def parse_command(text: str) -> tuple[str, dict[str, Any]]:
     if cmd == "use":
         tokens = rest.split()
         return cmd, {"code": tokens[0]} if tokens else {}
-    if cmd in ("install", "uninstall"):
+    if cmd in ("install", "uninstall", "установить", "снять"):
         tokens = rest.split()
-        return cmd, {"code": tokens[0]} if tokens else {}
+        mapped = {"установить": "install", "снять": "uninstall"}.get(cmd, cmd)
+        return mapped, {"code": tokens[0]} if tokens else {}
     if cmd in ("upgrade", "улучшить"):
         tokens = rest.split()
         return cmd, {"code": tokens[0]} if tokens else {}
@@ -1801,6 +1846,14 @@ CHARACTER_COMMANDS: dict[str, Any] = {
     "mods": cmd_mods,
     "install": cmd_install,
     "uninstall": cmd_uninstall,
+    "установить": cmd_install,
+    "снять": cmd_uninstall,
+    "инвентарь": cmd_inv,
+    "магазин": cmd_shop,
+    "рецепты": cmd_recipes,
+    "крафт": cmd_recipes,
+    "помощь": cmd_help,
+    "help": cmd_help,
     "upgrade": cmd_upgrade,
     "улучшить": cmd_upgrade,
     "resetbuild": cmd_resetbuild,

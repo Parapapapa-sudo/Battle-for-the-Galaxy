@@ -89,7 +89,7 @@ async def _require_dock(session: AsyncSession, character: Character) -> None:
 
 async def list_modules(session: AsyncSession, character: Character) -> list[dict[str, Any]]:
     base, pct, rare, epic, legendary = await _upgrade_cfg(session)
-    from app.characters import list_inventory
+    from app.characters import item_name, list_inventory
 
     _, inv = await list_inventory(session, character.id)
     owned: dict[str, int] = {}
@@ -101,6 +101,13 @@ async def list_modules(session: AsyncSession, character: Character) -> list[dict
         attack_bonus = _skill_attack_bonus(template, level, pct)
         next_cost = upgrade_core_cost(base, level)
         next_resources = upgrade_resources(level + 1, rare=rare, epic=epic, legendary=legendary)
+        for m_res in next_resources:
+            m_res["name"] = await item_name(session, str(m_res["code"]))
+        scaled_ab = (
+            await _scaled_ability(session, template, level)
+            if template.kind == "ability"
+            else None
+        )
         result.append(
             {
                 "code": template.code,
@@ -117,7 +124,7 @@ async def list_modules(session: AsyncSession, character: Character) -> list[dict
                 "installed": instance.installed_slot is not None,
                 "slot": instance.installed_slot,
                 "attack_bonus": attack_bonus,
-                "ability": (template.params or {}).get("ability"),
+                "ability": scaled_ab if scaled_ab else (template.params or {}).get("ability"),
             }
         )
     return result
@@ -356,13 +363,40 @@ async def effective_attack(session: AsyncSession, character: Character) -> int:
     return (await effective_combat_stats(session, character))["might"]
 
 
+async def _scaled_ability(
+    session: AsyncSession, template: Any, level: int
+) -> dict[str, Any]:
+    """Параметры способности модуля с учётом уровня (уровень 1 — как в шаблоне).
+
+    Рост: +scale_pct% к множителю урона и лечению за каждый уровень выше первого.
+    Раньше параметры брались из шаблона без уровня — прокачка активного модуля
+    не усиливала способность (поймано симуляцией игрока).
+    """
+    from app import stores
+
+    scale_pct = float(await stores.get_param(session, "ability.scale_pct_per_level", 8))
+    factor = 1 + (scale_pct / 100.0) * max(0, level - 1)
+    ability = dict((template.params or {}).get("ability") or {})
+    if not ability:
+        return {}
+    ability = dict(ability)
+    if "damage_mult" in ability:
+        ability["damage_mult"] = round(float(ability["damage_mult"]) * factor, 3)
+    if "heal_pct" in ability:
+        ability["heal_pct"] = int(round(float(ability["heal_pct"]) * factor))
+    ability["level"] = level
+    return ability
+
+
 async def installed_abilities(session: AsyncSession, character: Character) -> list[dict[str, Any]]:
-    """Активные способности установленных модулей (для боевых команд)."""
+    """Активные способности установленных модулей с учётом их уровня (для боя)."""
+    base_qty, *_ = await _upgrade_cfg(session)
     abilities = []
     for instance, template in await _instances(session, character.id):
         if instance.installed_slot is None or template.kind != "ability":
             continue
-        ability = dict((template.params or {}).get("ability") or {})
+        level = module_level(int(instance.cores_invested), base_qty)
+        ability = await _scaled_ability(session, template, level)
         if ability:
             ability["module_code"] = template.code
             abilities.append(ability)
@@ -388,6 +422,17 @@ _SKILL_LABELS = {
     "evasion_bonus": "Уклонение",
     "hull_bonus": "Прочность",
 }
+
+
+def ability_effect_label(ability: dict[str, Any]) -> str:
+    """Строка вида «Урон ×2.24 ...» или «Лечит N%» для масштабированной способности."""
+    if ability.get("heal_pct"):
+        return f"Лечит {ability['heal_pct']}% прочности (кд {ability.get('cooldown', '?')} х.)"
+    mult = ability.get("damage_mult", 1)
+    return (
+        f"Урон ×{mult} «{ability.get('name', 'способность')}» "
+        f"(кд {ability.get('cooldown', '?')} х.)"
+    )
 
 
 def module_effect_text(template: dict[str, Any]) -> str:

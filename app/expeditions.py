@@ -1624,9 +1624,10 @@ async def request_return(session: AsyncSession, character: Character) -> None:
     offered = await _current_offered_event(session, expedition)
     if offered is not None:
         snap = offered.snapshot
-        hint = ", decline — отказаться" if snap.get("can_refuse") else ""
+        hint = " или напишите decline (отказаться)" if snap.get("can_refuse") else ""
         raise DomainError(
-            "event_pending", f"Нельзя вернуться во время события «{snap.get('name', '?')}» (choice <n>{hint})."
+            "event_pending",
+            f"Сначала выберите вариант ответа на событие «{snap.get('name', '?')}» — нажмите кнопку с цифрой (1, 2…){hint}.",
         )
     await _start_return(session, character, expedition, reason="voluntary")
 
