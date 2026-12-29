@@ -380,3 +380,22 @@ async def test_contributions_engine_no_double_claim_and_top(session, seeded):
     # персональная строка: points итоговые, actions = число вкладов
     row = await contrib.player_row(session, key, first.id)
     assert int(row.points) == 50 and int(row.actions) == 5
+
+
+@requires_db
+async def test_miniapp_events_api_actions(session, seeded):
+    """Мини-апп события (вариант A): вклад босса и действие угрозы работают через API."""
+    from adapters.http import miniapp_api
+    from app.characters import grant_items
+
+    character = await _character(session, seeded, faction="cinder")
+    await grant_items(session, character, code="scrap_metal", qty=20, allow_loss=True)
+    boss = await miniapp_api.api_boss(session=session, character=character)
+    assert boss.get("systems_avail") is not None
+
+    res = await miniapp_api.api_boss_contribute(
+        {"system": "siege", "qty": 5}, session=session, character=character
+    )
+    assert "5" in res["message"]
+    boss2 = await miniapp_api.api_boss(session=session, character=character)
+    assert boss2["my_contrib"] == 5

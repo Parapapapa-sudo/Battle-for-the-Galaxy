@@ -481,6 +481,29 @@ async def _finalize(
 # --- вклад -----------------------------------------------------------------------
 
 
+async def available_amount(session: AsyncSession, character: Character, system_code: str) -> int:
+    """Сколько подходящих предметов у игрока для вложения в систему (для кнопок)."""
+    spec = SYSTEMS[system_code]["accept"]
+    _, rows = await characters.list_inventory(session, character.id)
+    from app.models_game import ItemTemplate
+
+    total = 0
+    for row in rows:
+        if int(row.qty) <= 0:
+            continue
+        tpl = await session.scalar(sa.select(ItemTemplate).where(ItemTemplate.code == row.code))
+        if tpl is None:
+            continue
+        if spec == "scrap" and row.code != "scrap_metal":
+            continue
+        if spec == "component" and tpl.category != "component":
+            continue
+        if spec == "resource" and (tpl.category != "resource" or tpl.rarity not in ("common", "rare")):
+            continue
+        total += int(row.qty)
+    return total
+
+
 async def invest(
     session: AsyncSession,
     character: Character,
@@ -648,6 +671,7 @@ async def boss_status(session: AsyncSession, character: Character) -> dict[str, 
         "my_contrib": int(contrib.points),
         "my_hits": int(row.hits),
         "systems": systems,
+        "systems_avail": {c: await available_amount(session, character, c) for c in SYSTEM_ORDER},
         "rounds": int(await stores.get_param(session, "nboss.max_rounds", 10)),
     }
 

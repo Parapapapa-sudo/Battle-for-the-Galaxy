@@ -876,10 +876,12 @@ async def api_boss(
     session: AsyncSession = Depends(_session),
     character: Character = Depends(current_character),
 ) -> dict[str, Any]:
-    """Нейтральный босс (read-only; бой и вклад — через бота, «Операции»)."""
+    """Нейтральный босс (состояние для мини-аппа)."""
     from app import neutral_boss
 
     data = await neutral_boss.boss_status(session, character)
+    if "calm" in data:
+        return {"calm": data["calm"]}
     boss = data["boss"]
     return {
         "cycle": boss.cycle,
@@ -891,12 +893,60 @@ async def api_boss(
         "ends_at": boss.ends_at.isoformat(),
         "energy": data["energy"],
         "energy_max": data["energy_max"],
+        "next_energy_in": data["next_energy_in"],
         "my_damage": data["my_damage"],
         "my_contrib": data["my_contrib"],
         "my_hits": data["my_hits"],
         "systems": data["systems"],
+        "systems_avail": data.get("systems_avail", {}),
         "rounds": data["rounds"],
     }
+
+
+@router.post("/events/boss/attack")
+async def api_boss_attack(
+    session: AsyncSession = Depends(_session),
+    character: Character = Depends(current_character),
+) -> dict[str, Any]:
+    """Вариант A: запускает бой с боссом — продолжать ходами в чате бота."""
+    from app import neutral_boss
+    from app.config import get_settings
+    from core.errors import DomainError
+
+    try:
+        result = await neutral_boss.attack(session, character)
+    except DomainError as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
+    gid = get_settings().vk_group_id
+    return {
+        "rounds": result["rounds"],
+        "message": f"👹 Бой с флотилией начат (лимит {result['rounds']} раундов). "
+        "Делайте ходы кнопками в чате с ботом — после боя вернитесь сюда за следующим.",
+        "chat_url": f"https://vk.me/club{gid}" if gid else "https://vk.com/",
+    }
+
+
+@router.post("/events/boss/contribute")
+async def api_boss_contribute(
+    body: dict[str, Any],
+    session: AsyncSession = Depends(_session),
+    character: Character = Depends(current_character),
+) -> dict[str, Any]:
+    """Вложить ресурсы в объект вклада: {"system": code, "qty": int}."""
+    from app import neutral_boss
+    from core.errors import DomainError
+
+    system = str(body.get("system", ""))
+    qty = max(1, int(body.get("qty", 1) or 1))
+    try:
+        result = await neutral_boss.invest(session, character, system, qty)
+    except DomainError as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
+    name = neutral_boss.SYSTEMS[system]["name"]
+    msg = f"🏗 В «{name}» вложено {result['invested']} ед. (уровень: {result['level']})."
+    if result["leveled_up"]:
+        msg += " Уровень повышен!"
+    return {"message": msg}
 
 
 @router.get("/threat")
@@ -904,13 +954,16 @@ async def api_threat(
     session: AsyncSession = Depends(_session),
     character: Character = Depends(current_character),
 ) -> dict[str, Any]:
-    """Космоугроза (read-only; действия — через бота, «Операции»)."""
+    """Космоугроза (состояние для мини-аппа)."""
     from app import cosmic_threat
 
     data = await cosmic_threat.threat_status(session, character)
-    threat = data.get("threat")
-    if threat is None:
-        return {"active": False}
+    if "calm" in data:
+        return {"active": False, "calm": data["calm"]}
+    threat = data["threat"]
+    kind_map = {"attack": "attack", "power": "power", "heal": "heal", "item": "item"}
+    idx = data["session_idx"]
+    act = await cosmic_threat.my_action(session, threat, character.id, idx)
     return {
         "active": True,
         "status": threat.status,
@@ -924,7 +977,31 @@ async def api_threat(
         "session_left": data["session_left"],
         "my_points": data["my_points"],
         "acted": data["acted"],
+        "current_kind": act.kind if act else None,
         "phases_passed": data["phases_passed"],
+        "action_names": {k: v["name"] for k, v in cosmic_threat.ACTIONS.items()},
+    }
+
+
+@router.post("/events/threat/action")
+async def api_threat_action(
+    body: dict[str, Any],
+    session: AsyncSession = Depends(_session),
+    character: Character = Depends(current_character),
+) -> dict[str, Any]:
+    """Выбор действия на сессию: {"kind": attack|power|heal|item}."""
+    from app import cosmic_threat
+    from core.errors import DomainError
+
+    kind = str(body.get("kind", ""))
+    try:
+        result = await cosmic_threat.choose_action(session, character, kind)
+    except DomainError as exc:
+        raise HTTPException(status_code=400, detail=exc.message) from exc
+    return {
+        "kind": kind,
+        "name": result["name"],
+        "message": f"🎯 Выбрано: {result['name']}. До конца сессии {result['session_left'] // 60} мин.",
     }
 
 

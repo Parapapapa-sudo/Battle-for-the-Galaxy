@@ -909,45 +909,86 @@ async function viewWar() {
 }
 
 // --- Босс ---------------------------------------------------------------------------
+let BOSS_CHAT_URL = null;
 async function viewBoss() {
-  let b;
-  try { b = await api("/api/boss"); }
-  catch (e) { return card("👹 Босс", `<div class="err">${e.message}</div>`); }
+  const b = await api("/api/boss");
+  if (b.calm) {
+    const c = b.calm;
+    const top = (c.top || []).map(([n, d]) => row("Топ", `${n} — ${d.toLocaleString()}`)).join("");
+    return card("🕊 Сейчас спокойно", `<div class="note">Битва с боссом сейчас не идёт. Новый босс — в среду.</div>`
+      + (c.has_last ? row("Последняя битва", c.defeated ? "🏆 Победа фракции" : "💀 Босс ушёл") + top : ""));
+  }
   const pct = Math.round(100 * b.hp_left / Math.max(1, b.hp_total));
   const bar = "■".repeat(Math.floor(pct / 10)) + "□".repeat(10 - Math.floor(pct / 10));
-  let body = row("Флотилия", "«" + b.neutral + "» против «" + b.faction + "»")
-    + row("Прочность", b.hp_left.toLocaleString() + " / " + b.hp_total.toLocaleString())
-    + `<div class="qp">${bar} ${pct}%</div>`
-    + row("Ваш урон", b.my_damage.toLocaleString() + " (" + b.my_hits + " атак)")
-    + row("Ваш вклад", b.my_contrib.toLocaleString())
-    + row("Энергия", b.energy + " / " + b.energy_max);
-  if (b.status !== "active") body += `<div class="note">💀 Флотилия повержена — победа фракции.</div>`;
-  else body += `<div class="note">Бой и вклад — в чате бота: «Операции» → «Босс». Лимит: ${b.rounds} раундов.</div>`;
-  if (b.systems && b.systems.length) {
-    body += `<div class="note">` + b.systems.map(s => `${s.name}: ур. ${s.level}`).join(" · ") + `</div>`;
+  const hoursLeft = Math.max(0, Math.round((new Date(b.ends_at) - Date.now()) / 3600000));
+  let html = card("👹 Босс недели",
+    row("Флотилия", "«" + b.neutral + "»") + row("Прочность", b.hp_left.toLocaleString() + " / " + b.hp_total.toLocaleString())
+    + `<div class="qp">${bar} ${pct}% · до конца цикла ~${hoursLeft} ч</div>`
+    + row("Энергия", b.energy + " / " + b.energy_max)
+    + row("Ваш урон", b.my_damage.toLocaleString() + " (" + b.my_hits + " атак)"));
+  if (b.energy > 0) {
+    html += `<button class="btn" onclick="bossAttack()">⚔ В сражение (−1⚡)</button>`;
   }
-  return card("👹 Босс нейтральной фракции", body);
+  if (BOSS_CHAT_URL) {
+    html += `<a class="btn ghost" href="${BOSS_CHAT_URL}" target="_blank" style="display:block;text-align:center;text-decoration:none;margin-top:8px">💬 Перейти к бою в чат бота</a>`;
+  }
+  html += card("🏗 Вклад (ослабление флота)");
+  for (const s of (b.systems || [])) {
+    const avail = (b.systems_avail || {})[s.code] || 0;
+    html += `<div class="quest"><div class="qn">${s.name} <span class="qp">ур. ${s.level}</span></div>
+      <div class="qp">${s.desc} · след. уровень: ${s.next_cost} очк. · есть ресурсов: ${avail}</div>
+      ${avail > 0 ? `<button class="btn ghost" onclick="bossContrib('${s.code}', ${Math.min(avail, 10)})">10</button>
+        <button class="btn ghost" onclick="bossContrib('${s.code}', ${Math.min(avail, 50)})">50</button>
+        <button class="btn ghost" onclick="bossContrib('${s.code}', ${avail})">Всё</button>` : `<div class="note">Нет подходящих ресурсов</div>`}</div>`;
+  }
+  return html;
+}
+async function bossAttack() {
+  try {
+    const r = await api("/api/events/boss/attack", { method: "POST", body: "{}" });
+    BOSS_CHAT_URL = r.chat_url || null;
+    TOAST = r.message;
+    ME = null;
+  } catch (e) { TOAST = "Ошибка: " + e.message; }
+  render();
+}
+async function bossContrib(code, qty) {
+  try {
+    const r = await api("/api/events/boss/contribute", { method: "POST", body: JSON.stringify({ system: code, qty }) });
+    TOAST = r.message;
+    ME = null;
+  } catch (e) { TOAST = "Ошибка: " + e.message; }
+  render();
 }
 
-// --- Космоугроза ---------------------------------------------------------------------
 async function viewThreat() {
   const t = await api("/api/threat");
   if (!t.active) {
-    return card("☄️ Космоугроза", `<div class="note">Угрозы сейчас нет. Раз в неделю в случайный день четверга–субботы из глубин космоса приходит органика.</div>`);
+    const c = t.calm || {};
+    return card("☄️ Космоугроза", `<div class="note">🕊 Сейчас спокойно — угрозы нет. Приходит раз в неделю в случайный день четверга–субботы.</div>`
+      + (c.has_last ? row("Последняя угроза", c.type_name + (c.defeated ? " — уничтожена" : " — не отбита")) : ""));
   }
   const pct = Math.round(100 * t.hp_left / Math.max(1, t.hp_total));
   const bar = "■".repeat(Math.floor(pct / 10)) + "□".repeat(10 - Math.floor(pct / 10));
+  const names = t.action_names || {};
+  const btn = (kind) => `<button class="btn ${t.current_kind === kind ? "" : "ghost"}" onclick="threatAct('${kind}')">${t.current_kind === kind ? "✅ " : ""}${names[kind] || kind}</button>`;
   let body = row(t.type.name, t.type.desc)
     + row("Прочность", t.hp_left.toLocaleString() + " / " + t.hp_total.toLocaleString())
     + `<div class="qp">${bar} ${pct}%</div>`
     + row("Корпус флотилии", t.hull_left.toLocaleString() + " / " + t.hull_total.toLocaleString())
     + row("До конца сессии", Math.round(t.session_left / 60) + " мин")
-    + row("Ваш вклад", t.my_points.toLocaleString())
-    + row("Действие сессии", t.acted ? "✅ выбрано" : "ещё нет");
-  if (t.status === "defeated") body += `<div class="note">🏆 Угроза уничтожена!</div>`;
-  else if (t.status === "escaped") body += `<div class="note">💀 Угроза не отбита — фракция получила дебафы.</div>`;
-  else body += `<div class="note">Действия — в чате бота: «Операции» → «Космоугроза». Одно действие за сессию 30 мин.</div>`;
+    + row("Ваш вклад", t.my_points.toLocaleString());
+  body += `<div class="note">Действие на эту сессию (повтор меняет выбор):</div>`
+    + btn("attack") + btn("power") + btn("heal") + btn("item");
   return card("☄️ Космоугроза", body);
+}
+async function threatAct(kind) {
+  try {
+    const r = await api("/api/events/threat/action", { method: "POST", body: JSON.stringify({ kind }) });
+    TOAST = r.message;
+    ME = null;
+  } catch (e) { TOAST = "Ошибка: " + e.message; }
+  render();
 }
 
 function goEventTab(id) { EVENT_TAB = id; render(); }
