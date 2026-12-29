@@ -397,7 +397,7 @@ async def set_content_status(
 # --- предметы (админ): справочник + редактор -----------------------------------------
 
 ITEM_RARITIES = ("common", "rare", "epic", "legendary", "unique")
-DEFAULT_ITEM_CATEGORIES = ("resource", "consumable", "module", "repair_kit", "special", "trade")
+DEFAULT_ITEM_CATEGORIES = ("resource", "consumable", "supply", "module", "repair_kit", "special", "trade")
 
 
 def _item_to_dict(item: ItemTemplate) -> dict[str, Any]:
@@ -1600,7 +1600,7 @@ CONFIG_SECTIONS: dict[str, tuple[str, list[tuple[str, str, str, float | None, fl
         ("war2.daily_cap", "Фронт: дневной потолок сырого вклада", "int", 1, 1000000),
         ("war2.quant_per_point", "Фронт: квантов за сырое очко", "int", 0, 1000),
         ("war2.daily_bonus_quant", "Фронт: бонус дневной планки, квантов", "int", 0, 1000000),
-        ("war2.points.ration", "Фронт: очки за полевой паёк", "int", 0, 100000),
+        ("war2.points.ration", "Фронт: очки за пищевой концентрат", "int", 0, 100000),
         ("war2.points.ammo", "Фронт: очки за патронный ящик", "int", 0, 100000),
         ("war2.points.fuel", "Фронт: очки за топливный контейнер", "int", 0, 100000),
         ("war2.points.pve", "Фронт: очки за победу над патрулем", "int", 0, 100000),

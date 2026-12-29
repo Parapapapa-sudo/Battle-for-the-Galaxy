@@ -236,17 +236,17 @@ ITEMS: list[dict[str, Any]] = [
          description="Редкий компонент для сложных корабельных модулей.",
          stack_limit=20, losable_on_defeat=True),
     # военные припасы фронта (0100): сдача на войне фракций, торгуются на аукционе
-    dict(code="war_ration", name="Полевой паёк", category="consumable", rarity="common",
-         description="Военные припасы фронта: концентраты и вода на неделю. Сдаётся на "
-                     "войне фракций; можно продать на аукционе.",
+    dict(code="war_ration", name="Пищевой концентрат", category="supply", rarity="common",
+         description="Запечатанный пищевой набор для экипажа на долгом патрулировании. "
+                     "Припас фронта — сдаётся в разделе «Война» и продаётся на аукционе.",
          stack_limit=50, losable_on_defeat=True),
-    dict(code="war_ammo", name="Патронный ящик", category="consumable", rarity="common",
-         description="Запечатанный ящик боеприпасов для фронтовых винтовок и турелей. "
-                     "Сдаётся на войне фракций; можно продать на аукционе.",
+    dict(code="war_ammo", name="Кассета боезапаса", category="supply", rarity="common",
+         description="Блок боеприпасов для корабельных орудий и турелей ПВО. "
+                     "Припас фронта — сдаётся в разделе «Война» и продаётся на аукционе.",
          stack_limit=50, losable_on_defeat=True),
-    dict(code="war_fuel", name="Топливный контейнер", category="consumable", rarity="common",
-         description="Стандартизированная канистра реактивного топлива для фронтовой "
-                     "техники. Сдаётся на войне фракций; можно продать на аукционе.",
+    dict(code="war_fuel", name="Топливная кассета", category="supply", rarity="common",
+         description="Герметичный картридж реактивного топлива для флотской техники. "
+                     "Припас фронта — сдаётся в разделе «Война» и продаётся на аукционе.",
          stack_limit=50, losable_on_defeat=True),
 ]
 
@@ -477,7 +477,7 @@ RECIPES: list[dict[str, Any]] = [
     # военные припасы фронта (0100): сдача на новой войне фракций
     dict(
         code="craft_war_ration",
-        name="Полевой паёк",
+        name="Пищевой концентрат",
         result_item_code="war_ration",
         result_qty=1,
         materials=[{"code": "scrap_metal", "qty": 6}, {"code": "ion_gas", "qty": 2}],
@@ -486,7 +486,7 @@ RECIPES: list[dict[str, Any]] = [
     ),
     dict(
         code="craft_war_ammo",
-        name="Патронный ящик",
+        name="Кассета боезапаса",
         result_item_code="war_ammo",
         result_qty=1,
         materials=[{"code": "scrap_metal", "qty": 5}, {"code": "microchips", "qty": 2}],
@@ -495,7 +495,7 @@ RECIPES: list[dict[str, Any]] = [
     ),
     dict(
         code="craft_war_fuel",
-        name="Топливный контейнер",
+        name="Топливная кассета",
         result_item_code="war_fuel",
         result_qty=1,
         materials=[{"code": "scrap_metal", "qty": 4}, {"code": "ion_gas", "qty": 4}],

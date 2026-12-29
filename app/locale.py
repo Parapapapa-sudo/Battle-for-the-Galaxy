@@ -136,6 +136,7 @@ RU: dict[str, str] = {
     # crafting
     "recipes_empty": "🧪 Нет доступных рецептов.",
     "recipes_title": "🧪 Рецепты",
+    "recipes_sec_supplies": "🛰 Припасы фронта",
     "recipes_craft_hint": "🧪 Крафт из чата — командой из строки «команда: craft …» под нужным рецептом. В мини-приложении — раздел «🧪 Крафт».",
     "recipes_sec_consumables": "💊 Расходуемое, ремонт и усиления",
     "recipes_sec_modules": "⚡ Активные и пассивные модули",
@@ -536,6 +537,7 @@ EN: dict[str, str] = {
     "reset_ok": "Build reset: {returned} module cores returned. Modules stay installed.",
     "recipes_empty": "🧪 No recipes available.",
     "recipes_title": "🧪 Recipes",
+    "recipes_sec_supplies": "🛰 Frontline supplies",
     "recipes_craft_hint": "🧪 Craft in chat with the craft … command shown under each recipe, or in the mini app (🧪 Craft).",
     "recipes_sec_consumables": "💊 Consumables, repair & buffs",
     "recipes_sec_modules": "⚡ Active & passive modules",

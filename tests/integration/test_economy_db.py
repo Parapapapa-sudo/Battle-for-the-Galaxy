@@ -168,6 +168,14 @@ async def test_auction_full_cycle(session, seeded, bus):
     assert reserved_b == 0  # перебитая ставка возвращена
     assert reserved_o == 200
 
+    # фиксируем нейтральную ежедневку, чтобы тест мерил только комиссию рынка, а не бонус дня
+    from app import dailies as dailies_app
+
+    seller.daily_state = {
+        "date": dailies_app._today(),
+        "quests": [{"code": "d_expeditions2", "progress": 0, "done": False}],
+    }
+    await session.flush()
     # истечение лота: продажа перебивщику
     lot.expires_at = datetime.now(UTC) - timedelta(seconds=1)
     await session.flush()
@@ -364,6 +372,14 @@ async def test_market_lot_book_buyout_partial_and_stats(session, seeded):
     assert [b["unit_price"] for b in book] == [100, 200]  # от дешёвого
     assert book[0]["qty"] == 4 and book[0]["total"] == 400
 
+    # фиксируем нейтральную ежедневку, чтобы тест мерил только комиссию рынка, а не бонус дня
+    from app import dailies as dailies_app
+
+    seller.daily_state = {
+        "date": dailies_app._today(),
+        "quests": [{"code": "d_expeditions2", "progress": 0, "done": False}],
+    }
+    await session.flush()
     await economy.credit(session, buyer, economy.QUANT, 2000, reason="test")
     res = await market.buy_lot_fixed(session, buyer, str(lot1.id))
     assert res == {"bought": 4, "spent": 400}

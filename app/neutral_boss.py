@@ -234,11 +234,17 @@ async def next_level_cost(session: AsyncSession, boss: NeutralBoss, code: str) -
 
 
 async def systems_overview(session: AsyncSession, boss: NeutralBoss) -> list[dict[str, Any]]:
+    base = float(await stores.get_param(session, "nboss.sys_base_cost", 50))
+    growth = float(await stores.get_param(session, "nboss.sys_growth", 1.4))
     out = []
     for code in SYSTEM_ORDER:
         row = await session.get(BossSystem, (boss.id, code))
         points = int(row.points) if row is not None else 0
         lvl = await system_level(session, boss, code)
+        cur_thr = base * (growth ** lvl - 1) / (growth - 1) if lvl > 0 else 0.0
+        next_thr = base * (growth ** (lvl + 1) - 1) / (growth - 1)
+        span = max(1.0, next_thr - cur_thr)
+        into = min(span, max(0.0, points - cur_thr))
         out.append({
             "code": code,
             "name": SYSTEMS[code]["name"],
@@ -246,6 +252,8 @@ async def systems_overview(session: AsyncSession, boss: NeutralBoss) -> list[dic
             "level": lvl,
             "points": points,
             "next_cost": await next_level_cost(session, boss, code),
+            "remaining": max(0, int(math.ceil(next_thr - points))),
+            "pct": int(100 * into / span),
         })
     return out
 

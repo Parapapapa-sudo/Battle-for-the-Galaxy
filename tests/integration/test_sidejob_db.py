@@ -57,6 +57,13 @@ async def _kits(session, character) -> int:
 @requires_db
 async def test_sidejob_complete_rewards(session, seeded, bus):
     character = await _character(session, seeded)
+    # нейтральная ежедневка (не sidejob_done) — проверяем только выплату подработки
+    from app import dailies as dailies_app
+
+    character.daily_state = {
+        "date": dailies_app._today(),
+        "quests": [{"code": "d_battles3", "progress": 0, "done": False}],
+    }
     await sidejob.start(session, character)
     # доводим таймер до срабатывания
     timer = await session.scalar(

@@ -17,8 +17,8 @@ from app.mutators import current_week
 POOL: list[dict[str, Any]] = [
     {"code": "wg_battles5", "text": "Победить в 5 боях", "event": "battle_won", "count": 5},
     {"code": "wg_events10", "text": "Разрешить 10 событий экспедиции", "event": "event_resolved", "count": 10},
-    {"code": "wg_arena3", "text": "Победить в PvP 3 раза", "event": "pvp_won", "count": 3},
-    {"code": "wg_donate2", "text": "Сдать ресурсы на войне 2 раза", "event": "war_donate", "count": 2},
+    {"code": "wg_arena3", "text": "Победить живых игроков в PvP 3 раза", "event": "pvp_won", "count": 3},
+    {"code": "wg_donate2", "text": "Сдать припасы на войне 2 раза", "event": "war_donate", "count": 2},
     {"code": "wg_boss2", "text": "Сразиться с боссом фракции 2 раза", "event": "boss_fight", "count": 2},
     {"code": "wg_craft5", "text": "Завершить 5 крафтов", "event": "crafted", "count": 5},
     {"code": "wg_elite2", "text": "Победить элитного врага или босса 2 раза",
@@ -44,15 +44,6 @@ async def ensure_week(session: AsyncSession, character: Character) -> dict[str, 
     }
     character.weekly = state
     await session.flush()
-    await stores.add_outbox(
-        session,
-        character_id=character.id,
-        text=(
-            "🧭 Новая разведка недели:\n"
-            + "\n".join(f"— {g['text']}" for g in picked)
-            + "\nВехи: 1 цель — кванты, 2 — ядра, 3 — Эоны."
-        ),
-    )
     return state
 
 
@@ -123,14 +114,29 @@ async def track_event(
         )
 
 
-async def describe(session: AsyncSession, character: Character) -> str:
+async def describe_data(session: AsyncSession, character: Character) -> dict[str, Any]:
+    """Структура целей недели и вех для мини-аппа."""
     state = await ensure_week(session, character)
-    lines = [f"🧭 Разведка недели ({state['week']}):"]
+    goals = []
     for entry in state["goals"]:
         template = BY_CODE[str(entry["code"])]
-        mark = "✅" if entry["done"] else f"{min(int(entry['progress']), int(template['count']))}/{template['count']}"
-        lines.append(f"— {template['text']}: {mark}")
-    claimed = set(state.get("claimed") or [])
+        count = int(template["count"])
+        goals.append({
+            "text": template["text"],
+            "progress": min(int(entry["progress"]), count),
+            "count": count,
+            "done": bool(entry["done"]),
+        })
+    return {"week": state["week"], "goals": goals, "claimed": list(state.get("claimed") or [])}
+
+
+async def describe(session: AsyncSession, character: Character) -> str:
+    data = await describe_data(session, character)
+    lines = [f"🧭 Разведка недели ({data['week']}):"]
+    for g in data["goals"]:
+        mark = "✅" if g["done"] else f"{g['progress']}/{g['count']}"
+        lines.append(f"— {g['text']}: {mark}")
+    claimed = set(data["claimed"])
     lines.append(
         "Вехи: "
         + " ".join(

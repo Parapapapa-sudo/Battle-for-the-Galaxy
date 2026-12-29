@@ -1,4 +1,4 @@
-"""Ежедневные задания (ТЗ): 3 случайных из пула на день, авто-награда за выполнение.
+"""Ежедневные задания (ТЗ): 4 случайных из пула на день, авто-награда за выполнение.
 
 Состояние — characters.daily_state (JSONB): {"date": "YYYY-MM-DD", "quests":
 [{"code", "progress", "done"}]}. Набор детерминирован от (персонаж, дата) —
@@ -27,13 +27,13 @@ POOL: list[dict[str, Any]] = [
     {"code": "d_patch1", "name": "Использовать «Залатать» в экспедиции", "event": "patch_used",
      "count": 1, "reward_quant": 75},
     # --- боевой и фракционный блок (бета: разнообразие ежедневных целей) ---
-    {"code": "d_pvp2", "name": "Победить в 2 PvP-боях", "event": "pvp_won",
+    {"code": "d_pvp2", "name": "Победить в 2 PvP-боях с живыми игроками", "event": "pvp_won",
      "count": 2, "reward_quant": 200},
     {"code": "d_elite1", "name": "Победить элитного врага или босса", "event": "battle_won",
      "match": {"category": ["elite", "boss"]}, "count": 1, "reward_quant": 200},
     {"code": "d_modules1", "name": "Вложить ядра в прокачку модуля", "event": "module_upgraded",
      "count": 1, "reward_quant": 150},
-    {"code": "d_wardonate1", "name": "Сдать ресурсы фракции (война)", "event": "war_donate",
+    {"code": "d_wardonate1", "name": "Сдать припасы на войну фракций", "event": "war_donate",
      "count": 1, "reward_quant": 150},
     {"code": "d_sidejob1", "name": "Отработать смену в Штабе", "event": "sidejob_done",
      "count": 1, "reward_quant": 100},
@@ -60,7 +60,7 @@ def _today() -> str:
 
 
 async def ensure_today(session: AsyncSession, character: Character) -> dict[str, Any]:
-    """Состояние дня: при смене даты — новая тройка заданий (детерминированно)."""
+    """Состояние дня: при смене даты — новый набор заданий (детерминированно)."""
     state = dict(character.daily_state or {})
     today = _today()
     if state.get("date") == today and state.get("quests"):
@@ -82,14 +82,12 @@ async def track_event(
 ) -> None:
     """Прогресс ежедневок по событию; выполнение — авто-награда + уведомление.
 
-    День активируется просмотром журнала/команды quests (describe_dailies):
-    без активации прогресс не пишется. Шаблоны с match фильтруют payload
-    (например, элитные враги: {"category": ["elite", "boss"]}).
+    День активируется автоматически при первом действии игрока (не только
+    открытием журнала). Шаблоны с match фильтруют payload (например,
+    элитные враги: {"category": ["elite", "boss"]}).
     """
     data = data or {}
-    state = dict(character.daily_state or {})
-    if state.get("date") != _today() or not state.get("quests"):
-        return
+    state = await ensure_today(session, character)
     changed = False
     quests = [dict(q) for q in state["quests"]]
     for i, entry in enumerate(quests):

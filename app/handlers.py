@@ -763,6 +763,7 @@ async def cmd_recipes(session: AsyncSession, ctx: CommandContext, args: dict[str
     # разделы (ТЗ): расходуемое/ремонт/усиления; модули; компоненты
     sections = [
         ("recipes_sec_consumables", {"consumable", "repair_kit", "buff"}),
+        ("recipes_sec_supplies", {"supply"}),
         ("recipes_sec_modules", {"module_active", "module_passive"}),
         ("recipes_sec_components", {"component", "resource", "special", "trade"}),
     ]
@@ -1606,6 +1607,10 @@ async def cmd_accept(session: AsyncSession, ctx: CommandContext, args: dict[str,
         message=t("accept_ok", character.lang, name=quest.name)
         + "\n"
         + quest.description
+        + (
+            "\n" + (await quests_mod.quest_rewards_text(session, quest.rewards or {}))
+            if quest.rewards else ""
+        )
     )
 
 
@@ -1629,6 +1634,7 @@ async def cmd_quests(session: AsyncSession, ctx: CommandContext, args: dict[str,
     blocks: list[str] = [t("quests_title", lang)] if active or available else []
     for state, quest in active:
         tracked = t("quest_tracked_mark", lang) if character.tracked_quest == quest.code else ""
+        reward_line = await quests_mod.quest_rewards_text(session, quest.rewards or {})
         blocks.append(
             f"«{quest.name}»{tracked}\n{quest.description}\n"
             + t(
@@ -1636,11 +1642,16 @@ async def cmd_quests(session: AsyncSession, ctx: CommandContext, args: dict[str,
                 lang,
                 progress=quests_mod.quest_progress_line(state, quest, lang),
             )
+            + ("\n" + reward_line if reward_line else "")
         )
     if available:
         lines = [t("quests_available_title", lang)]
         for _state, quest in available:
-            lines.append(t("quest_available_item", lang, name=quest.name, description=quest.description))
+            item_text = t("quest_available_item", lang, name=quest.name, description=quest.description)
+            reward_line = await quests_mod.quest_rewards_text(session, quest.rewards or {})
+            if reward_line:
+                item_text += "\n" + reward_line
+            lines.append(item_text)
         blocks.append("\n\n".join(lines))
     # ежедневные задания (ТЗ): 3 в день, авто-награда
     from app import dailies as dailies_mod
@@ -1652,6 +1663,10 @@ async def cmd_quests(session: AsyncSession, ctx: CommandContext, args: dict[str,
             f"{mark} {d['name']} — {d['progress']}/{d['count']} (+{d['reward_quant']} 🪙)"
         )
     blocks.append("\n".join(daily_lines))
+    from app import weekly_goals as weekly_goals_app
+
+    if str(await stores.get_param(session, "weekly_goals.enabled", "true")).lower() == "true":
+        blocks.append(await weekly_goals_app.describe(session, character))
     now = datetime.now(UTC)
     events = (
         await session.scalars(

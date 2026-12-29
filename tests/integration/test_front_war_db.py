@@ -116,6 +116,14 @@ async def test_supply_delivery_quants_and_weights(session, seeded, monkeypatch):
     await characters.grant_items(session, player, code="war_ration", qty=5, allow_loss=True)
     await characters.grant_items(session, player, code="war_ammo", qty=2, allow_loss=True)
 
+    # изолируем награду фронта от возможной авто-награды ежедневки war_donate
+    from app import dailies as dailies_app
+
+    player.daily_state = {
+        "date": dailies_app._today(),
+        "quests": [{"code": "d_battles3", "progress": 0, "done": False}],
+    }
+    await session.flush()
     wallet0 = (await economy.get_wallet(session, player.id, economy.QUANT)).balance
     monkeypatch.setattr(front_war, "stage_now", lambda: front_war.STAGE_SUPPLY)
     result = await front_war.deliver_supplies(session, player, "war_ration")

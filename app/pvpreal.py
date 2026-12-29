@@ -414,6 +414,9 @@ async def _finish(
     from app.pvp import apply_rating
 
     await apply_rating(session, winner, loser)
+    from app.quests import track
+
+    await track(session, winner, "pvp_won", {"opponent": loser.name})
 
     # неделя фронта (0100): PvP-победа (арена, вызов, перехват) — вклад фронта
     from app import front_war

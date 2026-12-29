@@ -363,7 +363,7 @@ async def deliver_supplies(session: AsyncSession, character: Character, code: st
     else:
         raise DomainError(
             "bad_supply",
-            "Фронт принимает только припасы: war_ration, war_ammo, war_fuel (или all).",
+            "Фронт принимает только припасы фронта (пищевой концентрат, кассету боезапаса, топливную кассету) — выберите вид кнопкой.",
         )
     war = await current_war(session)
     if war is None or sides_for(war, character.faction_id) is None:
@@ -398,10 +398,14 @@ async def deliver_supplies(session: AsyncSession, character: Character, code: st
         total_raw += result["raw"]
         total_points += result["points"]
         total_quants += result["quants"]
+    if lines:
+        from app.quests import track
+
+        await track(session, character, "war_donate", {"points": total_points})
     if not lines:
         raise DomainError(
             "no_supplies",
-            "Припасов фронта нет в инвентаре — скрафтите их в Мастерской (рецепты «Полевой паёк», «Патронный ящик», «Топливный контейнер»).",
+            "Припасов фронта нет в инвентаре — скрафтите их в Мастерской (рецепты «Пищевой концентрат», «Кассета боезапаса», «Топливная кассета»).",
         )
     return {
         "lines": lines,

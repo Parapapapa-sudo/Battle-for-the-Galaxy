@@ -118,6 +118,28 @@ def quest_progress_line(quest_state: CharacterQuest, quest: QuestTemplate, lang:
     return ", ".join(parts)
 
 
+async def quest_rewards_text(session: AsyncSession, rewards: dict[str, Any]) -> str:
+    """Человекочитаемая строка наград задания (кванты, ядра, предметы, репутация)."""
+    parts: list[str] = []
+    if rewards.get("quant"):
+        parts.append(f"{rewards['quant']} 🪙")
+    if rewards.get("xp"):
+        parts.append(f"{rewards['xp']} 🔧 ядер")
+    for grant in rewards.get("items", []):
+        name = await characters.item_name(session, str(grant["code"]))
+        parts.append(f"{name} ×{grant['qty']}")
+    rep_map = rewards.get("reputation") or {}
+    if rep_map:
+        names: dict[str, str] = {}
+        codes = list(rep_map)
+        rows = await session.execute(sa.select(Faction.code, Faction.name).where(Faction.code.in_(codes)))
+        for fcode, fname in rows.all():
+            names[str(fcode)] = str(fname)
+        rep_bits = [f"{names.get(c, c)} {int(v):+d}" for c, v in rep_map.items()]
+        parts.append("репутация " + ", ".join(rep_bits))
+    return "🎁 Награда: " + ", ".join(parts) if parts else ""
+
+
 async def accept_quest(session: AsyncSession, character: Character, code: str) -> QuestTemplate:
     """Принятие доступного задания: available → active; оно же становится отслеживаемым."""
     row = (
@@ -299,6 +321,9 @@ async def _complete_quest(
                 )
             )
     text = t("quest_completed", character.lang, name=quest.name)
+    reward_line = await quest_rewards_text(session, rewards)
+    if reward_line:
+        text += "\n" + reward_line
     if rep_lines:
         text += "\n" + "\n".join(rep_lines)
     await stores.add_outbox(session, character_id=character.id, text=text)
@@ -314,6 +339,7 @@ async def _complete_quest(
         nxt = await session.scalar(
             sa.select(QuestTemplate).where(
                 QuestTemplate.status == "published",
+                QuestTemplate.kind.in_(("tutorial", "story")),
                 QuestTemplate.chain_order == quest.chain_order + 1,
                 sa.or_(
                     QuestTemplate.faction_id.is_(None),

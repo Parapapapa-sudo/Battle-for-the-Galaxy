@@ -653,12 +653,14 @@ async def journal(character: Character = Depends(current_character)) -> dict[str
                     "description": quest.description,
                     "status": "active",
                     "progress": quests_mod.quest_progress_line(state, quest, character.lang),
+                    "reward": await quests_mod.quest_rewards_text(session, quest.rewards or {}),
                 }
             )
         for _state, quest in await quests_mod.available_quests(session, character):
             quests_out.append(
                 {"code": quest.code, "name": quest.name, "description": quest.description,
-                 "status": "available", "progress": ""}
+                 "status": "available", "progress": "",
+                 "reward": await quests_mod.quest_rewards_text(session, quest.rewards or {})}
             )
         titles = (
             await session.scalars(
@@ -668,6 +670,7 @@ async def journal(character: Character = Depends(current_character)) -> dict[str
         from app import achievements as achievements_mod
         from app import dailies as dailies_mod
         from app import reputation as reputation_app
+        from app import weekly_goals as weekly_goals_mod
         from app.models_game import Faction
 
         achievements_out = [achievements_mod.describe(t.title_code) for t in titles]
@@ -699,6 +702,7 @@ async def journal(character: Character = Depends(current_character)) -> dict[str
             "quests": quests_out,
             "achievements": achievements_out,
             "dailies": dailies_out,
+            "weekly": await weekly_goals_mod.describe_data(session, character),
             "reputation": await reputation_app.list_reputations(session, character),
             "own_faction": own.name if own else "?",
             "faction_relations": faction_relations,
@@ -962,8 +966,12 @@ async def api_boss(
     data = await neutral_boss.boss_status(session, character)
     if "calm" in data:
         return {"calm": data["calm"]}
+    from app.config import get_settings
+
     boss = data["boss"]
+    gid = get_settings().vk_group_id
     return {
+        "chat_url": f"https://vk.me/club{gid}" if gid else "https://vk.com/",
         "cycle": boss.cycle,
         "status": boss.status,
         "neutral": data["neutral_name"],

@@ -171,6 +171,12 @@ main { padding: 14px; max-width: 640px; margin: 0 auto; }
 .craftcard .cn { font-size: 12px; font-weight: 700; text-align: center; }
 .craftcard .cd { font-size: 11px; color: #8b96ad; text-align: center; }
 .craftcard .btn { padding: 9px; font-size: 13px; margin-top: 4px; }
+.btn.sm { display: inline-block; width: auto; padding: 6px 11px; font-size: 13px; margin: 6px 6px 0 0; }
+.box { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 10px 11px; margin-top: 8px; }
+.boxhead { display: flex; justify-content: space-between; align-items: center; font-weight: 600; font-size: 14px; }
+.pbar { height: 7px; background: rgba(255,255,255,0.08); border-radius: 6px; overflow: hidden; margin-top: 6px; }
+.pfill { height: 100%; background: linear-gradient(90deg, #5b7cfa, #8b5cf6); border-radius: 6px; }
+.pfill.hp { background: linear-gradient(90deg, #ef4444, #f59e0b); }
 .catch { font-size: 13px; color: #9fb4ff; text-transform: uppercase;
   letter-spacing: .5px; margin: 14px 0 8px; }
 </style>
@@ -197,7 +203,7 @@ const SECTIONS = [
 const HELP_TABS = [["help", "Справка"], ["lore", "История"]];
 const EVENT_TABS = [["war", "Война"], ["boss", "Босс"], ["threat", "Космоугроза"]];
 const SHIP_TABS = [["info", "Общая информация"], ["inv", "Инвентарь"], ["waiting", "Ожидание"], ["equip", "Оснащение"]];
-const ICONS = { resource: "⛏️", consumable: "💊", module: "🔩", repair_kit: "🧰", special: "💎", component: "🧩", trade: "📦" };
+const ICONS = { resource: "⛏️", consumable: "💊", supply: "🛰", module: "🔩", repair_kit: "🧰", special: "💎", component: "🧩", trade: "📦" };
 const RAR = { common: "обычный", rare: "редкий", epic: "эпический", legendary: "легендарный", unique: "уникальный" };
 const VK_HASH = (location.hash || "").replace(/^#/, "") || new URLSearchParams(LP).get("vk_hash") || "";
 let SECTION = "ship", SHIP_TAB = "info", HELP_TAB = "help", CRAFT_TAB = 0, SHOP_TAB = "offers", EVENT_TAB = "war", TOAST = "", ME = null;
@@ -630,6 +636,7 @@ async function viewCraft() {
     ["consumable", "💊 Расходуемое, ремонт и усиления"],
     ["repair_kit", null],  // входят в первый раздел
     ["buff", null],
+    ["supply", "🛰 Припасы фронта"],
     ["module_active", "⚡ Активные и пассивные модули"],
     ["module_passive", null],
     ["component", "🧩 Компоненты"],
@@ -854,11 +861,12 @@ async function viewJournal() {
         <div class="qn">${q.name}${
           q.status === "available"
             ? (j.in_hq
-              ? ` <button class="btn" style="margin-left:8px" onclick="questAccept('${q.code}')">Принять</button>`
-              : '<span class="badge avail">принять в Штабе</span>')
+              ? ` <button class="btn sm" onclick="questAccept('${q.code}')">Принять</button>`
+              : '<div style="margin-top:4px"><button class="btn sm" onclick="act(\'hall hq\')">🏛 В Штаб, чтобы принять</button></div>')
             : ""}</div>
         <div class="qd">${q.description}</div>
-        ${q.progress ? `<div class="qp">${q.progress}</div>` : ""}</div>`).join("")
+        ${q.progress ? `<div class="qp">${q.progress}</div>` : ""}
+        ${q.reward ? `<div class="qp" style="color:#c4b5fd">${q.reward}</div>` : ""}</div>`).join("")
     : `<div class="note">Заданий нет.</div>`;
   const dailies = (j.dailies && j.dailies.length)
     ? j.dailies.map(d => `<div class="quest">
@@ -875,7 +883,14 @@ async function viewJournal() {
   const rel = (j.faction_relations && j.faction_relations.length)
     ? j.faction_relations.map(r => row(r.faction, (r.value > 0 ? "+" : "") + r.value + " · " + r.stage)).join("")
     : `<div class="note">Нет данных.</div>`;
+  const weekly = (j.weekly && j.weekly.goals && j.weekly.goals.length)
+    ? card("🧭 Разведка недели", j.weekly.goals.map(g => `<div class="quest">
+        <div class="qn">${g.done ? "✅" : "🧭"} ${g.text}</div>
+        <div class="qp">${g.progress}/${g.count}</div></div>`).join("")
+      + `<div class="note" style="margin-top:6px">Вехи наград (кванты / ядра / Эоны): ${[1, 2, 3].map(n => (j.weekly.claimed || []).includes(n) ? "✅" : "⬜").join(" ")}</div>`)
+    : "";
   return card("📅 Ежедневные задания", dailies)
+    + weekly
     + card("📜 Задания", quests)
     + card("🏅 Достижения", ach)
     + card("⭐ Репутация", rep)
@@ -902,7 +917,7 @@ async function viewWar() {
     ? w.supplies.map(s =>
         `<button class="btn" onclick="warDeliver('${s.code}')">Сдать: ${s.name} ×${s.qty}</button>`).join("")
         + `<button class="btn ghost" onclick="warDeliver('all')">Сдать всё</button>`
-    : `<div class="note">Припасов фронта нет — скрафтите «Полевой паёк», «Патронный ящик» или «Топливный контейнер» в Мастерской.</div>`;
+    : `<div class="note">Припасов фронта нет — скрафтите «Пищевой концентрат», «Кассету боезапаса» или «Топливную кассету» в разделе «Крафт» (заказ занимает время).</div>`;
   body += `<div class="note">Сдача припасов идёт в зачёт вашей пары (очки после дневного потолка), кванты — мгновенно:</div>` + supplies;
   return card("⚔️ Война фракций — фронт недели", body);
 }
@@ -921,35 +936,51 @@ async function viewBoss() {
   const b = await api("/api/boss");
   if (b.calm) {
     const c = b.calm;
-    const top = (c.top || []).map(([n, d]) => row("Топ", `${n} — ${d.toLocaleString()}`)).join("");
+    const top = (c.top || []).map(([n, d]) => row(n, d.toLocaleString())).join("");
     return card("🕊 Сейчас спокойно", `<div class="note">Битва с боссом сейчас не идёт. Новый босс — в среду.</div>`
       + (c.has_last ? row("Последняя битва", c.defeated ? "🏆 Победа фракции" : "💀 Босс ушёл") + top : ""));
   }
   const pct = Math.round(100 * b.hp_left / Math.max(1, b.hp_total));
-  const bar = "■".repeat(Math.floor(pct / 10)) + "□".repeat(10 - Math.floor(pct / 10));
   const hoursLeft = Math.max(0, Math.round((new Date(b.ends_at) - Date.now()) / 3600000));
+  const lv = {};
+  for (const s of (b.systems || [])) lv[s.code] = s.level;
   let html = card("👹 Босс недели",
-    row("Флотилия", "«" + b.neutral + "»") + row("Прочность", b.hp_left.toLocaleString() + " / " + b.hp_total.toLocaleString())
-    + `<div class="qp">${bar} ${pct}% · до конца цикла ~${hoursLeft} ч</div>`
-    + row("Энергия", b.energy + " / " + b.energy_max)
-    + row("Ваш урон", b.my_damage.toLocaleString() + " (" + b.my_hits + " атак)"));
-  if (b.energy > 0) {
-    html += `<button class="btn" onclick="bossAttack()">⚔ В сражение (−1⚡)</button>`;
+    row("Флотилия", "«" + b.neutral + "»")
+    + `<div class="pbar"><div class="pfill hp" style="width:${pct}%"></div></div>`
+    + `<div class="qp" style="margin:4px 0 2px">Прочность: ${b.hp_left.toLocaleString()} / ${b.hp_total.toLocaleString()} (${pct}%) · ~${hoursLeft} ч</div>`
+    + row("⚡ Энергия", `${b.energy} / ${b.energy_max}` + (b.energy < b.energy_max && b.next_energy_in ? ` · +1 через ~${Math.max(1, Math.round(b.next_energy_in / 60))} мин` : ""))
+    + row("Ваш урон", b.my_damage.toLocaleString() + " (" + b.my_hits + " атак)")
+    + row("Ваш вклад", b.my_contrib.toLocaleString() + " очков")
+    + `<div class="note" style="margin-top:8px">Ослабление флота: HP −${lv.siege || 0}% · урон −${lv.dome || 0}% · наш урон +${lv.targeting || 0}% · ⚡ +${lv.reactors || 0}</div>`);
+  html += b.energy > 0
+    ? `<button class="btn" onclick="bossAttack()">⚔ В сражение (−1⚡)</button>`
+    : `<div class="note" style="margin-top:8px">⚡ Энергия восстанавливается. Можно внести вклад ресурсами ниже.</div>`;
+  if (b.chat_url) {
+    html += `<a class="btn ghost" href="${b.chat_url}" target="_blank" style="display:block;text-align:center;text-decoration:none;margin-top:8px">💬 Перейти к бою в чат бота</a>`;
   }
-  if (BOSS_CHAT_URL) {
-    html += `<a class="btn ghost" href="${BOSS_CHAT_URL}" target="_blank" style="display:block;text-align:center;text-decoration:none;margin-top:8px">💬 Перейти к бою в чат бота</a>`;
-  }
-  html += card("🏗 Вклад (ослабление флота)");
+  let contrib = `<div class="note">Вкладывайте ресурсы в объекты фракции: каждый уровень ослабляет флотилию для всех. Следующий уровень дороже.</div>`;
+  const reqNames = { siege: "Металлолом", dome: "Компоненты", targeting: "Ресурсы (обычные, редкие)", reactors: "Ресурсы (обычные, редкие)" };
+  const icons = { siege: "🏗", dome: "🛡", targeting: "🎯", reactors: "⚡" };
   for (const s of (b.systems || [])) {
     const avail = (b.systems_avail || {})[s.code] || 0;
-    html += `<div class="quest"><div class="qn">${s.name} <span class="qp">ур. ${s.level}</span></div>
-      <div class="qp">${s.desc} · след. уровень: ${s.next_cost} очк. · есть ресурсов: ${avail}</div>
-      ${avail > 0 ? `<button class="btn ghost" onclick="bossContrib('${s.code}', ${Math.min(avail, 10)})">10</button>
-        <button class="btn ghost" onclick="bossContrib('${s.code}', ${Math.min(avail, 50)})">50</button>
-        <button class="btn ghost" onclick="bossContrib('${s.code}', ${avail})">Всё</button>` : `<div class="note">Нет подходящих ресурсов</div>`}</div>`;
+    let btns = "";
+    if (avail > 0) {
+      if (avail >= 10) btns += `<button class="btn sm" onclick="bossContrib('${s.code}', 10)">10</button>`;
+      if (avail >= 50) btns += `<button class="btn sm" onclick="bossContrib('${s.code}', 50)">50</button>`;
+      btns += `<button class="btn sm" onclick="bossContrib('${s.code}', ${avail})">Всё (${avail})</button>`;
+    }
+    contrib += `<div class="box">
+      <div class="boxhead"><span>${icons[s.code] || "🏗"} ${s.name}</span><span class="qp">ур. ${s.level}</span></div>
+      <div class="note">${s.desc} · валюта: ${reqNames[s.code] || "ресурсы"}</div>
+      <div class="pbar" style="height:5px"><div class="pfill" style="width:${s.pct || 0}%"></div></div>
+      <div class="qp" style="margin-top:3px">до след. уровня: ${s.remaining} очк. · у вас подходит: ${avail}</div>
+      ${btns || '<div class="note" style="margin-top:4px">Нет подходящих ресурсов в инвентаре</div>'}
+    </div>`;
   }
+  html += card("🏗 Ослабление флота — вклад", contrib);
   return html;
 }
+
 async function bossAttack() {
   try {
     const r = await api("/api/events/boss/attack", { method: "POST", body: "{}" });
@@ -1110,17 +1141,15 @@ const HELP_HTML = `
 <p><b>Арена</b> — в «Операциях»; <b>Рейтинг капитанов</b> — в «Штабе». Сезонные PvP-рейтинги,
 охота за меткой топ-N.</p>
 <p><b>Мутатор недели</b> — меняет правила мира каждый понедельник.</p>
-<p><b>Разведка недели</b> — 3 цели недели с наградами за выполнение.</p>
+<p><b>Разведка недели</b> — 3 цели недели: прогресс и вехи видны в «Журнале» мини-аппа и команде «Задания» в чате.</p>
+<p><b>Задания и ежедневки</b> — первое обучающее задание принято сразу; следующее в цепочке становится доступным и принимается в Штабе (в мини-аппе — «Журнал», кнопка «Принять»). Награда указана в карточке каждого задания. 4 ежедневных задания обновляются каждый день: прогресс идёт с первого действия, без необходимости открывать список, кванты начисляются сразу.</p>
 <p><b>Чёрный ящик</b> — редкая находка: вскрывается бесплатно в пятницу (или за Эоны раньше).</p>
-<p><b>Сюжет</b> — кнопка «📖 Сюжет» в космопорте: отдельное состояние со своими кнопками
-и иллюстрациями. Выход в космопорт доступен в любой момент, прогресс сохраняется.</p>
 
 <h3>Торговцы, рынок, репутация</h3>
 <p><b>Скупщик реликвий</b> — нейтральный торговец: выкупает осколки реликвий или ваши
 крафтовые <b>торговые товары</b> (рационы, болванки, энергоячейки) по цене рынка за 7 дней
 + наценка. Торговля товарами — способ заработать крафтом.</p>
-<p><b>Репутация ⭐</b> — важна вдвойне: открывает рецепты систем корабля (у своих
-фракций-специалистов), товары торговцев — и влияет на отношения фракций (босс).
+<p><b>Репутация ⭐</b> — важна вдвойне: репутация со своей фракцией открывает уровни систем корабля (со 2-го), репутация у торговцев — их товары; а взаимодействия фракций влияют на выбор босса недели.
 Поддержка в событиях дипломатии меняет и личную, и общую копилку.</p>
 <p><b>Аукцион и обмен</b> — торговля между игроками за кванты; кванты ↔ Эоны через рынок Эонов.</p>
 <p><b>Чат фракции 💬</b> — команда «чат» в боте (кнопка в Штабе): приватный чат только
