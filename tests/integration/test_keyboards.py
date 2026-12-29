@@ -128,16 +128,12 @@ async def test_port_halls_navigation(session, seeded):
     assert kb is not None
     rows = [[b["action"]["label"] for b in row] for row in kb["buttons"]]
     # разделы ведут в мини-апп; «О корабле» убрана; «Заправиться» — командой
-    assert rows[:3] == [
+    assert rows == [
         ["⛽ Заправиться"],
         ["🔩 Модули", "🧪 Крафт"],
         ["📦 Инвентарь"],
+        ["🏢 В основной зал"],
     ]
-    assert rows[-1] == ["🏢 В основной зал"]
-    craft_rows = rows[3:-1]
-    assert craft_rows and all(
-        1 <= len(r) <= 2 and all(x.startswith("🧪 ") for x in r) for r in craft_rows
-    )
     payloads = [b["action"] for row in kb["buttons"] for b in row]
     app_actions = [a for a in payloads if a.get("type") == "open_app"]
     assert {a["hash"] for a in app_actions} == {"equip", "craft", "inv"}

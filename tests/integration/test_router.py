@@ -180,7 +180,7 @@ async def test_recipes_screen_human_readable(session, seeded, sessions):
     assert "«Нано-боты (малые)» → 1× Нано-боты (малые) (45 с)" in r.message
     assert "Материалы: Металлолом 3/3" in r.message  # стартовый лом покрывает рецепт
     assert "✅ Готов" in r.message
-    assert "craft craft_nano_patch" not in r.message  # коды заменены кнопками в Мастерской
+    assert "команда: craft craft_nano_patch" in r.message  # крафт из чата — командой
     assert "nano_patch (" not in r.message  # сырых кодов предметов нет
 
 

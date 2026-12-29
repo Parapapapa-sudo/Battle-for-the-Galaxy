@@ -757,6 +757,7 @@ async def cmd_recipes(session: AsyncSession, ctx: CommandContext, args: dict[str
             block += "\n" + t("recipe_materials", lang, list=mats)
         if r["result"].get("effect"):
             block += "\n⚡ " + str(r["result"]["effect"])
+        block += f"\n— команда: craft {r['code']}"
         return block + "\n" + status
 
     # разделы (ТЗ): расходуемое/ремонт/усиления; модули; компоненты

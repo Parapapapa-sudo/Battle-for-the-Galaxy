@@ -119,8 +119,10 @@ async def test_active_ability_scales_with_cores(session, seeded):
 
 
 @requires_db
-async def test_workshop_has_craft_buttons_without_raw_codes_in_text(session, seeded):
-    """В Мастерской есть кнопки крафта готовых рецептов; список рецептов без сырых кодов."""
+async def test_workshop_no_craft_buttons_and_recipes_have_commands(session, seeded):
+    """Меню кнопок не перегружено крафтом; крафт из чата — командами из списка рецептов."""
+    import json
+
     character = await _character(session)
     ctx = CommandContext(subject=f"char:{character.id}", character_id=character.id)
     character.hall = "workshop"
@@ -128,17 +130,11 @@ async def test_workshop_has_craft_buttons_without_raw_codes_in_text(session, see
 
     kb = await keyboard_for_character(session, character.id)
     assert kb is not None
-    import json
-
-    craft_cmds = []
     for row in kb["buttons"]:
         for btn in row:
             raw = btn["action"].get("payload")
             if raw:
-                cmd_str = str(json.loads(raw).get("cmd", ""))
-                if cmd_str.startswith("craft "):
-                    craft_cmds.append(cmd_str)
-    assert craft_cmds, f"нет кнопок крафта: {kb}"
+                assert not str(json.loads(raw).get("cmd", "")).startswith("craft ")
 
     r = await handlers.cmd_recipes(session, ctx, {})
-    assert "craft craft_" not in r.message
+    assert "— команда: craft craft_" in r.message

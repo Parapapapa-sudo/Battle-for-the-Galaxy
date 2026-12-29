@@ -310,17 +310,6 @@ async def keyboard_for_character(
             _dt.now(_UTC) - character.last_refuel_at
         ).total_seconds() < 3 * 3600:
             ws_rows.insert(1, [("refuel now", t("kb_refuel_now", lang))])
-        # чат-кнопки крафта для готовых рецептов — код в payload, игроку видно название
-        from app import crafting as crafting_app
-
-        ready = [r for r in await crafting_app.list_recipes(session, character) if r["can_craft"]][:4]
-        for i in range(0, len(ready), 2):
-            ws_rows.append(
-                [
-                    ("craft " + str(r["code"]), "🧪 " + str(r["name"])[:32])
-                    for r in ready[i : i + 2]
-                ]
-            )
         ws_rows += transfer_rows
         ws_rows.append([("hall main", t("kb_hall_main", lang))])
         return vk_keyboard(ws_rows, lang)
