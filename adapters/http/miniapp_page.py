@@ -948,7 +948,7 @@ async function viewJournal() {
           q.status === "available"
             ? (j.in_hq
               ? ` <button class="btn sm" onclick="questAccept('${q.code}')">Принять</button>`
-              : '<div style="margin-top:4px"><button class="btn sm" onclick="act(\'hall hq\')">🏛 В Штаб, чтобы принять</button></div>')
+              : `<div style="margin-top:4px"><button class="btn sm" onclick="act('hall hq')">🏛 В Штаб, чтобы принять</button></div>`)
             : ""}</div>
         <div class="qd">${q.description}</div>
         ${q.progress ? `<div class="qp">${q.progress}</div>` : ""}
